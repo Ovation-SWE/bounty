@@ -2,7 +2,7 @@
 # Watchtower (as for Narrate) picks up new images from GitHub within minutes.
 services:
   bounty:
-    image: ghcr.io/OWNER/bounty:latest   # or: build: {context: .., dockerfile: deploy/Dockerfile}
+    image: ghcr.io/ovation-swe/bounty:latest  # or: build: {context: .., dockerfile: deploy/Dockerfile}
     restart: unless-stopped
     ports:
       - "8777:8777"
