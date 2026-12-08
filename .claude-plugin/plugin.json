@@ -1,0 +1,5 @@
+{
+  "name": "bounty",
+  "description": "Integrate Bounty into any app: finishing tasks earns points, and the app spends them (with a hard stop at zero).",
+  "version": "0.1.0"
+}

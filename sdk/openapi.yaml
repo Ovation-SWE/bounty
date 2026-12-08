@@ -1,0 +1,166 @@
+openapi: 3.1.0
+info:
+  title: Bounty app API
+  version: "1"
+  description: |
+    The API a paired app uses to spend the user's Bounty points.
+
+    Bounty is a wallet. The app decides what can be bought and what it costs (for example
+    "listening time, 1 point per 3 minutes"), and sends spends here. Bounty only records
+    `{points, item}`.
+
+    Rules for apps:
+    - **Hard gate.** Don't start paid usage while `canSpend` is false (balance <= 0).
+    - **Batch and retry.** Send spends about once a minute, on stop and on exit. Give each spend an
+      `idem_key`, so a retried batch counts once.
+    - **Offline.** Queue spends and send them on reconnect, with the time `at` they happened.
+      While offline, allow usage only if the cached balance minus queued spends is above 0.
+      Bounty accepts late spends even if they push the balance below zero.
+    - Authenticate with `Authorization: Bearer <token>`. You get the token by pairing.
+
+    The API is additive. New fields can appear in responses, so ignore what you don't know.
+servers:
+  - url: http://127.0.0.1:8777
+    description: Local Bounty (use the user's URL, e.g. a Tailscale name like http://nas:8777)
+components:
+  securitySchemes:
+    appToken:
+      type: http
+      scheme: bearer
+      description: A `bty_app_...` token from pairing.
+  schemas:
+    Wallet:
+      type: object
+      required: [balance, canSpend, asOf]
+      properties:
+        balance: {type: number, description: "Points, 2 decimal places. May be negative (debt)."}
+        canSpend: {type: boolean, description: "balance > 0. When false, paid usage must stop."}
+        pending: {type: number, description: "Points from tasks still awaiting partner review (already in balance)."}
+        asOf: {type: string, format: date-time}
+    Spend:
+      type: object
+      required: [points, idem_key]
+      properties:
+        points: {type: number, exclusiveMinimum: 0, maximum: 100000}
+        item: {type: string, maxLength: 200, description: "What was bought, e.g. 'listening: Dune'."}
+        idem_key: {type: string, description: "Unique per spend within this app. Repeats are ignored."}
+        at: {type: string, format: date-time, description: "When it happened (default: now)."}
+        device: {type: string, maxLength: 100}
+    Error:
+      type: object
+      properties:
+        detail: {type: string, description: "A sentence you can show the user."}
+paths:
+  /api/v1/hello:
+    get:
+      summary: Check this is a Bounty server
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  app: {const: bounty}
+                  api: {type: integer}
+  /api/v1/pair:
+    post:
+      summary: Start pairing
+      description: Show the returned `code` to the user. They approve it in Bounty (web app, or `bounty apps approve CODE`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, description: "Your app's name, as the user will see it."}
+      responses:
+        "200":
+          description: Pairing started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pairId: {type: string}
+                  code: {type: string, pattern: "^[0-9]{6}$"}
+                  expiresIn: {type: integer, description: Seconds}
+  /api/v1/pair/{pairId}/claim:
+    post:
+      summary: Poll for the token
+      description: Poll every 2 s. Returns `pending` until the user approves, then the token, exactly once.
+      parameters:
+        - {name: pairId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Pending or approved
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties: {status: {const: pending}}
+                  - type: object
+                    properties:
+                      status: {const: approved}
+                      token: {type: string}
+                      appId: {type: integer}
+                      name: {type: string}
+        "403": {description: The user declined, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "404": {description: Unknown request, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "410": {description: Expired or already claimed, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /api/v1/me:
+    get:
+      summary: This app's pairing
+      security: [{appToken: []}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: integer}
+                  name: {type: string}
+        "401": {description: Not paired or revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /api/v1/wallet:
+    get:
+      summary: The user's balance
+      security: [{appToken: []}]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/Wallet"}}}}
+        "401": {description: Not paired or revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /api/v1/spend:
+    post:
+      summary: Record spends
+      description: Always accepted, even past zero. Check `canSpend` in the reply to decide whether to continue.
+      security: [{appToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spends]
+              properties:
+                spends:
+                  type: array
+                  maxItems: 500
+                  items: {$ref: "#/components/schemas/Spend"}
+      responses:
+        "200":
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Wallet"
+                  - type: object
+                    properties:
+                      recorded: {type: integer, description: "New spends in this batch (repeats excluded)."}
+        "400": {description: Invalid spend, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {description: Not paired or revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}

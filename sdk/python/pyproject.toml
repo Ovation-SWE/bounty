@@ -1,0 +1,18 @@
+[project]
+name = "bounty-sdk"
+version = "0.1.0"
+description = "Let your app spend the user's Bounty points: wallet, metering, offline queue, pairing"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["httpx>=0.25"]
+
+[build-system]
+requires = ["uv_build>=0.12.16,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=8", "bounty; python_version >= '3.12'"]
+
+[tool.uv.sources]
+bounty = { path = "../../server", editable = true }

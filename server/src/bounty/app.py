@@ -1,0 +1,285 @@
+"""The Bounty HTTP server.
+
+/api/*     people: the web app and CLI (session cookie or a bty_usr_ bearer token)
+/api/v1/*  paired apps: wallet and spend only (bty_app_ bearer token); the contract is sdk/openapi.yaml
+/          the web app (PWA) from static/
+"""
+
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import apps, auth, ledger, notify, scheduler, tasks
+from .db import Store
+from .version import API_VERSION, build
+
+COOKIE = "bounty_session"
+STATIC = Path(__file__).parent / "static"
+PUBLIC_SETTINGS = ("ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
+                   "reminderMinutes", "vapidSubject")
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("BOUNTY_DATA", Path.home() / ".bounty"))
+
+
+def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) -> FastAPI:
+    store = Store(db_path or data_dir() / "bounty.db")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(scheduler.run(store)) if run_scheduler else None
+        yield
+        if task:
+            task.cancel()
+
+    app = FastAPI(title="Bounty", version=str(API_VERSION), lifespan=lifespan)
+    app.state.store = store
+    # Paired apps may be web pages on other origins; they authenticate with a header, never a cookie.
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
+                       allow_credentials=False)
+
+    @app.exception_handler(ValueError)
+    async def value_error(_: Request, e: ValueError):
+        return JSONResponse({"detail": str(e)}, status_code=getattr(e, "status", 400))
+
+    # --- auth dependencies -------------------------------------------------------------------------
+
+    def bearer(request: Request) -> str | None:
+        h = request.headers.get("authorization", "")
+        return h[7:].strip() if h.lower().startswith("bearer ") else None
+
+    def current_user(request: Request) -> dict:
+        token = bearer(request) or request.cookies.get(COOKIE)
+        user = auth.user_for(store, token)
+        if not user:
+            if token and token.startswith(auth.APP_PREFIX):
+                raise HTTPException(403, "App tokens can only use /api/v1 (wallet and spend).")
+            raise HTTPException(401, "Log in to Bounty first.")
+        return user
+
+    def owner(user: dict = Depends(current_user)) -> dict:
+        if user["role"] != "owner":
+            raise HTTPException(403, "Only the owner can do that.")
+        return user
+
+    def current_app(request: Request) -> dict:
+        token = bearer(request)
+        app_ = apps.app_for(store, token)
+        if not app_:
+            raise HTTPException(401, "This app isn't paired with Bounty, or its pairing was revoked.")
+        return app_
+
+    def set_cookie(resp: Response, token: str) -> None:
+        resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=400 * 86400)
+
+    # --- public ------------------------------------------------------------------------------------
+
+    @app.get("/api/hello")
+    def hello():
+        return {"app": "bounty", "api": API_VERSION, "build": build(),
+                "needsSetup": store.one("SELECT 1 FROM users") is None}
+
+    @app.post("/api/setup")
+    def setup(resp: Response, name: str = Body(...), password: str = Body(...)):
+        if store.one("SELECT 1 FROM users"):
+            raise HTTPException(409, "Bounty is already set up. Log in instead.")
+        auth.create_user(store, name, "owner", password)
+        token, user = auth.login(store, name, password, "setup")
+        set_cookie(resp, token)
+        return {"token": token, "user": user}
+
+    @app.post("/api/login")
+    def login(resp: Response, name: str = Body(...), password: str = Body(...), label: str = Body("")):
+        got = auth.login(store, name, password, label)
+        if not got:
+            raise HTTPException(401, "Wrong name or password.")
+        set_cookie(resp, got[0])
+        return {"token": got[0], "user": got[1]}
+
+    @app.post("/api/logout")
+    def logout(request: Request, resp: Response):
+        token = bearer(request) or request.cookies.get(COOKIE)
+        if token:
+            auth.logout(store, token)
+        resp.delete_cookie(COOKIE)
+        return {"ok": True}
+
+    # --- people ------------------------------------------------------------------------------------
+
+    @app.get("/api/me")
+    def me(user: dict = Depends(current_user)):
+        return {"user": user, "hasPartner": auth.has_partner(store)}
+
+    @app.get("/api/users")
+    def users(_: dict = Depends(current_user)):
+        return [auth.user_dict(r) for r in store.all("SELECT * FROM users ORDER BY id")]
+
+    @app.post("/api/users")
+    def add_user(_: dict = Depends(owner), name: str = Body(...), password: str = Body(...),
+                 role: str = Body("partner")):
+        if role != "partner":
+            raise HTTPException(400, "You can only add a partner.")
+        if auth.has_partner(store):
+            raise HTTPException(409, "Bounty already has an accountability partner.")
+        return auth.create_user(store, name, role, password)
+
+    @app.delete("/api/users/{user_id}")
+    def remove_user(user_id: int, _: dict = Depends(owner)):
+        r = store.one("SELECT role FROM users WHERE id = ?", user_id)
+        if not r or r["role"] != "partner":
+            raise HTTPException(404, "No such partner.")
+        if store.one("SELECT 1 FROM tasks WHERE status = 'done'"):
+            raise HTTPException(409, "Tasks are still waiting for this partner's review.")
+        store.run("DELETE FROM users WHERE id = ?", user_id)
+        return {"ok": True}
+
+    @app.get("/api/wallet")
+    def wallet(_: dict = Depends(current_user)):
+        return ledger.wallet(store)
+
+    @app.get("/api/ledger")
+    def history(limit: int = 100, before: int | None = None, app_id: int | None = None,
+                _: dict = Depends(current_user)):
+        return ledger.history(store, limit, before, app_id)
+
+    @app.post("/api/ledger/adjust")
+    def adjust(user: dict = Depends(current_user), points: float = Body(...), note: str = Body(...)):
+        if user["role"] == "owner" and auth.has_partner(store):
+            raise HTTPException(403, "Your partner makes manual adjustments.")
+        if not note.strip():
+            raise HTTPException(400, "Say why, in a note.")
+        ledger.record(store, "adjust", points, note=note.strip())
+        if user["role"] == "partner":
+            notify.send(store, "owner", f"{'Bonus' if points > 0 else 'Fine'}: {points:+g} points", note, "/")
+        return ledger.wallet(store)
+
+    @app.get("/api/tasks")
+    def list_tasks(status: str | None = None, project: str | None = None, tag: str | None = None,
+                   q: str | None = None, _: dict = Depends(current_user)):
+        return tasks.list_tasks(store, status, project, tag, q)
+
+    @app.get("/api/facets")
+    def facets(_: dict = Depends(current_user)):
+        return tasks.facets(store)
+
+    @app.post("/api/tasks")
+    def create_task(data: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
+        return tasks.create(store, user, data)
+
+    @app.get("/api/tasks/{task_id}")
+    def get_task(task_id: int, _: dict = Depends(current_user)):
+        return tasks.get(store, task_id)
+
+    @app.patch("/api/tasks/{task_id}")
+    def edit_task(task_id: int, data: dict[str, Any] = Body(...), _: dict = Depends(current_user)):
+        return tasks.update(store, task_id, data)
+
+    @app.delete("/api/tasks/{task_id}")
+    def delete_task(task_id: int, _: dict = Depends(current_user)):
+        tasks.delete(store, task_id)
+        return {"ok": True}
+
+    @app.post("/api/tasks/{task_id}/done")
+    def done(task_id: int, user: dict = Depends(current_user)):
+        return {"task": tasks.complete(store, user, task_id), "wallet": ledger.wallet(store)}
+
+    @app.post("/api/tasks/{task_id}/undo")
+    def undo(task_id: int, user: dict = Depends(current_user)):
+        return {"task": tasks.undo(store, user, task_id), "wallet": ledger.wallet(store)}
+
+    @app.post("/api/tasks/{task_id}/approve")
+    def approve(task_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
+        return {"task": tasks.review(store, user, task_id, True, note), "wallet": ledger.wallet(store)}
+
+    @app.post("/api/tasks/{task_id}/reject")
+    def reject(task_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
+        return {"task": tasks.review(store, user, task_id, False, note), "wallet": ledger.wallet(store)}
+
+    @app.get("/api/apps")
+    def list_apps(_: dict = Depends(current_user)):
+        return {"apps": apps.list_apps(store), "pending": apps.pending_pairs(store)}
+
+    @app.post("/api/apps/approve")
+    def approve_app(_: dict = Depends(owner), code: str = Body(...), approve: bool = Body(True)):
+        return apps.approve(store, code, approve)
+
+    @app.delete("/api/apps/{app_id}")
+    def revoke_app(app_id: int, _: dict = Depends(owner)):
+        apps.revoke(store, app_id)
+        return {"ok": True}
+
+    @app.get("/api/settings")
+    def get_settings(_: dict = Depends(owner)):
+        s = store.settings()
+        return {k: s.get(k) for k in PUBLIC_SETTINGS}
+
+    @app.patch("/api/settings")
+    def patch_settings(data: dict[str, Any] = Body(...), _: dict = Depends(owner)):
+        for k, v in data.items():
+            if k not in PUBLIC_SETTINGS:
+                raise HTTPException(400, f"Unknown setting {k!r}.")
+            if k == "reminderMinutes" and v is not None and (not isinstance(v, int) or not 0 <= v <= 10080):
+                raise HTTPException(400, "reminderMinutes must be 0 to 10080.")
+            store.set_setting(k, v if v != "" else None)
+        return get_settings(None)
+
+    @app.get("/api/notifications")
+    def notifications(since: int = 0, user: dict = Depends(current_user)):
+        return notify.since(store, user["role"], since)
+
+    @app.post("/api/notifications/test")
+    def test_notification(user: dict = Depends(current_user)):
+        notify.send(store, user["role"], "Bounty test", "Notifications work.", "/")
+        return {"ok": True}
+
+    @app.get("/api/push/key")
+    def push_key(_: dict = Depends(current_user)):
+        return {"key": notify.vapid_public_key(store)}
+
+    @app.post("/api/push/subscribe")
+    def push_subscribe(sub: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
+        notify.subscribe(store, user["id"], sub)
+        return {"ok": True}
+
+    @app.post("/api/push/unsubscribe")
+    def push_unsubscribe(endpoint: str = Body(..., embed=True), _: dict = Depends(current_user)):
+        notify.unsubscribe(store, endpoint)
+        return {"ok": True}
+
+    # --- paired apps (/api/v1) ---------------------------------------------------------------------
+
+    @app.get("/api/v1/hello")
+    def v1_hello():
+        return {"app": "bounty", "api": API_VERSION}
+
+    @app.post("/api/v1/pair")
+    def v1_pair(name: str = Body(..., embed=True)):
+        return apps.start_pair(store, name)
+
+    @app.post("/api/v1/pair/{pair_id}/claim")
+    def v1_claim(pair_id: str):
+        return apps.claim(store, pair_id)
+
+    @app.get("/api/v1/me")
+    def v1_me(app_: dict = Depends(current_app)):
+        return app_
+
+    @app.get("/api/v1/wallet")
+    def v1_wallet(_: dict = Depends(current_app)):
+        return ledger.wallet(store)
+
+    @app.post("/api/v1/spend")
+    def v1_spend(app_: dict = Depends(current_app), spends: list[dict[str, Any]] = Body(..., embed=True)):
+        return apps.spend(store, app_, spends)
+
+    if STATIC.is_dir():
+        app.mount("/", StaticFiles(directory=STATIC, html=True), name="web")
+    return app

@@ -1,0 +1,425 @@
+"""`bounty`: the command line for Bounty. Everything the web app can do, scriptable.
+
+Talks to a Bounty server over HTTP. The server URL and your login live in ~/.config/bounty/cli.json
+(override with BOUNTY_URL and BOUNTY_TOKEN). With --json, stdout holds exactly one JSON document.
+"""
+
+import argparse
+import getpass
+import json
+import os
+import re
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import httpx
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bounty" / "cli.json"
+DEFAULT_URL = "http://127.0.0.1:8777"
+
+
+class CliError(Exception):
+    def __init__(self, message: str, code: int = 1):
+        super().__init__(message)
+        self.code = code
+
+
+def load_config() -> dict:
+    try:
+        return json.loads(CONFIG.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(cfg: dict) -> None:
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg, indent=2))
+    CONFIG.chmod(0o600)
+
+
+class Api:
+    def __init__(self, url: str, token: str | None):
+        self.url = url.rstrip("/")
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self.http = httpx.Client(base_url=self.url, headers=headers, timeout=30)
+
+    def __call__(self, method: str, path: str, **kw):
+        try:
+            r = self.http.request(method, path, **kw)
+        except httpx.HTTPError as e:
+            raise CliError(f"Couldn't reach Bounty at {self.url}: {e}. Is `bounty serve` running?", 3) from e
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail", r.text)
+            except ValueError:
+                detail = r.text
+            if isinstance(detail, list):
+                detail = "; ".join(f"{'.'.join(map(str, d.get('loc', [])))}: {d.get('msg')}" for d in detail)
+            raise CliError(str(detail), 4 if r.status_code in (401, 403) else 2)
+        return r.json()
+
+
+def api(args) -> Api:
+    cfg = load_config()
+    url = args.url or os.environ.get("BOUNTY_URL") or cfg.get("url") or DEFAULT_URL
+    token = os.environ.get("BOUNTY_TOKEN") or cfg.get("token")
+    return Api(url, token)
+
+
+def out(args, value, text: str | None = None) -> None:
+    if args.json:
+        print(json.dumps(value, indent=2))
+    elif text is not None:
+        print(text)
+
+
+def note(args, text: str) -> None:
+    if not args.json:
+        print(text, file=sys.stderr)
+
+
+# --- formatting ------------------------------------------------------------------------------------
+
+def fmt_pts(p: float) -> str:
+    return f"{p:g}"
+
+
+def fmt_due(s: str | None) -> str:
+    if not s:
+        return ""
+    t = datetime.fromisoformat(s).astimezone()
+    return t.strftime("%a %d %b %H:%M")
+
+
+def fmt_task(t: dict) -> str:
+    mark = {"open": "[ ]", "done": "[~]", "approved": "[x]", "rejected": "[!]", "archived": "[-]"}[t["status"]]
+    bits = [f"#{t['id']:<4} {mark} {t['title']}", f"{fmt_pts(t['points'])} pts"]
+    if t["due"]:
+        bits.append(("OVERDUE " if t["overdue"] else "due ") + fmt_due(t["due"]))
+    if t["repeat"]:
+        bits.append(f"repeats {t['repeat']}")
+    if t["project"]:
+        bits.append(f"@{t['project']}")
+    if t["tags"]:
+        bits.append(" ".join("#" + x for x in t["tags"]))
+    return "  ".join(bits)
+
+
+def parse_due(s: str | None) -> str | None:
+    """ISO 8601, +30m / +2h / +3d, or 'today 18:00' / 'tomorrow 9:30' in local time. 'none' clears."""
+    if s is None:
+        return None
+    raw = s.strip()
+    s = raw.lower()
+    if s in ("", "none"):
+        return ""
+    local = datetime.now().astimezone()
+    if m := re.fullmatch(r"\+(\d+)([mhd])", s):
+        n, unit = int(m[1]), m[2]
+        unit = {"m": "minutes", "h": "hours", "d": "days"}[unit]
+        return (local + timedelta(**{unit: n})).isoformat(timespec="minutes")
+    if m := re.fullmatch(r"(today|tomorrow)(?:\s+(\d{1,2})(?::(\d{2}))?)?", s):
+        day = local + timedelta(days=1 if m[1] == "tomorrow" else 0)
+        h, mi = (int(m[2]), int(m[3] or 0)) if m[2] else (23, 59)
+        return day.replace(hour=h, minute=mi, second=0, microsecond=0).isoformat(timespec="minutes")
+    try:
+        t = datetime.fromisoformat(raw.replace("z", "Z"))
+    except ValueError:
+        raise CliError(f"Can't read the due time {s!r}. Use ISO 8601, +2h, +3d, 'today 18:00' or 'tomorrow 9:00'.")
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=local.tzinfo)
+    return t.isoformat(timespec="minutes")
+
+
+def task_fields(args) -> dict:
+    d = {}
+    for k in ("title", "points", "penalty", "project", "notes", "repeat"):
+        v = getattr(args, k, None)
+        if v is not None:
+            d[k] = v
+    if getattr(args, "tag", None) is not None:
+        d["tags"] = args.tag
+    if getattr(args, "due", None) is not None:
+        d["due"] = parse_due(args.due) or None
+    return d
+
+
+# --- commands --------------------------------------------------------------------------------------
+
+def cmd_serve(args):
+    import uvicorn
+
+    from .app import create_app
+
+    if args.data:
+        os.environ["BOUNTY_DATA"] = args.data
+    note(args, f"Bounty on http://{args.host}:{args.port}")
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+
+
+def _password(prompt: str) -> str:
+    pw = os.environ.get("BOUNTY_PASSWORD") or getpass.getpass(prompt)
+    if not pw:
+        raise CliError("A password is needed.")
+    return pw
+
+
+def cmd_setup(args):
+    a = api(args)
+    r = a("POST", "/api/setup", json={"name": args.name, "password": _password("Choose a password: ")})
+    save_config({**load_config(), "url": a.url, "token": r["token"]})
+    out(args, r["user"], f"Bounty is set up. You're logged in as {r['user']['name']} (owner).")
+
+
+def cmd_login(args):
+    a = api(args)
+    r = a("POST", "/api/login", json={"name": args.name, "password": _password("Password: "), "label": "cli"})
+    save_config({**load_config(), "url": a.url, "token": r["token"]})
+    out(args, r["user"], f"Logged in to {a.url} as {r['user']['name']} ({r['user']['role']}).")
+
+
+def cmd_logout(args):
+    api(args)("POST", "/api/logout")
+    cfg = load_config()
+    cfg.pop("token", None)
+    save_config(cfg)
+    out(args, {"ok": True}, "Logged out.")
+
+
+def cmd_add(args):
+    t = api(args)("POST", "/api/tasks", json=task_fields(args))
+    out(args, t, fmt_task(t))
+
+
+def cmd_edit(args):
+    t = api(args)("PATCH", f"/api/tasks/{args.id}", json=task_fields(args))
+    out(args, t, fmt_task(t))
+
+
+def cmd_rm(args):
+    api(args)("DELETE", f"/api/tasks/{args.id}")
+    out(args, {"ok": True}, f"Removed #{args.id}.")
+
+
+def cmd_ls(args):
+    params = {k: v for k, v in {"status": None if args.all else (args.status or "active"),
+                                "project": args.project, "tag": args.tag, "q": args.search}.items() if v}
+    ts = api(args)("GET", "/api/tasks", params=params)
+    out(args, ts, "\n".join(fmt_task(t) for t in ts) or "No tasks.")
+
+
+def cmd_show(args):
+    t = api(args)("GET", f"/api/tasks/{args.id}")
+    text = fmt_task(t) + (f"\n\n{t['notes']}" if t["notes"] else "")
+    if t["reviewNote"]:
+        text += f"\nReview: {t['reviewNote']}"
+    out(args, t, text)
+
+
+def _wallet_line(w: dict) -> str:
+    line = f"Balance: {fmt_pts(w['balance'])} pts"
+    if w["pending"]:
+        line += f" ({fmt_pts(w['pending'])} awaiting review)"
+    if not w["canSpend"]:
+        line += "  -- apps are locked until you earn more"
+    return line
+
+
+def cmd_done(args):
+    r = api(args)("POST", f"/api/tasks/{args.id}/done")
+    out(args, r, f"{fmt_task(r['task'])}\n{_wallet_line(r['wallet'])}")
+
+
+def cmd_undo(args):
+    r = api(args)("POST", f"/api/tasks/{args.id}/undo")
+    out(args, r, f"{fmt_task(r['task'])}\n{_wallet_line(r['wallet'])}")
+
+
+def cmd_review_ls(args):
+    ts = api(args)("GET", "/api/tasks", params={"status": "done"})
+    out(args, ts, "\n".join(fmt_task(t) for t in ts) or "Nothing to review.")
+
+
+def cmd_review_approve(args):
+    r = api(args)("POST", f"/api/tasks/{args.id}/approve", json={"note": args.note or ""})
+    out(args, r, f"Approved: {r['task']['title']}")
+
+
+def cmd_review_reject(args):
+    r = api(args)("POST", f"/api/tasks/{args.id}/reject", json={"note": args.note or ""})
+    out(args, r, f"Rejected: {r['task']['title']} ({fmt_pts(r['task']['points'])} pts taken back)")
+
+
+def cmd_balance(args):
+    w = api(args)("GET", "/api/wallet")
+    out(args, w, _wallet_line(w))
+
+
+def cmd_history(args):
+    es = api(args)("GET", "/api/ledger", params={"limit": args.limit})
+    lines = []
+    for e in es:
+        what = (e["task"] or {}).get("title") or e["item"] or ""
+        if e["app"]:
+            what = f"{e['app']['name']}: {what}".rstrip(": ")
+        lines.append(f"{fmt_due(e['at']):<17} {e['kind']:<8} {e['points']:+9.2f}  {what}"
+                     + (f"  ({e['note']})" if e["note"] else ""))
+    out(args, es, "\n".join(lines) or "No history yet.")
+
+
+def cmd_adjust(args):
+    w = api(args)("POST", "/api/ledger/adjust", json={"points": args.points, "note": args.note})
+    out(args, w, _wallet_line(w))
+
+
+def cmd_apps_ls(args):
+    r = api(args)("GET", "/api/apps")
+    lines = [f"#{a['id']:<3} {a['name']:<20} spent {fmt_pts(a['spent'])} pts"
+             + ("  REVOKED" if a["revoked"] else f"  last seen {fmt_due(a['lastSeen']) or 'never'}")
+             for a in r["apps"]]
+    lines += [f"waiting: {p['name']} with code {p['code']}  (bounty apps approve {p['code']})" for p in r["pending"]]
+    out(args, r, "\n".join(lines) or "No apps paired.")
+
+
+def cmd_apps_approve(args):
+    r = api(args)("POST", "/api/apps/approve", json={"code": args.code, "approve": True})
+    out(args, r, f"Paired {r['name']}.")
+
+
+def cmd_apps_deny(args):
+    r = api(args)("POST", "/api/apps/approve", json={"code": args.code, "approve": False})
+    out(args, r, f"Declined {r['name']}.")
+
+
+def cmd_apps_revoke(args):
+    api(args)("DELETE", f"/api/apps/{args.id}")
+    out(args, {"ok": True}, f"Revoked app #{args.id}. It can't spend points any more.")
+
+
+def cmd_partner_add(args):
+    u = api(args)("POST", "/api/users", json={"name": args.name, "password": _password(f"Password for {args.name}: ")})
+    out(args, u, f"{u['name']} is now your accountability partner.")
+
+
+def cmd_settings_get(args):
+    s = api(args)("GET", "/api/settings")
+    out(args, s, "\n".join(f"{k} = {'' if v is None else v}" for k, v in s.items()))
+
+
+def cmd_settings_set(args):
+    v: object = args.value
+    if args.key == "reminderMinutes":
+        v = int(args.value)
+    s = api(args)("PATCH", "/api/settings", json={args.key: v})
+    out(args, s, f"{args.key} = {s.get(args.key)}")
+
+
+def cmd_notify_test(args):
+    out(args, api(args)("POST", "/api/notifications/test"), "Sent a test notification.")
+
+
+# --- parser ----------------------------------------------------------------------------------------
+
+def add_task_args(p, new: bool):
+    if new:
+        p.add_argument("title")
+        p.add_argument("-p", "--points", type=float, required=True, help="what finishing it pays")
+    else:
+        p.add_argument("id", type=int)
+        p.add_argument("--title")
+        p.add_argument("-p", "--points", type=float)
+    p.add_argument("--due", help="ISO 8601, +2h, +3d, 'today 18:00', 'tomorrow 9:00' ('none' clears)")
+    p.add_argument("--penalty", type=float, help="charged once if it goes overdue (default: half the points)")
+    p.add_argument("--project")
+    p.add_argument("-t", "--tag", action="append", help="repeat for several tags")
+    p.add_argument("--repeat", help="daily, every:N, weekly:MO,WE,FR or monthly:15")
+    p.add_argument("--notes")
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="bounty", description="Finish tasks to earn points; spend them in your apps.")
+    p.add_argument("--json", action="store_true", help="print one JSON document")
+    p.add_argument("--url", help=f"Bounty server (default: saved, $BOUNTY_URL or {DEFAULT_URL})")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
+
+    def cmd(name, fn, help_):
+        c = sub.add_parser(name, help=help_, description=help_)
+        c.set_defaults(fn=fn)
+        return c
+
+    def actions(c, name):
+        s = c.add_subparsers(dest=name, required=True, metavar="action")
+
+        def act(n, fn, help_):
+            a = s.add_parser(n, help=help_, description=help_)
+            a.set_defaults(fn=fn)
+            return a
+        return act
+
+    c = cmd("serve", cmd_serve, "run the Bounty server")
+    c.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to reach it over Tailscale")
+    c.add_argument("--port", type=int, default=8777)
+    c.add_argument("--data", help="data folder (default $BOUNTY_DATA or ~/.bounty)")
+    cmd("setup", cmd_setup, "create the owner account on a new server").add_argument("name")
+    cmd("login", cmd_login, "log in and save the session").add_argument("name")
+    cmd("logout", cmd_logout, "end this session")
+    add_task_args(cmd("add", cmd_add, "add a task"), new=True)
+    add_task_args(cmd("edit", cmd_edit, "change an open task"), new=False)
+    cmd("rm", cmd_rm, "delete a task (archived if it has history)").add_argument("id", type=int)
+    c = cmd("ls", cmd_ls, "list open and awaiting-review tasks")
+    c.add_argument("--all", action="store_true", help="every status")
+    c.add_argument("--status", choices=["open", "done", "approved", "rejected", "archived"])
+    c.add_argument("--project")
+    c.add_argument("--tag")
+    c.add_argument("--search")
+    cmd("show", cmd_show, "show one task").add_argument("id", type=int)
+    cmd("done", cmd_done, "check a task off and get its points").add_argument("id", type=int)
+    cmd("undo", cmd_undo, "undo a check-off awaiting review").add_argument("id", type=int)
+    act = actions(cmd("review", None, "partner: review checked-off tasks"), "action")
+    act("ls", cmd_review_ls, "tasks waiting for review")
+    for n, fn, h in (("approve", cmd_review_approve, "approve a task"),
+                     ("reject", cmd_review_reject, "reject a task and take its points back")):
+        a = act(n, fn, h)
+        a.add_argument("id", type=int)
+        a.add_argument("--note")
+    cmd("balance", cmd_balance, "show your points")
+    cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
+    c = cmd("adjust", cmd_adjust, "partner: give a bonus (+) or a fine (-)")
+    c.add_argument("points", type=float)
+    c.add_argument("note")
+    act = actions(cmd("apps", None, "paired apps that spend your points"), "action")
+    act("ls", cmd_apps_ls, "list paired apps and pairing requests")
+    act("approve", cmd_apps_approve, "approve an app's pairing code").add_argument("code")
+    act("deny", cmd_apps_deny, "decline an app's pairing code").add_argument("code")
+    act("revoke", cmd_apps_revoke, "stop an app from spending").add_argument("id", type=int)
+    act = actions(cmd("partner", None, "your accountability partner"), "action")
+    act("add", cmd_partner_add, "create the partner's account").add_argument("name")
+    act = actions(cmd("settings", None, "server settings (ntfy, reminders, push)"), "action")
+    act("get", cmd_settings_get, "show settings")
+    a = act("set", cmd_settings_set, "change a setting ('' clears it)")
+    a.add_argument("key", choices=["ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
+                                   "reminderMinutes", "vapidSubject"])
+    a.add_argument("value")
+    act = actions(cmd("notify", None, "notifications"), "action")
+    act("test", cmd_notify_test, "send yourself a test notification")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        args.fn(args)
+    except CliError as e:
+        if args.json:
+            print(json.dumps({"error": str(e), "code": e.code}))
+        else:
+            print(f"bounty: {e}", file=sys.stderr)
+        return e.code
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

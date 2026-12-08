@@ -1,0 +1,116 @@
+# Bounty
+
+A todo app where finishing tasks earns points, and your other apps cost points to use.
+
+Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the points are yours. Apps you pair with Bounty spend them: with [Narrate](../narrate), 30 points buy 90 minutes of audiobooks. When the points run out, the apps stop until you earn more.
+
+- **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects and tags.
+- **Accountability partner:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back.
+- **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero.
+- **Apps own their prices.** Each app decides what costs points and how much. Bounty is the wallet.
+- **Self-hosted:** one small server (Mac or NAS) with SQLite. Your partner reaches it over Tailscale.
+- **Everywhere:** a web app (installable PWA), an Android app, the `bounty` CLI, and notifications by web push, Android or [ntfy](https://ntfy.sh).
+
+## Repository
+
+| Path | What |
+|---|---|
+| `server/` | The Bounty server (FastAPI + SQLite), the web app (`src/bounty/static`) and the `bounty` CLI |
+| `sdk/openapi.yaml` | The app API contract: pairing, wallet, spend |
+| `sdk/js/` | JavaScript SDK (`@bounty/sdk`): zero dependencies, ES module and a `window.BountySDK` build |
+| `sdk/python/` | Python SDK (`bounty-sdk`, needs httpx) |
+| `skills/bounty-integrate/` | Claude Code skill that adds Bounty to any app's source code |
+| `android/` | Android app: the web app plus notifications with the app closed |
+| `deploy/` | Dockerfile and docker-compose for a NAS |
+
+## Run it
+
+```sh
+cd server
+uv run bounty serve --host 0.0.0.0        # http://<this machine>:8777; data in ~/.bounty (or --data DIR)
+```
+
+Open it in a browser and create the owner account, or run `uv run bounty setup NAME`. On a NAS, use `deploy/docker-compose.yml`. GitHub Actions builds the image to `ghcr.io/<owner>/bounty`.
+
+**Your partner.** Add them in Settings › Accountability partner (or `bounty partner add NAME`), and invite them to your tailnet. They open `http://<machine>:8777` and log in. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
+
+**Notifications.**
+- **ntfy:** set your topic and your partner's under Settings › Notifications, and subscribe in the ntfy app. Delivery is instant and works anywhere.
+- **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
+- **Android app:** checks every 15 minutes, using your login.
+
+**Android.** `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`), then install `app/build/outputs/apk/release/app-release.apk`. It asks for your server's address once.
+
+## The CLI
+
+```sh
+bounty login me --url http://nas:8777
+bounty add "Clean the kitchen" -p 30 --due "today 20:00" --project Home -t chore
+bounty add "Gym" -p 40 --due "tomorrow 18:00" --repeat weekly:MO,WE,FR --penalty 20
+bounty ls                       # open and awaiting-review tasks (--all, --project, --tag, --search)
+bounty done 12                  # check it off: +30 points
+bounty undo 12                  # while it's awaiting review
+bounty balance                  # Balance: 30 pts (30 awaiting review)
+bounty history
+bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # the partner
+bounty adjust -- -10 "skipped the gym"                                   # the partner: a fine or a bonus
+bounty apps ls | approve 123456 | revoke 2
+bounty settings set ntfyOwnerTopic my-long-random-topic
+```
+
+`--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.
+
+Due times accept ISO 8601, `+30m`, `+2h`, `+3d`, `today 18:00` or `tomorrow 9:00`. Repeat rules are `daily`, `every:N`, `weekly:MO,WE,FR` and `monthly:15`. A task's penalty defaults to half its points, and it's charged once if the task goes overdue.
+
+## Add Bounty to an app
+
+**With Claude Code:** install the skill, then ask Claude to "integrate Bounty" in the app's repository.
+
+```
+/plugin marketplace add /path/to/bounty
+/plugin install bounty@bounty
+```
+
+The skill:
+1. Finds where usage starts, ticks and stops.
+2. Asks you what should cost points.
+3. Vendors the SDK and gates every start path.
+4. Meters real use, and adds pairing, a settings section and offline handling.
+5. Runs the app's tests.
+
+**By hand:**
+
+```js
+import { Bounty, Meter } from "./bounty.js";   // or <script src="bounty.global.js"> → window.BountySDK
+
+const bounty = new Bounty({ url: "http://nas:8777", token, storage: localStorage, device: "phone" });
+const p = await bounty.pair("My App");          // once: show p.code, approve it in Bounty
+token = await p.wait();                         // keep it with your secrets
+
+const meter = new Meter(bounty, { minutesPerPoint: 3, item: "listening", onExhausted: pausePlayback });
+if (await meter.start()) play();                // refuses (and calls onExhausted) at 0 points
+meter.tick(5);                                  // or let start()/update()/stop() use wall time
+await meter.stop();                             // spends what's owed
+```
+
+```python
+from bounty_sdk import Bounty, FileStore
+bounty = Bounty("http://nas:8777", token, store=FileStore("~/.myapp/bounty.json"))
+if not bounty.can_spend():
+    raise SystemExit("Out of Bounty points: finish a task to earn more.")
+bounty.spend(5, "export: report.pdf")
+```
+
+**How the SDK behaves:**
+- **Batched spends.** Spends go out about once a minute, each with an idempotency key, so a retry never double-charges.
+- **Offline.** Spends queue, and the gate uses the last balance minus what's queued. They're sent when the app reconnects.
+- **Proxy mode.** An app with its own server can keep the token there: `prefix: "/api/yourapp/bounty", auth: false` (see `skills/bounty-integrate/references/api.md`).
+
+## Develop
+
+```sh
+cd server && uv run pytest                  # server, ledger, scheduler, CLI
+cd sdk/python && uv run pytest              # SDK against a real in-process server
+cd sdk/js && npm test
+scripts/sync-skill-assets.sh                # after changing an SDK (CI checks with --check)
+```

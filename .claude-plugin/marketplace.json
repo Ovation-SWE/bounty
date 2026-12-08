@@ -1,0 +1,16 @@
+{
+  "name": "bounty",
+  "owner": {
+    "name": "Bounty"
+  },
+  "metadata": {
+    "description": "Bounty: a self-hosted todo app whose points pay for time in your other apps. Includes the bounty-integrate skill."
+  },
+  "plugins": [
+    {
+      "name": "bounty",
+      "source": "./",
+      "description": "The bounty-integrate skill: add Bounty points metering and gating to an app."
+    }
+  ]
+}

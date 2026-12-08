@@ -1,0 +1,18 @@
+{
+  "name": "@bounty/sdk",
+  "version": "0.1.0",
+  "description": "Let your app spend the user's Bounty points: wallet, metering, offline queue, pairing",
+  "type": "module",
+  "license": "MIT",
+  "main": "./src/bounty.js",
+  "types": "./src/bounty.d.ts",
+  "exports": {
+    ".": { "types": "./src/bounty.d.ts", "default": "./src/bounty.js" }
+  },
+  "files": ["src", "dist"],
+  "scripts": {
+    "test": "node --test test/",
+    "build": "node scripts/build-global.js"
+  },
+  "engines": { "node": ">=18" }
+}

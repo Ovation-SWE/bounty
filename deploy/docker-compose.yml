@@ -1,0 +1,12 @@
+# Bounty on a NAS, next to Narrate. Reach it over Tailscale at http://<nas>:8777.
+# Watchtower (as for Narrate) picks up new images from GitHub within minutes.
+services:
+  bounty:
+    image: ghcr.io/OWNER/bounty:latest   # or: build: {context: .., dockerfile: deploy/Dockerfile}
+    restart: unless-stopped
+    ports:
+      - "8777:8777"
+    volumes:
+      - ./bounty-data:/data
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
