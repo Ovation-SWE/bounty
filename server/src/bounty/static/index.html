@@ -3,191 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14161c">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14161c" media="(prefers-color-scheme: dark)">
 <title>Bounty</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
+<link rel="modulepreload" href="/app.js">
+<script>
+  // Apply the saved theme before first paint, so a dark-mode user never sees a white flash.
+  try { const p = JSON.parse(localStorage.getItem("bountyPrefs") || "{}");
+    if (p.theme && p.theme !== "auto") document.documentElement.dataset.theme = p.theme;
+    if (p.density) document.documentElement.dataset.density = p.density; } catch {}
+</script>
 </head>
 <body>
+<a class="skip" href="#view">Skip to content</a>
+
 <div id="auth" class="auth" hidden>
   <form id="authForm" class="card auth-card">
     <h1><span class="logo">◆</span> Bounty</h1>
     <p id="authHint" class="muted">Log in to your Bounty.</p>
-    <label>Name <input name="name" autocomplete="username" required></label>
-    <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+    <label class="field"><span>Name</span> <input name="name" autocomplete="username" required></label>
+    <label class="field"><span>Password</span> <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
     <button class="primary" id="authBtn">Log in</button>
     <p id="authErr" class="err" role="alert"></p>
   </form>
 </div>
 
-<div id="main" hidden>
-  <header class="top">
-    <div class="brand"><span class="logo">◆</span> Bounty</div>
-    <div class="wallet" id="wallet" title="Your points">
-      <span id="balance" class="balance">0</span><span class="unit">pts</span>
-      <span id="pendingPts" class="pending" hidden></span>
+<div id="app" class="app" hidden>
+  <aside id="sidebar" class="sidebar" aria-label="Main">
+    <div class="side-top">
+      <a href="#today" class="brand"><span class="logo">◆</span><span class="label"> Bounty</span></a>
+      <button type="button" id="collapse" class="icon-btn" aria-label="Collapse sidebar" title="Collapse sidebar ([)"></button>
     </div>
-  </header>
+    <button type="button" id="sideAdd" class="primary side-add"></button>
+    <nav id="sideNav" class="side-nav"></nav>
+  </aside>
 
-  <nav class="tabs" id="tabs">
-    <button data-view="tasks" class="on">Tasks</button>
-    <button data-view="offers">Offers <span class="badge" id="offerCount" hidden></span></button>
-    <button data-view="review">Review <span class="badge" id="reviewCount" hidden></span></button>
-    <button data-view="history">History</button>
-    <button data-view="apps">Apps <span class="badge" id="pairCount" hidden></span></button>
-    <button data-view="settings">Settings</button>
-  </nav>
+  <div class="main-col">
+    <header class="top">
+      <a id="back" class="icon-btn back" hidden aria-label="Back"></a>
+      <h1 id="viewTitle" class="view-title">Today</h1>
+      <span class="spacer"></span>
+      <select id="viewing" class="viewing" aria-label="Whose lists" title="Whose lists" hidden></select>
+      <button type="button" id="searchBtn" class="icon-btn" aria-label="Search (/)" title="Search ( / )"></button>
+      <a id="bell" href="#needs" class="icon-btn bell" aria-label="Needs you"><span id="bellCount" class="badge" hidden></span></a>
+      <a id="wallet" href="#points" class="wallet" title="Your points">
+        <span id="balance" class="balance">0</span><span class="unit">pts</span>
+      </a>
+    </header>
+    <main id="view" class="view" tabindex="-1"></main>
+  </div>
 
-  <main>
-    <section id="view-tasks">
-      <form id="addForm" class="card add">
-        <div class="row">
-          <input name="title" placeholder="Add a task…" required autocomplete="off">
-          <input name="points" type="number" min="0.01" step="any" placeholder="pts" required class="pts" aria-label="Points">
-          <button class="primary">Add</button>
-        </div>
-        <details>
-          <summary>Due, penalty, repeat, project, tags</summary>
-          <div class="grid">
-            <label>Due <input name="due" type="datetime-local"></label>
-            <label>Penalty if missed <input name="penalty" type="number" min="0" step="any" placeholder="half the points"></label>
-            <label>Repeat
-              <select name="repeatKind">
-                <option value="">Never</option><option value="daily">Daily</option>
-                <option value="every">Every N days</option><option value="weekly">Weekly on…</option>
-                <option value="monthly">Monthly</option>
-              </select>
-            </label>
-            <label class="repeat-every" hidden>Every <input name="everyN" type="number" min="1" max="365" value="2"> days</label>
-            <fieldset class="repeat-weekly" hidden><legend>On</legend>
-              <span class="days"></span>
-            </fieldset>
-            <label>Project <input name="project" list="projectList" autocomplete="off"></label>
-            <label>Tags <input name="tags" placeholder="chore quick" autocomplete="off"></label>
-            <label class="wide">Notes <textarea name="notes" rows="2"></textarea></label>
-          </div>
-        </details>
-      </form>
-      <datalist id="projectList"></datalist>
-      <div class="filters" id="filters"></div>
-      <ul id="taskList" class="tasks"></ul>
-      <details class="done-section" id="doneSection">
-        <summary>Finished</summary>
-        <ul id="doneList" class="tasks"></ul>
-      </details>
-    </section>
+  <aside id="detail" class="detail" hidden aria-label="Details"></aside>
+  <div id="scrim" class="scrim" hidden></div>
 
-    <section id="view-offers" hidden>
-      <p class="muted" id="offersHint"></p>
-      <form id="offerForm" class="card grid" hidden>
-        <h3 class="wide">Offer a task</h3>
-        <label class="wide">Title <input name="title" required></label>
-        <label>Points <input name="points" type="number" min="0.01" step="any" required></label>
-        <label>Penalty if missed <input name="penalty" type="number" min="0" step="any" placeholder="none"></label>
-        <label>Due <input name="due" type="datetime-local"></label>
-        <label class="wide">Notes <textarea name="notes" rows="2"></textarea></label>
-        <button class="primary wide">Send offer</button>
-      </form>
-      <ul id="offerList" class="tasks"></ul>
-    </section>
-
-    <section id="view-review" hidden>
-      <p class="muted" id="reviewHint"></p>
-      <ul id="reviewList" class="tasks"></ul>
-    </section>
-
-    <section id="view-history" hidden>
-      <ul id="historyList" class="history"></ul>
-      <button id="moreHistory" class="ghost" hidden>Older</button>
-    </section>
-
-    <section id="view-apps" hidden>
-      <div class="card">
-        <h3>Pair an app</h3>
-        <p class="muted">An app shows a 6-digit code. Enter it here to let it spend your points.</p>
-        <form id="pairForm" class="row">
-          <input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" placeholder="123456" required>
-          <button class="primary">Approve</button>
-        </form>
-        <ul id="pendingPairs" class="plain"></ul>
-      </div>
-      <ul id="appList" class="apps"></ul>
-    </section>
-
-    <section id="view-settings" hidden>
-      <div class="card">
-        <h3>You</h3>
-        <p id="whoami"></p>
-        <button id="logout" class="ghost">Log out</button>
-      </div>
-      <div class="card" id="partnerCard">
-        <h3>Accountability partner</h3>
-        <div id="partnerInfo"></div>
-        <form id="partnerForm" class="grid" hidden>
-          <label>Name <input name="name" required></label>
-          <label>Password <input name="password" type="password" minlength="8" required></label>
-          <button class="primary">Add partner</button>
-        </form>
-      </div>
-      <div class="card owner-only" id="inviteCard" hidden>
-        <h3>Invite links</h3>
-        <p class="muted">Anyone with a link can offer you tasks, no account needed. Nothing reaches your list until you accept it, and only your partner can attach a penalty.</p>
-        <form id="inviteForm" class="row">
-          <input name="label" placeholder="Who it's for, e.g. Sam" required>
-          <button class="primary">Make link</button>
-        </form>
-        <ul id="inviteList" class="plain"></ul>
-      </div>
-      <div class="card" id="adjustCard" hidden>
-        <h3>Bonus or fine</h3>
-        <form id="adjustForm" class="row">
-          <input name="points" type="number" step="any" placeholder="+10 or -5" required class="pts">
-          <input name="note" placeholder="Why" required>
-          <button class="primary">Apply</button>
-        </form>
-      </div>
-      <div class="card">
-        <h3>Notifications</h3>
-        <p><button id="pushBtn" class="ghost">Enable notifications on this device</button>
-           <button id="testNotify" class="ghost">Send a test</button></p>
-        <p id="pushState" class="muted"></p>
-        <form id="settingsForm" class="grid owner-only">
-          <label>ntfy server <input name="ntfyServer" placeholder="https://ntfy.sh"></label>
-          <label>Your ntfy topic <input name="ntfyOwnerTopic" placeholder="a long random name"></label>
-          <label>Partner's ntfy topic <input name="ntfyPartnerTopic"></label>
-          <label>ntfy access token <input name="ntfyToken" type="password" autocomplete="off"></label>
-          <label>Remind me before due (min) <input name="reminderMinutes" type="number" min="0" max="10080"></label>
-          <label>Bounty's address for links <input name="publicUrl" placeholder="http://nas.tailnet.ts.net:8777"></label>
-          <button class="primary">Save</button>
-        </form>
-      </div>
-    </section>
-  </main>
+  <nav id="tabbar" class="tabbar" aria-label="Main"></nav>
 </div>
 
-<dialog id="editDialog">
-  <form id="editForm" method="dialog" class="grid">
-    <h3>Edit task</h3>
-    <label class="wide">Title <input name="title" required></label>
-    <label>Points <input name="points" type="number" min="0.01" step="any" required></label>
-    <label>Penalty <input name="penalty" type="number" min="0" step="any"></label>
-    <label>Due <input name="due" type="datetime-local"></label>
-    <label>Repeat <input name="repeat" placeholder="daily, every:2, weekly:MO,TH, monthly:15"></label>
-    <label>Project <input name="project" list="projectList"></label>
-    <label>Tags <input name="tags"></label>
-    <label class="wide">Notes <textarea name="notes" rows="3"></textarea></label>
-    <div class="row wide">
-      <button value="delete" class="danger">Delete</button>
-      <span class="spacer"></span>
-      <button value="cancel" class="ghost" formnovalidate>Cancel</button>
-      <button value="save" class="primary">Save</button>
-    </div>
-  </form>
-</dialog>
-
-<div id="toast" class="toast" role="status" hidden></div>
+<datalist id="projectList"></datalist>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

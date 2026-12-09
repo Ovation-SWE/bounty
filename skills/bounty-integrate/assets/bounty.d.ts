@@ -12,7 +12,7 @@ export interface Wallet {
   available: number;
   /** available > 0: when false, paid usage must stop. */
   canSpend: boolean;
-  /** Points from tasks still awaiting partner review. */
+  /** Points from tasks still awaiting review by the member's reviewer. */
   pending: number;
   asOf: string;
   /** True when this is the cached wallet because Bounty couldn't be reached. */

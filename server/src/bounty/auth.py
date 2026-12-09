@@ -1,5 +1,8 @@
 """Users, passwords and tokens.
 
+Every person is a member with their own tasks and wallet; the first account is the admin. Who reviews whom,
+and who may see what, is in members.py.
+
 There are two kinds of bearer token, told apart by prefix:
     bty_usr_...  a person's session (web cookie, CLI): reaches /api/*
     bty_app_...  a paired app: reaches only /api/v1/* (wallet and spend)
@@ -45,8 +48,9 @@ def user_dict(row) -> dict:
 
 
 def create_user(store: Store, name: str, role: str, password: str) -> dict:
-    if role not in ("owner", "partner"):
-        raise ValueError("role must be owner or partner")
+    """A member's account. The first account is the admin (`setup`); there is only ever one admin."""
+    if role not in ("admin", "member"):
+        raise ValueError("role must be admin or member")
     if len(password) < 8:
         raise ValueError("Use a password of at least 8 characters.")
     name = name.strip()
@@ -54,8 +58,8 @@ def create_user(store: Store, name: str, role: str, password: str) -> dict:
         raise ValueError("A user needs a name.")
     if store.one("SELECT 1 FROM users WHERE name = ?", name):
         raise ValueError(f"There's already a user called {name}.")
-    if role == "owner" and store.one("SELECT 1 FROM users WHERE role = 'owner'"):
-        raise ValueError("Bounty already has an owner.")
+    if role == "admin" and store.one("SELECT 1 FROM users WHERE role = 'admin'"):
+        raise ValueError("Bounty already has an admin.")
     cur = store.run("INSERT INTO users (name, role, pw_hash, created) VALUES (?, ?, ?, ?)",
                     name, role, hash_password(password), iso())
     return {"id": cur.lastrowid, "name": name, "role": role}
@@ -81,7 +85,3 @@ def user_for(store: Store, token: str | None) -> dict | None:
     row = store.one("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
                     token_hash(token))
     return user_dict(row) if row else None
-
-
-def has_partner(store: Store) -> bool:
-    return store.one("SELECT 1 FROM users WHERE role = 'partner'") is not None

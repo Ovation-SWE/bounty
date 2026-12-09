@@ -12,3 +12,4 @@ android/build/
 android/app/build/
 android/.kotlin/
 sdk/js/dist/
+.claude/worktrees/

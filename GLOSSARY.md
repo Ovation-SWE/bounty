@@ -1,22 +1,37 @@
 # Glossary
 
-**Owner**
-: The person who earns and spends points. Each Bounty has exactly one owner.
+**Member**
+: A person with an account. Each member has their own tasks, inbox, offers, invite links, paired apps and **wallet**. Older docs call the one member of a single-person Bounty the **owner**.
 
-**Partner** (accountability partner)
-: An optional second person who reviews what the owner checks off. Only the partner approves, rejects or adjusts while one exists.
+**Admin**
+: The first account. The admin adds and removes members and changes server-wide settings (publicUrl, ntfy server and token). Otherwise an ordinary member.
+
+**Reviewer** (formerly the accountability partner)
+: Another member who reviews what a member checks off. Each member has at most one; one person may review several members. Only the reviewer approves, rejects, decides change requests or adjusts the member's points while one exists, and only they can attach a penalty to an offer for that member. A reviewer can see the data of the members they review (`member` on reads), nothing else. API: `/api/reviewer`, `hasPartner` in `/api/me` means "has a reviewer".
 
 **Task**
 : Something to do, with a **bounty**: the points it pays.
 : Status runs `open` → `done` (paid, awaiting review) → `approved` or `rejected`. `archived` hides a task that has ledger history.
 
+**Inbox**
+: Lines a member captured without points. An item is `open`, then `filed` (a normal task now exists) or `discarded`. It is not a task: it never penalizes or touches the ledger. API: `/api/capture`.
+
+**One-line capture**
+: Typing a task as one line (`quick.py`). Points make it a task at once; otherwise it waits in the inbox.
+
+**Streak**
+: For a repeating task, the run of on-time occurrences ending at the newest settled one. Each settled occurrence is a `hit` (on time), `late` (done after its penalty was charged), `miss` (charged, never done) or `rejected`; late, miss and rejected end the streak. "9 of the last 10" counts hits among the newest ten. Worked out from the tasks (`series`), not stored. API: `/api/streaks`.
+
+**Change request**
+: With a reviewer, a member's edit that eases a penalty on their own task (lower penalty, later or cleared due time, changed or removed repeat, delete) waits as a request: `pending` → `approved`, `denied`, `cancelled`, or `expired` (the penalty was charged first). The rest of the edit applies at once. The first 10 minutes of a task you made yourself are exempt. The member's reviewer decides; the member can cancel.
+
 **Offer**
-: A task someone proposes to the owner. Status runs `pending` → `accepted` (a normal open task now exists), `declined` or `withdrawn`.
-: The partner offers from their account and is the only one who can attach a penalty. Anyone else uses an **invite link** and can't.
-: The owner may change the points or due time when accepting.
+: A task someone proposes to a member (assigning it). Status runs `pending` → `accepted` (a normal open task now exists on their list), `declined` or `withdrawn`.
+: Any member can offer another member a task from their account (`to`); only the recipient's reviewer can attach a penalty. Anyone without an account uses an **invite link** and can't.
+: The recipient may change the points or due time when accepting.
 
 **Invite link**
-: A `bty_inv_…` token in a URL (`/offer.html#…`) that lets someone without an account send offers. It reaches nothing else, and the owner can revoke it.
+: A `bty_inv_…` token in a URL (`/offer.html#…`) that lets someone without an account send offers to the member who made it. It reaches nothing else, and that member can revoke it.
 
 **Penalty**
 : The points charged once when an open task passes its due time. It defaults to half the task's points.
@@ -30,22 +45,22 @@
 : - `revoke`: undone or rejected
 : - `penalty`
 : - `spend`: by an app
-: - `adjust`: a partner's bonus or fine
+: - `adjust`: a reviewer's bonus or fine (or the member's own, without a reviewer)
 
 **Balance**
-: The sum of the ledger. It can be negative (**debt**).
+: The sum of a member's own ledger entries. It can be negative (**debt**).
 
 **canSpend**
 : balance > 0. When it's false, every paired app must stop paid usage. This is the **hard gate**.
 
 **Pending**
-: Points paid for tasks still awaiting review. They are already included in the balance, and a rejection takes them back.
+: Points paid for a member's tasks still awaiting their reviewer's review. They are already included in the balance, and a rejection takes them back.
 
 **App**
 : A program paired with Bounty that spends points. It owns its prices and items. Bounty only records `{points, item}`.
 
 **Pairing**
-: The app shows a 6-digit **code**, and the owner approves it. The app then claims its **app token** (`bty_app_…`) once.
+: The app shows a 6-digit **code**, and a member approves it; the app then spends that member's points only. The app then claims its **app token** (`bty_app_…`) once.
 
 **Spend**
 : `{points, item, idem_key, at, device}`. The **idem_key** makes retries and offline replays count once.
@@ -55,3 +70,12 @@
 
 **Proxy mode**
 : An app with its own server keeps the token there, and its clients spend through it (`prefix`, `auth: false`).
+
+**Template**
+: A named set of task fields to create again. Due times are kept as offsets from when it was saved, and applied relative to now.
+
+**Calendar feed**
+: An ICS URL with a `bty_cal_…` token that lists open tasks with a due time. Its privacy is `busy`, `title` or `full`. It is served only by the separate calendar listener, and the token reaches nothing else.
+
+**Import key**
+: A key derived from an imported row's content, kept in `import_keys`, so re-importing the same file adds nothing twice.

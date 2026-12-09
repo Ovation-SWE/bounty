@@ -1,0 +1,454 @@
+"""Optional Claude API features: Assist (free text -> proposed tasks) and Filter Assist (English -> a task query).
+
+Off until the owner adds a Claude API key (Settings > AI, or `bounty ai key set`). The key lives in the settings
+table under `aiKey`, is never returned by any endpoint, and is never logged. Task text leaves the server only
+when someone uses an AI feature, and every call takes `preview: true`, which returns the exact request that
+would go to Anthropic (minus the key) and sends nothing.
+
+What goes to Anthropic: the text typed or spoken, the current date and time, the owner's timezone, and the
+names of existing projects and tags. Never task titles, notes, points or history.
+
+Assist never creates anything. The model answers in Bounty's one-line syntax and each line is read back by
+`quick.py` (through `inbox.read_line`), so the server's own parser stays the single source of truth. The client
+accepts a proposal by sending its line through the normal capture path (POST /api/capture).
+
+Responses are constrained with structured outputs (`output_config.format`, a JSON schema) and validated again
+here; anything malformed is refused with a clear error rather than half-used.
+"""
+
+import json
+import re
+from datetime import datetime
+
+import httpx
+
+from . import inbox, recur, tasks
+from .db import Store, iso, now, parse_time
+from .tasks import TaskError
+
+API_URL = "https://api.anthropic.com"
+API_VERSION = "2026-10-21"
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+transport: httpx.BaseTransport | None = None  # tests swap in httpx.MockTransport; nothing here calls out in tests
+TIMEOUT = httpx.Timeout(30.0, connect=5.0)
+
+KEY_SETTING, MODEL_SETTING = "aiKey", "aiModel"
+SECRET_SETTINGS = frozenset({KEY_SETTING})  # never returned, exported or logged
+
+# A small, fast model by default; the larger ones cost more and think harder.
+DEFAULT_MODEL = "claude-haiku-5-5"
+MODELS = [
+    {"id": "claude-haiku-5-5", "label": "Claude Haiku 5.5: fast and cheap (default)"},
+    {"id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5: more careful"},
+    {"id": "claude-opus-5-5", "label": "Claude Opus 5.5: most capable, costs the most"},
+]
+# Models that can hand a declined request to another model server-side (Haiku has no fallback).
+FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
+MODEL_ID = re.compile(r"^claude-[a-z0-9.-]{1,60}$")
+
+MAX_ASSIST_TEXT = 4000
+MAX_FILTER_TEXT = 300
+MAX_PROPOSALS = 20
+
+SENDS = ("When you use an AI feature, Bounty sends Anthropic what you typed or said, today's date and time, your "
+         "timezone, and the names of your projects and tags. It never sends your tasks, notes, points or history. "
+         "Test key sends only the model name.")
+
+
+class AiError(TaskError):
+    """An AI call that can't go ahead or didn't work. `status` is the HTTP status the route answers with
+    (never 401: the web app treats that as "logged out")."""
+
+
+# --- who may do this ---------------------------------------------------------------------------------
+# One place for the access rules. The key is the server's (one bill), so the admin sets it; any member
+# may then use the features, always on their own lists.
+
+def may_configure(user: dict) -> bool:
+    """Set or clear the key and the model: the admin."""
+    return user["role"] == "admin"
+
+
+def may_use(user: dict) -> bool:
+    """Run Assist and Filter Assist on your own list: any member."""
+    return user["role"] in ("admin", "member")
+
+
+def _require(ok: bool, what: str) -> None:
+    if not ok:
+        raise AiError(f"Only the owner can {what}.", 403)
+
+
+# --- settings ----------------------------------------------------------------------------------------
+
+def _key(store: Store) -> str | None:
+    return store.setting(KEY_SETTING) or None
+
+
+def model(store: Store) -> str:
+    return store.setting(MODEL_SETTING) or DEFAULT_MODEL
+
+
+def status(store: Store, user: dict) -> dict:
+    """What a client needs to know. Never the key, nor any part of it."""
+    key_set = _key(store) is not None
+    return {"enabled": key_set, "keySet": key_set, "model": model(store), "models": MODELS,
+            "canConfigure": may_configure(user), "canUse": may_use(user), "sends": SENDS}
+
+
+def configure(store: Store, user: dict, data: dict) -> dict:
+    """`key`: a new key, or "" / null to remove it (AI is then off). `model`: a model id."""
+    _require(may_configure(user), "set up AI")
+    unknown = set(data) - {"key", "model"}
+    if unknown:
+        raise AiError(f"Unknown AI setting {min(unknown)!r}.")
+    if "key" in data:
+        k = data["key"]
+        if k in (None, ""):
+            store.set_setting(KEY_SETTING, None)
+        else:
+            k = str(k).strip()
+            if not k or len(k) > 300 or any(c.isspace() for c in k):
+                raise AiError("That doesn't look like a Claude API key.")
+            store.set_setting(KEY_SETTING, k)
+    if "model" in data:
+        m = data["model"]
+        if m in (None, ""):
+            store.set_setting(MODEL_SETTING, None)
+        elif not isinstance(m, str) or not MODEL_ID.match(m):
+            raise AiError("A model id looks like claude-haiku-5-5.")
+        else:
+            store.set_setting(MODEL_SETTING, m)
+    return status(store, user)
+
+
+# --- the request -------------------------------------------------------------------------------------
+
+def _headers(store: Store, key: str | None, body: dict | None) -> dict:
+    h = {"anthropic-version": API_VERSION}
+    if body is not None:
+        h["content-type"] = "application/json"
+        if "fallbacks" in body:
+            h["anthropic-beta"] = FALLBACK_BETA
+    if key:
+        h["x-api-key"] = key
+    return h
+
+
+def _messages_body(store: Store, system: str, user_text: str, schema: dict, max_tokens: int) -> dict:
+    m = model(store)
+    body = {
+        "model": m,
+        "max_tokens": max_tokens,
+        "system": system,
+        "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+        "messages": [{"role": "user", "content": user_text}],
+    }
+    if m in FALLBACK_MODELS:
+        body["fallbacks"] = "default"  # a safety decline is retried on another model, inside the same call
+    return body
+
+
+def _preview(store: Store, method: str, path: str, body: dict | None) -> dict:
+    return {"preview": True, "sends": SENDS,
+            "request": {"method": method, "url": API_URL + path, "headers": _headers(store, None, body), "body": body}}
+
+
+def _send(store: Store, method: str, path: str, body: dict | None) -> dict:
+    key = _key(store)
+    if not key:
+        raise AiError("AI is off. Add a Claude API key in Settings › AI (or `bounty ai key set`).", 409)
+    try:
+        with httpx.Client(timeout=TIMEOUT, transport=transport) as c:
+            r = c.request(method, API_URL + path, headers=_headers(store, key, body),
+                          content=None if body is None else json.dumps(body))
+    except httpx.TimeoutException:
+        raise AiError("Anthropic didn't answer in time. Try again in a moment.", 504) from None
+    except httpx.HTTPError:
+        raise AiError("Couldn't reach Anthropic. Is this server online?", 503) from None
+    if r.status_code >= 400:
+        raise _api_error(store, r)
+    try:
+        return r.json()
+    except ValueError:
+        raise AiError("Anthropic sent an answer Bounty couldn't read.", 502) from None
+
+
+def _api_error(store: Store, r: httpx.Response) -> AiError:
+    try:
+        err = r.json().get("error") or {}
+    except (ValueError, AttributeError):
+        err = {}
+    msg = str(err.get("message") or "")[:300]
+    s = r.status_code
+    if s == 401:
+        return AiError("Anthropic refused the API key. Check it in Settings › AI.", 400)
+    if s == 403:
+        return AiError("This API key isn't allowed to do that" + (f": {msg}" if msg else "."), 400)
+    if s == 404:
+        return AiError(f"The model {model(store)} isn't available to this API key. Pick another in Settings › AI.", 400)
+    if s == 402:
+        return AiError("Anthropic says there's a billing problem with this API key.", 400)
+    if s == 429:
+        return AiError("Anthropic is rate-limiting this key. Try again in a minute.", 429)
+    if s in (500, 502, 503, 504, 529):
+        return AiError("Anthropic is busy or having trouble. Try again in a minute.", 503)
+    return AiError("Anthropic refused the request" + (f": {msg}" if msg else "."), 502)
+
+
+def _json_answer(resp: dict) -> dict:
+    """The model's JSON answer, or a clear error. Content can start with thinking blocks: read by type."""
+    stop = resp.get("stop_reason")
+    if stop == "refusal":
+        raise AiError("The model declined this request. Try wording it differently.", 422)
+    if stop == "max_tokens":
+        raise AiError("The answer was too long and got cut off. Try less text at once.", 502)
+    text = "".join(b.get("text", "") for b in resp.get("content") or [] if isinstance(b, dict) and b.get("type") == "text")
+    try:
+        out = json.loads(text)
+    except ValueError:
+        raise AiError("The model's answer wasn't valid JSON, so nothing was used. Try again.", 502) from None
+    if not isinstance(out, dict):
+        raise AiError("The model's answer had the wrong shape, so nothing was used. Try again.", 502)
+    return out
+
+
+def _bad(what: str) -> AiError:
+    return AiError(f"The model's answer had the wrong shape ({what}), so nothing was used. Try again.", 502)
+
+
+# --- context ------------------------------------------------------------------------------------------
+
+def _context(store: Store, user_id: int | None) -> str:
+    tz_name = store.user_setting(user_id, "timezone") or "UTC"
+    local = now().astimezone(recur.zone(tz_name))
+    f = tasks.facets(store, user_id) if user_id is not None else {"projects": [], "tags": []}
+    names = lambda xs: ", ".join(xs) if xs else "(none)"
+    return (f"Now: {local.strftime('%A %Y-%m-%d %H:%M')} ({tz_name})\n"
+            f"Existing projects: {names(f['projects'])}\n"
+            f"Existing tags: {names(f['tags'])}")
+
+
+# --- Assist ------------------------------------------------------------------------------------------
+
+ASSIST_SYSTEM = """You turn what someone wrote or said into tasks for Bounty, a todo app.
+Each task is ONE line in Bounty's quick-add syntax. Bounty's own parser reads each line, so follow the syntax exactly.
+
+Syntax (a word is recognised only when it matches exactly; everything else is the title):
+- Due day: today, tomorrow, a weekday (mon..sun or monday..sunday: the next one), or a date 2027-02-28.
+- Time of day: 6pm, 6:30pm, 18:00, noon. Without a time a due day means 23:59.
+- From now: +30m, +2h, +3d.
+- Repeats: daily, every 2 days, weekly, monthly, every mon, weekly:MO,WE,FR, monthly:15.
+  TWO OR MORE weekday words in one line make a weekly repeat on those days ("gym mon wed fri").
+  So a one-off task gets at most one weekday word, or a date.
+- Project: @Name (one, no spaces). Tags: #name (any number, no spaces).
+- Points: 40p. Penalty if missed: !8.
+
+Rules:
+- One line per separate task. Keep the person's own words for the title, short and in sentence case.
+- Put the title first and the syntax after it. Never let title words look like syntax: no weekday names, no
+  today/tomorrow/daily/weekly/monthly/every/noon, no times or dates, nothing starting with #, @, ! or +, and no
+  number followed by p in the title.
+- Work dates out from "Now" below. "before March" means a due date on the last day of February; "this weekend"
+  means the coming sat. If no day is implied, give no due day.
+- "three times a week" means a repeat on three spread-out weekdays, e.g. mon wed fri.
+- Use @project and #tags only from the existing names listed below (same spelling), and only when they clearly
+  fit. Never invent new ones.
+- Never add points or a penalty unless the person stated them: without points the line waits in their inbox
+  and they set the points themselves.
+- If part of the text isn't a task, leave it out and say so briefly in "note". Otherwise "note" is "".
+"""
+
+ASSIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tasks": {"type": "array", "items": {
+            "type": "object", "properties": {"line": {"type": "string"}},
+            "required": ["line"], "additionalProperties": False}},
+        "note": {"type": "string"},
+    },
+    "required": ["tasks", "note"],
+    "additionalProperties": False,
+}
+
+
+def assist_body(store: Store, text: str, user_id: int | None = None) -> dict:
+    text = str(text or "").strip()
+    if not text:
+        raise AiError("Type or say what you need to do.")
+    if len(text) > MAX_ASSIST_TEXT:
+        raise AiError(f"That's too long for one go (at most {MAX_ASSIST_TEXT} characters).")
+    user_text = f"{_context(store, user_id)}\n\n<text>\n{text}\n</text>"
+    return _messages_body(store, ASSIST_SYSTEM, user_text, ASSIST_SCHEMA, 4096)
+
+
+def read_proposals(store: Store, user: dict, answer: dict) -> dict:
+    """Check the model's answer and read every line with Bounty's own parser."""
+    lines, note = answer.get("tasks"), answer.get("note", "")
+    if not isinstance(lines, list) or not isinstance(note, str):
+        raise _bad("tasks")
+    if len(lines) > MAX_PROPOSALS:
+        raise _bad(f"more than {MAX_PROPOSALS} tasks")
+    proposals, skipped = [], []
+    for item in lines:
+        line = item.get("line") if isinstance(item, dict) else None
+        if not isinstance(line, str):
+            raise _bad("a task without a line")
+        line = " ".join(line.split())[:inbox.MAX_TEXT]
+        if not line:
+            continue
+        parsed = inbox.read_line(store, user, line)
+        if not parsed["title"]:
+            skipped.append(line)
+            continue
+        proposals.append({"line": line, "parsed": parsed,
+                          "becomes": "task" if parsed["points"] else "inbox"})
+    return {"proposals": proposals, "note": note.strip()[:500], "skipped": skipped}
+
+
+def assist(store: Store, user: dict, text: str, preview: bool = False) -> dict:
+    _require(may_use(user), "use AI")
+    body = assist_body(store, text, user["id"])
+    if preview:
+        return _preview(store, "POST", "/v1/messages", body)
+    return {"preview": False, **read_proposals(store, user, _json_answer(_send(store, "POST", "/v1/messages", body)))}
+
+
+# --- Filter Assist -----------------------------------------------------------------------------------
+
+STATUSES = ["active", "open", "done", "approved", "rejected", "archived"]
+
+FILTER_SYSTEM = """You turn a request for a list of tasks into a query for Bounty, a todo app.
+Fields (null when the request doesn't say):
+- status: "active" (open or awaiting review; the default for "my tasks"), "open", "done" (checked off, awaiting
+  review), "approved" (finished), "rejected", "archived". "overdue" means status "open" with dueBefore = now.
+  Use null only for "everything, finished or not".
+- project: one existing project name, exactly as listed below.
+- tag: one existing tag name, exactly as listed below, without #.
+- q: words to search for in titles and notes. Only when no project or tag fits.
+- dueBefore / dueAfter: ISO 8601 date-times with the timezone offset, worked out from "Now" below.
+  "this week" ends at 23:59:59 on the coming sunday; "today" ends at 23:59:59 today.
+- explanation: one short sentence saying what the list shows, e.g. "Open tasks in Work that are overdue".
+"""
+
+_nullable = lambda t: {"anyOf": [t, {"type": "null"}]}
+FILTER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "status": _nullable({"type": "string", "enum": STATUSES}),
+        "project": _nullable({"type": "string"}),
+        "tag": _nullable({"type": "string"}),
+        "q": _nullable({"type": "string"}),
+        "dueBefore": _nullable({"type": "string"}),
+        "dueAfter": _nullable({"type": "string"}),
+        "explanation": {"type": "string"},
+    },
+    "required": ["status", "project", "tag", "q", "dueBefore", "dueAfter", "explanation"],
+    "additionalProperties": False,
+}
+
+
+def filter_body(store: Store, text: str, user_id: int | None = None) -> dict:
+    text = str(text or "").strip()
+    if not text:
+        raise AiError("Say which tasks you want to see.")
+    if len(text) > MAX_FILTER_TEXT:
+        raise AiError(f"Keep it under {MAX_FILTER_TEXT} characters.")
+    user_text = f"{_context(store, user_id)}\n\n<request>\n{text}\n</request>"
+    return _messages_body(store, FILTER_SYSTEM, user_text, FILTER_SCHEMA, 2048)
+
+
+def read_filter(answer: dict) -> dict:
+    """`params` holds what GET /api/tasks takes (status, project, tag, q) plus dueBefore / dueAfter, which
+    clients apply themselves. Later versions may add fields; clients should ignore what they don't know."""
+    params: dict = {}
+    for k in ("status", "project", "tag", "q"):
+        v = answer.get(k)
+        if v is None:
+            continue
+        if not isinstance(v, str):
+            raise _bad(k)
+        v = v.strip().lstrip("#") if k == "tag" else v.strip()
+        if k == "status" and v not in STATUSES:
+            raise _bad("status")
+        if v:
+            params[k] = v[:100]
+    for k in ("dueBefore", "dueAfter"):
+        v = answer.get(k)
+        if v is None or v == "":
+            continue
+        if not isinstance(v, str):
+            raise _bad(k)
+        try:
+            params[k] = iso(parse_time(v))
+        except ValueError:
+            raise _bad(k) from None
+    explanation = answer.get("explanation")
+    if not isinstance(explanation, str):
+        raise _bad("explanation")
+    return {"params": params, "explanation": explanation.strip()[:300]}
+
+
+def run_filter(store: Store, user_id: int, params: dict, limit: int = 200) -> list[dict]:
+    """The tasks a filter selects. The date bounds are applied here, after the server-side query."""
+    found = tasks.list_tasks(store, user_id, params.get("status"), params.get("project"), params.get("tag"), params.get("q"),
+                             limit=1000)
+    before = parse_time(params["dueBefore"]) if params.get("dueBefore") else None
+    after = parse_time(params["dueAfter"]) if params.get("dueAfter") else None
+    if before or after:
+        def keep(t: dict) -> bool:
+            if not t["due"]:
+                return False
+            d: datetime = parse_time(t["due"])
+            return (before is None or d <= before) and (after is None or d >= after)
+        found = [t for t in found if keep(t)]
+    return found[:limit]
+
+
+def ai_filter(store: Store, user: dict, text: str, preview: bool = False) -> dict:
+    _require(may_use(user), "use AI")
+    body = filter_body(store, text, user["id"])
+    if preview:
+        return _preview(store, "POST", "/v1/messages", body)
+    got = read_filter(_json_answer(_send(store, "POST", "/v1/messages", body)))
+    return {"preview": False, **got, "tasks": run_filter(store, user["id"], got["params"])}
+
+
+# --- Test key ------------------------------------------------------------------------------------------
+
+def test_key(store: Store, user: dict, preview: bool = False) -> dict:
+    """Check the key and the model with one free call: GET /v1/models/{model}. No task data is sent."""
+    _require(may_configure(user), "test the AI key")
+    path = f"/v1/models/{model(store)}"
+    if preview:
+        return _preview(store, "GET", path, None)
+    got = _send(store, "GET", path, None)
+    return {"preview": False, "ok": True, "model": got.get("id") or model(store),
+            "name": got.get("display_name") or got.get("id") or model(store)}
+
+
+# --- routes --------------------------------------------------------------------------------------------
+
+def mount(app, store: Store, current_user) -> None:
+    """Register /api/ai*. `current_user` is the app's login dependency."""
+    from fastapi import Body, Depends
+
+    @app.get("/api/ai")
+    def ai_status(user: dict = Depends(current_user)):
+        return status(store, user)
+
+    @app.patch("/api/ai")
+    def ai_configure(data: dict = Body(...), user: dict = Depends(current_user)):
+        return configure(store, user, data)
+
+    @app.post("/api/ai/test")
+    def ai_test(user: dict = Depends(current_user), preview: bool = Body(False, embed=True)):
+        return test_key(store, user, preview)
+
+    @app.post("/api/ai/assist")
+    def ai_assist(user: dict = Depends(current_user), text: str = Body(...), preview: bool = Body(False)):
+        return assist(store, user, text, preview)
+
+    @app.post("/api/ai/filter")
+    def ai_filter_route(user: dict = Depends(current_user), text: str = Body(...), preview: bool = Body(False)):
+        return ai_filter(store, user, text, preview)

@@ -2,6 +2,7 @@
 
 Talks to a Bounty server over HTTP. The server URL and your login live in ~/.config/bounty/cli.json
 (override with BOUNTY_URL and BOUNTY_TOKEN). With --json, stdout holds exactly one JSON document.
+A reviewer adds `--member NAME` to read (and review, adjust, add tasks to) the lists of a member they review.
 """
 
 import argparse
@@ -10,6 +11,7 @@ import json
 import os
 import re
 import sys
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,9 +22,10 @@ DEFAULT_URL = "http://127.0.0.1:8777"
 
 
 class CliError(Exception):
-    def __init__(self, message: str, code: int = 1):
+    def __init__(self, message: str, code: int = 1, status: int | None = None):
         super().__init__(message)
         self.code = code
+        self.status = status  # the HTTP status, when the server answered
 
 
 def load_config() -> dict:
@@ -44,7 +47,11 @@ class Api:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.http = httpx.Client(base_url=self.url, headers=headers, timeout=30)
 
-    def __call__(self, method: str, path: str, **kw):
+    member: int | None = None  # with --member: whose lists to read (a member you review); the server checks
+
+    def __call__(self, method: str, path: str, raw: bool = False, **kw):
+        if self.member is not None:
+            kw["params"] = {**(kw.get("params") or {}), "member": self.member}
         try:
             r = self.http.request(method, path, **kw)
         except httpx.HTTPError as e:
@@ -56,15 +63,27 @@ class Api:
                 detail = r.text
             if isinstance(detail, list):
                 detail = "; ".join(f"{'.'.join(map(str, d.get('loc', [])))}: {d.get('msg')}" for d in detail)
-            raise CliError(str(detail), 4 if r.status_code in (401, 403) else 2)
-        return r.json()
+            raise CliError(str(detail), 4 if r.status_code in (401, 403) else 2, r.status_code)
+        return r if raw else r.json()
 
 
 def api(args) -> Api:
     cfg = load_config()
     url = args.url or os.environ.get("BOUNTY_URL") or cfg.get("url") or DEFAULT_URL
     token = os.environ.get("BOUNTY_TOKEN") or cfg.get("token")
-    return Api(url, token)
+    a = Api(url, token)
+    a.member = None
+    if getattr(args, "member", None):
+        a.member = find_member(a, args.member)["id"]
+    return a
+
+
+def find_member(a: Api, who: str) -> dict:
+    """A member by name (or id), from the server's member list."""
+    for m in a("GET", "/api/members"):
+        if m["name"].lower() == who.strip().lower() or str(m["id"]) == who.strip():
+            return m
+    raise CliError(f"No member called {who}. `bounty members ls` lists them.")
 
 
 def out(args, value, text: str | None = None) -> None:
@@ -148,14 +167,37 @@ def task_fields(args) -> dict:
 # --- commands --------------------------------------------------------------------------------------
 
 def cmd_serve(args):
+    import asyncio
+
     import uvicorn
 
     from .app import create_app
+    from .calendar_feed import create_calendar_app
 
     if args.data:
         os.environ["BOUNTY_DATA"] = args.data
+    cal_port = args.calendar_port or (int(os.environ["BOUNTY_CALENDAR_PORT"])
+                                      if os.environ.get("BOUNTY_CALENDAR_PORT") else None)
+    app = create_app()
     note(args, f"Bounty on http://{args.host}:{args.port}")
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    if not cal_port:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        return
+    # Two listeners in one process, sharing the one Store: the app, and the calendar feed alone (the only
+    # port to expose to the internet, e.g. with Tailscale Funnel).
+    note(args, f"Calendar feed on http://{args.host}:{cal_port}/cal/<token>.ics")
+    servers = [uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning")),
+               uvicorn.Server(uvicorn.Config(create_calendar_app(app.state.store), host=args.host, port=cal_port,
+                                             log_level="warning", lifespan="off"))]
+
+    async def both():
+        tasks = [asyncio.create_task(sv.serve()) for sv in servers]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for sv in servers:  # when one stops (Ctrl-C, a port in use), stop the other too
+            sv.should_exit = True
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    asyncio.run(both())
 
 
 def _password(prompt: str) -> str:
@@ -169,7 +211,7 @@ def cmd_setup(args):
     a = api(args)
     r = a("POST", "/api/setup", json={"name": args.name, "password": _password("Choose a password: ")})
     save_config({**load_config(), "url": a.url, "token": r["token"]})
-    out(args, r["user"], f"Bounty is set up. You're logged in as {r['user']['name']} (owner).")
+    out(args, r["user"], f"Bounty is set up. You're logged in as {r['user']['name']} (admin).")
 
 
 def cmd_login(args):
@@ -192,14 +234,60 @@ def cmd_add(args):
     out(args, t, fmt_task(t))
 
 
+def fmt_change(c: dict) -> str:
+    mark = {"pending": "[?]", "approved": "[x]", "denied": "[!]", "cancelled": "[-]", "expired": "[-]"}[c["status"]]
+    return f"#{c['id']:<4} {mark} {c['title']}: {c['summary']}" + (f"  ({c['status']})" if c["status"] != "pending" else "")
+
+
 def cmd_edit(args):
     t = api(args)("PATCH", f"/api/tasks/{args.id}", json=task_fields(args))
-    out(args, t, fmt_task(t))
+    text = fmt_task(t)
+    if t["change"]:
+        text += f"\nWaiting for your reviewer: {t['change']['summary']}  (change request #{t['change']['id']})"
+    out(args, t, text)
 
 
 def cmd_rm(args):
-    api(args)("DELETE", f"/api/tasks/{args.id}")
-    out(args, {"ok": True}, f"Removed #{args.id}.")
+    r = api(args)("DELETE", f"/api/tasks/{args.id}")
+    out(args, r, f"Removed #{args.id}." if r["deleted"]
+        else f"Asked your reviewer to delete #{args.id} (change request #{r['change']['id']}). It stays until they approve.")
+
+
+DOTS = {"hit": "●", "late": "◐", "miss": "○", "rejected": "✕"}
+
+
+def fmt_streak(s: dict) -> str:
+    dots = "".join(DOTS[o] for o in s["outcomes"][-10:]) or "-"
+    line = f"{s['title']:<24} {dots:<10}  streak {s['current']}  best {s['best']}"
+    if s["recent"]["of"]:
+        line += f"  {s['recent']['hits']} of the last {s['recent']['of']}"
+    return line + (f"  next {fmt_due(s['next']['due'])}" if s["next"] and s["next"]["due"] else "")
+
+
+def cmd_streaks(args):
+    ss = api(args)("GET", "/api/streaks", params={"ended": "true"} if args.all else {})
+    out(args, ss, "\n".join(fmt_streak(s) for s in ss) + ("\n● on time  ◐ late  ○ missed  ✕ rejected" if ss else "")
+        or "No repeating tasks yet.")
+
+
+def cmd_changes_ls(args):
+    cs = api(args)("GET", "/api/changes", params={"status": "" if args.all else "pending"})
+    out(args, cs, "\n".join(fmt_change(c) for c in cs) or "No change requests.")
+
+
+def cmd_changes_approve(args):
+    c = api(args)("POST", f"/api/changes/{args.id}/approve", json={"note": args.note or ""})
+    out(args, c, f"Approved: {c['title']}: {c['summary']}")
+
+
+def cmd_changes_deny(args):
+    c = api(args)("POST", f"/api/changes/{args.id}/deny", json={"note": args.note or ""})
+    out(args, c, f"Denied: {c['title']}: {c['summary']}")
+
+
+def cmd_changes_cancel(args):
+    c = api(args)("POST", f"/api/changes/{args.id}/cancel")
+    out(args, c, f"Cancelled request #{c['id']}.")
 
 
 def cmd_ls(args):
@@ -237,7 +325,11 @@ def cmd_undo(args):
 
 
 def cmd_review_ls(args):
-    ts = api(args)("GET", "/api/tasks", params={"status": "done"})
+    a = api(args)
+    if a.member is not None:  # one member's checked-off tasks
+        ts = a("GET", "/api/tasks", params={"status": "done"})
+    else:  # everything waiting for you, across the members you review
+        ts = a("GET", "/api/review")["tasks"]
     out(args, ts, "\n".join(fmt_task(t) for t in ts) or "Nothing to review.")
 
 
@@ -273,6 +365,8 @@ def cmd_offers_send(args):
     d.pop("repeat", None)
     if args.idem_key:
         d["idem_key"] = args.idem_key
+    if args.to:
+        d["to"] = args.to
     o = api(args)("POST", "/api/offers", json=d)
     out(args, o, f"Offered: {fmt_offer(o)}")
 
@@ -315,9 +409,112 @@ def cmd_invites_revoke(args):
     out(args, {"ok": True}, f"Revoked invite link #{args.id}.")
 
 
+# Captures that couldn't be sent (no connection) wait in a file and go out, in order, next time.
+def queue_path() -> Path:
+    return CONFIG.with_name("queue.json")
+
+
+def load_queue() -> list[dict]:
+    try:
+        v = json.loads(queue_path().read_text())
+        return v if isinstance(v, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_queue(items: list[dict]) -> None:
+    path = queue_path()
+    if not items:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items, indent=2))
+    path.chmod(0o600)
+
+
+def send_capture(a: Api, item: dict) -> dict:
+    body = {"text": item["text"], "idem_key": item["key"], "at": item["at"]}
+    if item.get("literal"):
+        body["parse"] = False
+    return a("POST", "/api/capture", json=body)
+
+
+def flush_queue(a: Api) -> dict:
+    """Send the waiting captures, oldest first. Stops at the first one that can't go (offline, logged out or a
+    server error: the rest wait); a line the server refuses outright is dropped and reported."""
+    res: dict = {"sent": [], "dropped": [], "waiting": 0}
+    items = load_queue()
+    while items:
+        try:
+            res["sent"].append(send_capture(a, items[0]))
+        except CliError as e:
+            if e.code in (3, 4) or (e.status or 0) >= 500 or e.status in (408, 429):
+                break
+            res["dropped"].append({"text": items[0]["text"], "error": str(e)})
+        items.pop(0)
+        save_queue(items)
+    res["waiting"] = len(items)
+    return res
+
+
+def cmd_inbox_add(args):  # a line like: gym mon wed fri 6pm 40p #health
+    a = api(args)
+    flush_queue(a)  # anything saved earlier goes first, so the order holds
+    item = {"text": " ".join(args.text), "key": args.idem_key or str(uuid.uuid4()),
+            "at": datetime.now().astimezone().isoformat(timespec="seconds"), "literal": args.literal}
+    try:
+        i = send_capture(a, item)
+    except CliError as e:
+        if e.code != 3:
+            raise
+        save_queue([*load_queue(), item])
+        out(args, {"queued": True, "text": item["text"], "key": item["key"], "waiting": len(load_queue())},
+            f"Can't reach Bounty. Saved; it will be sent next time (or run `bounty inbox sync`).")
+        return
+    out(args, i, f"Added: {fmt_task(i['task'])}" if i["task"] else f"Captured #{i['id']}: {i['text']}")
+
+
+def cmd_inbox_sync(args):
+    r = flush_queue(api(args))
+    out(args, r, f"Sent {len(r['sent'])}, dropped {len(r['dropped'])}, {r['waiting']} still waiting."
+        + "".join(f"\n  dropped {d['text']!r}: {d['error']}" for d in r["dropped"]))
+
+
+def cmd_parse(args):
+    r = api(args)("POST", "/api/parse", json={"text": " ".join(args.text)})
+    bits = [f"title: {r['title']!r}", *(f"{k}: {r[k]}" for k in ("points", "penalty", "due", "repeat", "project") if r[k] is not None)]
+    if r["tags"]:
+        bits.append("tags: " + " ".join("#" + t for t in r["tags"]))
+    out(args, r, "\n".join(bits))
+
+
+def cmd_inbox_ls(args):
+    items = api(args)("GET", "/api/capture")
+    out(args, items, "\n".join(f"#{i['id']:<4} {i['text']}" for i in items) or "Inbox is empty.")
+
+
+def cmd_inbox_file(args):
+    d = task_fields(args)
+    r = api(args)("POST", f"/api/capture/{args.id}/file", json=d)
+    out(args, r, f"Filed: {fmt_task(r['task'])}")
+
+
+def cmd_inbox_rm(args):
+    i = api(args)("DELETE", f"/api/capture/{args.id}")
+    out(args, i, f"Discarded #{i['id']}: {i['text']}")
+
+
 def cmd_balance(args):
     w = api(args)("GET", "/api/wallet")
     out(args, w, _wallet_line(w))
+
+
+def cmd_summary(args):
+    s = api(args)("GET", "/api/summary")
+    c = s["counts"]
+    parts = [f"{c['overdue']} overdue" if c["overdue"] else "", f"{c['today']} due today",
+             f"{c['upcoming']} in the next 7 days", f"{c['needsYou']} need you" if c["needsYou"] else ""]
+    out(args, s, _wallet_line(s["wallet"]) + "\n" + ", ".join(p for p in parts if p) + ".")
 
 
 def cmd_history(args):
@@ -363,7 +560,52 @@ def cmd_apps_revoke(args):
 
 def cmd_partner_add(args):
     u = api(args)("POST", "/api/users", json={"name": args.name, "password": _password(f"Password for {args.name}: ")})
-    out(args, u, f"{u['name']} is now your accountability partner.")
+    out(args, u, f"{u['name']} is a member now, and your reviewer.")
+
+
+def fmt_member(m: dict) -> str:
+    return (f"#{m['id']:<3} {m['name']:<16} {m['role']:<7}"
+            + (f"  reviewed by {m['reviewer']['name']}" if m["reviewer"] else ""))
+
+
+def cmd_members_ls(args):
+    ms = api(args)("GET", "/api/members")
+    out(args, ms, "\n".join(fmt_member(m) for m in ms))
+
+
+def cmd_members_add(args):
+    m = api(args)("POST", "/api/members", json={"name": args.name, "password": _password(f"Password for {args.name}: ")})
+    out(args, m, f"Added {m['name']}. They log in with that name and password.")
+
+
+def cmd_members_rm(args):
+    a = api(args)
+    m = find_member(a, args.name)
+    a("DELETE", f"/api/members/{m['id']}")
+    out(args, {"ok": True, "id": m["id"]}, f"Removed {m['name']}.")
+
+
+def fmt_me(me: dict) -> str:
+    lines = [f"You are {me['user']['name']}" + (" (admin)." if me["isAdmin"] else "."),
+             f"Your reviewer: {me['reviewer']['name']}" if me["reviewer"] else "You have no reviewer."]
+    if me["reviewees"]:
+        lines.append("You review: " + ", ".join(m["name"] for m in me["reviewees"]))
+    return "\n".join(lines)
+
+
+def cmd_reviewer_show(args):
+    me = api(args)("GET", "/api/me")
+    out(args, me, fmt_me(me))
+
+
+def cmd_reviewer_set(args):
+    me = api(args)("PUT", "/api/reviewer", json={"reviewer": args.name})
+    out(args, me, fmt_me(me))
+
+
+def cmd_reviewer_clear(args):
+    me = api(args)("DELETE", "/api/reviewer")
+    out(args, me, fmt_me(me))
 
 
 def cmd_settings_get(args):
@@ -381,6 +623,220 @@ def cmd_settings_set(args):
 
 def cmd_notify_test(args):
     out(args, api(args)("POST", "/api/notifications/test"), "Sent a test notification.")
+
+
+def cmd_export(args):
+    r = api(args)("GET", "/api/export", raw=True, params={"format": args.format})
+    if args.output:
+        Path(args.output).write_bytes(r.content)
+        out(args, {"file": str(Path(args.output).resolve()), "format": args.format, "bytes": len(r.content)},
+            f"Exported to {args.output} ({len(r.content)} bytes).")
+    elif args.json:
+        print(json.dumps(r.json(), indent=2) if args.format == "json" else json.dumps({"format": "csv", "content": r.text}))
+    else:
+        sys.stdout.write(r.text)
+
+
+def cmd_import(args):
+    path = Path(args.file)
+    try:
+        data = path.read_bytes()
+    except OSError as e:
+        raise CliError(f"Can't read {args.file}: {e.strerror}.") from None
+    params = {"format": args.format, "filename": path.name, "dryRun": "true" if args.dry_run else "false"}
+    for k, v in (("defaultPoints", args.points), ("penalty", args.penalty), ("project", args.project)):
+        if v is not None:
+            params[k] = v
+    r = api(args)("POST", "/api/import", params=params, content=data,
+                  headers={"Content-Type": "application/json" if data.lstrip()[:1] == b"{" else "text/csv"})
+    lines = [f"{'Would import' if r['dryRun'] else 'Imported'} ({r['format']}): {r['created']} tasks, "
+             f"{r['inboxed']} to the inbox, {r['skipped']} skipped."]
+    for i in r["items"]:
+        if i["action"] == "skip":
+            lines.append(f"  skip  {i['title']}  ({i['reason']})")
+        elif args.dry_run or args.verbose:
+            lines.append(f"  {i['action']:<6}{i['title']}" + (f"  {fmt_pts(i['points'])} pts" if i.get("points") else ""))
+    lines += [f"  note: {w}" for w in r["warnings"]]
+    out(args, r, "\n".join(lines))
+
+
+def fmt_template(t: dict) -> str:
+    total = sum(e.get("points", 0) for e in t["tasks"])
+    return f"#{t['id']:<3} {t['name']:<24} {t['count']} task{'' if t['count'] == 1 else 's'}, {fmt_pts(total)} pts"
+
+
+def cmd_templates_ls(args):
+    ts = api(args)("GET", "/api/templates")
+    out(args, ts, "\n".join(fmt_template(t) for t in ts) or "No templates. Save one with `bounty templates save NAME --project P`.")
+
+
+def cmd_templates_save(args):
+    if args.project is None and not args.task:
+        raise CliError("Say which tasks: --project NAME, or --task ID (repeat it).")
+    t = api(args)("POST", "/api/templates", json={"name": args.name, "project": args.project, "taskIds": args.task,
+                                                   "replace": args.replace})
+    out(args, t, f"Saved {fmt_template(t)}")
+
+
+def cmd_templates_apply(args):
+    r = api(args)("POST", f"/api/templates/{args.ref}/apply",
+                  json={"project": args.project, "idem_key": args.idem_key or str(uuid.uuid4())})
+    out(args, r, f"Applied {r['template']['name']}:\n" + "\n".join(fmt_task(t) for t in r["tasks"]))
+
+
+def cmd_templates_rm(args):
+    r = api(args)("DELETE", f"/api/templates/{args.ref}")
+    out(args, r, f"Deleted template {r['name']}.")
+
+
+def fmt_size(n: int) -> str:
+    return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
+
+
+def cmd_backup_now(args):
+    b = api(args)("POST", "/api/backup")
+    out(args, b, f"Backed up to backups/{b['name']} ({fmt_size(b['size'])}).")
+
+
+def cmd_backup_ls(args):
+    bs = api(args)("GET", "/api/backups")
+    out(args, bs, "\n".join(f"{b['name']:<30} {fmt_size(b['size']):>9}  {fmt_due(b['created'])}" for b in bs)
+        or "No backups yet. One is made each day; `bounty backup now` makes one now.")
+
+
+def _feed_text(f: dict) -> str:
+    where = f.get("url") or f.get("path")
+    text = f"Calendar feed #{f['id']} ({f['privacy']}). Subscribe to this URL; it's shown only now:\n{where}"
+    if not f.get("url"):
+        text += ("\nThat's the path on the calendar port. Set its public address with"
+                 " `bounty settings set calendarUrl https://...` to get the full URL.")
+    return text
+
+
+def cmd_calendar_ls(args):
+    r = api(args)("GET", "/api/calendar/feeds")
+    out(args, r, "\n".join(f"#{f['id']:<3} {f['privacy']:<6} made {fmt_due(f['created'])}" for f in r["feeds"])
+        or "No calendar feeds. `bounty calendar add` makes one.")
+
+
+def cmd_calendar_add(args):
+    f = api(args)("POST", "/api/calendar/feeds", json={"privacy": args.privacy})
+    out(args, f, _feed_text(f))
+
+
+def cmd_calendar_set(args):
+    f = api(args)("PATCH", f"/api/calendar/feeds/{args.id}", json={"privacy": args.privacy})
+    out(args, f, f"Feed #{f['id']} now shows: {f['privacy']}.")
+
+
+def cmd_calendar_regenerate(args):
+    f = api(args)("POST", f"/api/calendar/feeds/{args.id}/regenerate")
+    out(args, f, "The old link stopped working. " + _feed_text(f))
+
+
+def cmd_calendar_revoke(args):
+    f = api(args)("DELETE", f"/api/calendar/feeds/{args.id}")
+    out(args, f, f"Revoked calendar feed #{f['id']}. Calendars using it stop updating.")
+
+
+# --- AI (optional; off until the owner adds a Claude API key) ----------------------------------------
+
+def fmt_preview(r: dict) -> str:
+    req = r["request"]
+    text = f"This is what would be sent to Anthropic (nothing was sent):\n{req['method']} {req['url']}"
+    return text + ("\n" + json.dumps(req["body"], indent=2) if req["body"] is not None else "")
+
+
+def cmd_ai_status(args):
+    s = api(args)("GET", "/api/ai")
+    out(args, s, (f"AI is on, using {s['model']}." if s["enabled"] else
+                  "AI is off. Turn it on with `bounty ai key set` (needs a Claude API key).") + f"\n{s['sends']}")
+
+
+def cmd_ai_key_set(args):
+    if sys.stdin.isatty():
+        key = getpass.getpass("Claude API key (from console.anthropic.com): ").strip()
+    else:
+        key = sys.stdin.readline().strip()
+    if not key:
+        raise CliError("No key given.")
+    body = {"key": key, **({"model": args.model} if args.model else {})}
+    s = api(args)("PATCH", "/api/ai", json=body)
+    out(args, s, f"AI is on, using {s['model']}. Try `bounty ai test`.")
+
+
+def cmd_ai_key_clear(args):
+    s = api(args)("PATCH", "/api/ai", json={"key": None})
+    out(args, s, "Removed the key. AI is off; nothing is sent to Anthropic.")
+
+
+def cmd_ai_model(args):
+    s = api(args)("PATCH", "/api/ai", json={"model": args.model})
+    out(args, s, f"AI model: {s['model']}")
+
+
+def cmd_ai_test(args):
+    r = api(args)("POST", "/api/ai/test", json={"preview": args.preview})
+    out(args, r, fmt_preview(r) if r["preview"] else f"The key works with {r['name']}.")
+
+
+def fmt_proposal(p: dict) -> str:
+    r = p["parsed"]
+    bits = [f"title: {r['title']}"]
+    bits += [f"{k}: {fmt_due(r[k]) if k == 'due' else r[k]}" for k in ("points", "due", "repeat", "project") if r[k]]
+    if r["tags"]:
+        bits.append(" ".join("#" + t for t in r["tags"]))
+    return f"{p['line']}\n    " + "  ".join(bits) + ("" if p["becomes"] == "task" else "  (inbox: no points yet)")
+
+
+def cmd_ai_assist(args):
+    a = api(args)
+    r = a("POST", "/api/ai/assist", json={"text": " ".join(args.text), "preview": args.preview})
+    if r["preview"]:
+        return out(args, r, fmt_preview(r))
+    added = []
+    if args.add:
+        for p in r["proposals"]:
+            added.append(send_capture(a, {"text": p["line"], "key": str(uuid.uuid4()),
+                                          "at": datetime.now().astimezone().isoformat(timespec="seconds")}))
+        r = {**r, "added": added}
+    lines = [fmt_proposal(p) for p in r["proposals"]] or ["No tasks found in that."]
+    if r["note"]:
+        lines.append(f"Note: {r['note']}")
+    if args.add:
+        lines.append(f"Added {sum(1 for i in added if i['task'])} tasks, {sum(1 for i in added if not i['task'])} to your inbox.")
+    elif r["proposals"]:
+        lines.append("Nothing was added. Run again with --add to capture these.")
+    out(args, r, "\n".join(lines))
+
+
+def cmd_ai_filter(args):
+    r = api(args)("POST", "/api/ai/filter", json={"text": " ".join(args.text), "preview": args.preview})
+    if r["preview"]:
+        return out(args, r, fmt_preview(r))
+    q = " ".join(f"{k}={v}" for k, v in r["params"].items())
+    out(args, r, f"{r['explanation']}  ({q or 'everything'})\n" + ("\n".join(fmt_task(t) for t in r["tasks"]) or "No tasks."))
+
+
+def add_ai_commands(cmd, actions) -> None:
+    act = actions(cmd("ai", None, "optional Claude features: turn free text into tasks, ask for a list in English"),
+                  "action")
+    act("status", cmd_ai_status, "is AI on, which model, and what it sends")
+    k = act("key", None, "the Claude API key (owner only; never shown again)")
+    ks = k.add_subparsers(dest="keyaction", required=True, metavar="action")
+    a = ks.add_parser("set", help="set the key (typed, or piped on stdin)", description="set the key (typed, or piped on stdin)")
+    a.add_argument("--model", help="e.g. claude-haiku-5-5 (default), claude-opus-5-5")
+    a.set_defaults(fn=cmd_ai_key_set)
+    ks.add_parser("clear", help="remove the key: AI is off").set_defaults(fn=cmd_ai_key_clear)
+    act("model", cmd_ai_model, "choose the model").add_argument("model", help="claude-haiku-5-5, claude-sonnet-5-5 or claude-opus-5-5")
+    act("test", cmd_ai_test, "check the key with one free call").add_argument("--preview", action="store_true")
+    a = act("assist", cmd_ai_assist, "turn free text into proposed tasks (nothing is added without --add)")
+    a.add_argument("text", nargs="+")
+    a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
+    a.add_argument("--add", action="store_true", help="capture every proposal (with points: a task; without: the inbox)")
+    a = act("filter", cmd_ai_filter, "list tasks described in English, e.g. 'overdue work tasks'")
+    a.add_argument("text", nargs="+")
+    a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
 
 
 # --- parser ----------------------------------------------------------------------------------------
@@ -405,6 +861,7 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bounty", description="Finish tasks to earn points; spend them in your apps.")
     p.add_argument("--json", action="store_true", help="print one JSON document")
     p.add_argument("--url", help=f"Bounty server (default: saved, $BOUNTY_URL or {DEFAULT_URL})")
+    p.add_argument("--member", metavar="NAME", help="reviewers: act on the lists of a member you review")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
 
     def cmd(name, fn, help_):
@@ -425,7 +882,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to reach it over Tailscale")
     c.add_argument("--port", type=int, default=8777)
     c.add_argument("--data", help="data folder (default $BOUNTY_DATA or ~/.bounty)")
-    cmd("setup", cmd_setup, "create the owner account on a new server").add_argument("name")
+    c.add_argument("--calendar-port", type=int,
+                   help="also serve the calendar feed, alone, on this port (e.g. 8778; default $BOUNTY_CALENDAR_PORT, else off)")
+    cmd("setup", cmd_setup, "create the first account (the admin) on a new server").add_argument("name")
     cmd("login", cmd_login, "log in and save the session").add_argument("name")
     cmd("logout", cmd_logout, "end this session")
     add_task_args(cmd("add", cmd_add, "add a task"), new=True)
@@ -440,18 +899,19 @@ def parser() -> argparse.ArgumentParser:
     cmd("show", cmd_show, "show one task").add_argument("id", type=int)
     cmd("done", cmd_done, "check a task off and get its points").add_argument("id", type=int)
     cmd("undo", cmd_undo, "undo a check-off awaiting review").add_argument("id", type=int)
-    act = actions(cmd("review", None, "partner: review checked-off tasks"), "action")
-    act("ls", cmd_review_ls, "tasks waiting for review")
+    act = actions(cmd("review", None, "reviewer: review checked-off tasks of the members you review"), "action")
+    act("ls", cmd_review_ls, "tasks waiting for your review (all your members, or --member's)")
     for n, fn, h in (("approve", cmd_review_approve, "approve a task"),
                      ("reject", cmd_review_reject, "reject a task and take its points back")):
         a = act(n, fn, h)
         a.add_argument("id", type=int)
         a.add_argument("--note")
     act = actions(cmd("offers", None, "tasks other people offer you; you accept or decline"), "action")
-    act("ls", cmd_offers_ls, "offers waiting for you (or, for a partner, the ones you sent)")\
+    act("ls", cmd_offers_ls, "offers to you, and the ones you sent")\
         .add_argument("--all", action="store_true", help="every status")
-    a = act("send", cmd_offers_send, "partner: offer a task, optionally with a penalty")
+    a = act("send", cmd_offers_send, "offer another member a task (their reviewer may attach a penalty)")
     add_task_args(a, new=True)
+    a.add_argument("--to", help="who it's for (default: the one member you review)")
     a.add_argument("--idem-key", help="makes a retried send count once")
     a = act("accept", cmd_offers_accept, "accept an offer: it becomes a task")
     a.add_argument("id", type=int)
@@ -460,14 +920,28 @@ def parser() -> argparse.ArgumentParser:
     a = act("decline", cmd_offers_decline, "decline an offer")
     a.add_argument("id", type=int)
     a.add_argument("--note")
-    act("withdraw", cmd_offers_withdraw, "partner: take back an offer you sent").add_argument("id", type=int)
+    act("withdraw", cmd_offers_withdraw, "take back an offer you sent").add_argument("id", type=int)
     act = actions(cmd("invites", None, "links that let anyone offer you tasks"), "action")
     act("ls", cmd_invites_ls, "list invite links")
     act("add", cmd_invites_add, "make a link to share").add_argument("label", help="who it's for")
     act("revoke", cmd_invites_revoke, "turn a link off").add_argument("id", type=int)
+    act = actions(cmd("inbox", None, "capture a thought now, set its points later"), "action")
+    a = act("add", cmd_inbox_add, "capture a line (no points needed)")
+    a.add_argument("text", nargs="+")
+    a.add_argument("--idem-key", help="makes a retried capture count once")
+    a.add_argument("--literal", action="store_true", help="don't read points, times or tags from the line")
+    act("sync", cmd_inbox_sync, "send captures saved while Bounty was unreachable")
+    act("ls", cmd_inbox_ls, "what's waiting to be filed")
+    a = act("file", cmd_inbox_file, "turn an inbox item into a task")
+    add_task_args(a, new=False)
+    a.set_defaults(points=None)
+    act("rm", cmd_inbox_rm, "discard an inbox item").add_argument("id", type=int)
+    cmd("parse", cmd_parse, "show how a one-line task would be read (changes nothing)")\
+        .add_argument("text", nargs="+")
     cmd("balance", cmd_balance, "show your points")
+    cmd("summary", cmd_summary, "points, what's due today and what needs you, in one line")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
-    c = cmd("adjust", cmd_adjust, "partner: give a bonus (+) or a fine (-)")
+    c = cmd("adjust", cmd_adjust, "reviewer (with --member): give a bonus (+) or a fine (-)")
     c.add_argument("points", type=float)
     c.add_argument("note")
     act = actions(cmd("apps", None, "paired apps that spend your points"), "action")
@@ -475,16 +949,70 @@ def parser() -> argparse.ArgumentParser:
     act("approve", cmd_apps_approve, "approve an app's pairing code").add_argument("code")
     act("deny", cmd_apps_deny, "decline an app's pairing code").add_argument("code")
     act("revoke", cmd_apps_revoke, "stop an app from spending").add_argument("id", type=int)
-    act = actions(cmd("partner", None, "your accountability partner"), "action")
-    act("add", cmd_partner_add, "create the partner's account").add_argument("name")
-    act = actions(cmd("settings", None, "server settings (ntfy, reminders, push)"), "action")
+    cmd("streaks", cmd_streaks, "how well each repeating task is going")\
+        .add_argument("--all", action="store_true", help="include repeats that have ended")
+    act = actions(cmd("changes", None, "edits to a penalised task that your reviewer has to approve"), "action")
+    act("ls", cmd_changes_ls, "requests waiting for a decision").add_argument("--all", action="store_true")
+    for n, fn, h in (("approve", cmd_changes_approve, "reviewer: allow the change"),
+                     ("deny", cmd_changes_deny, "reviewer: refuse the change")):
+        a = act(n, fn, h)
+        a.add_argument("id", type=int)
+        a.add_argument("--note")
+    act("cancel", cmd_changes_cancel, "withdraw your own request").add_argument("id", type=int)
+    act = actions(cmd("members", None, "the people on this Bounty, each with their own wallet"), "action")
+    act("ls", cmd_members_ls, "list members and who reviews whom")
+    act("add", cmd_members_add, "admin: create a member's account").add_argument("name")
+    act("rm", cmd_members_rm, "admin: remove a member who has no data of their own").add_argument("name")
+    act = actions(cmd("reviewer", None, "who reviews what you check off"), "action")
+    act("show", cmd_reviewer_show, "your reviewer, and the members you review")
+    act("set", cmd_reviewer_set, "make another member your reviewer").add_argument("name")
+    act("clear", cmd_reviewer_clear, "have no reviewer (not while they still have something of yours to decide)")
+    act = actions(cmd("partner", None, "older name for a reviewer"), "action")
+    act("add", cmd_partner_add, "admin: create a member's account and make them your reviewer").add_argument("name")
+    act = actions(cmd("settings", None, "your settings (timezone, reminders, ntfy topic) and the server's"), "action")
     act("get", cmd_settings_get, "show settings")
-    a = act("set", cmd_settings_set, "change a setting ('' clears it)")
-    a.add_argument("key", choices=["ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
-                                   "reminderMinutes", "vapidSubject"])
+    a = act("set", cmd_settings_set, "change a setting ('' clears it); server-wide ones are the admin's")
+    a.add_argument("key", choices=["timezone", "reminderMinutes", "ntfyTopic", "ntfyServer", "ntfyToken", "publicUrl",
+                                   "vapidSubject", "calendarUrl", "ntfyOwnerTopic", "ntfyPartnerTopic"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
     act("test", cmd_notify_test, "send yourself a test notification")
+    c = cmd("export", cmd_export, "download everything (json) or your tasks (csv)")
+    c.add_argument("--format", choices=["json", "csv"], default="json")
+    c.add_argument("-o", "--output", help="write to this file (default: stdout)")
+    c = cmd("import", cmd_import, "import a Todoist CSV or a Bounty JSON export (re-importing adds nothing twice)")
+    c.add_argument("file")
+    c.add_argument("-p", "--points", type=float, help="points for tasks that don't say (otherwise they go to the inbox)")
+    c.add_argument("--penalty", type=float, help="penalty for imported Todoist tasks (default 0)")
+    c.add_argument("--project", help="project for Todoist tasks (default: the file's name)")
+    c.add_argument("--format", choices=["auto", "todoist", "bounty"], default="auto")
+    c.add_argument("--dry-run", action="store_true", help="show what would happen; change nothing")
+    c.add_argument("-v", "--verbose", action="store_true", help="list every row")
+    act = actions(cmd("templates", None, "named sets of tasks to create again"), "action")
+    act("ls", cmd_templates_ls, "list templates")
+    a = act("save", cmd_templates_save, "save open tasks as a template (due times kept relative to now)")
+    a.add_argument("name")
+    a.add_argument("--project", help="every open task in this project")
+    a.add_argument("--task", type=int, action="append", help="a task id (repeat it)")
+    a.add_argument("--replace", action="store_true", help="overwrite a template with this name")
+    a = act("apply", cmd_templates_apply, "create a template's tasks, due relative to now")
+    a.add_argument("ref", help="template name or id")
+    a.add_argument("--project", help="put the tasks in this project instead")
+    a.add_argument("--idem-key", help="makes a retried apply count once")
+    act("rm", cmd_templates_rm, "delete a template").add_argument("ref", help="template name or id")
+    act = actions(cmd("backup", None, "database backups (one a day, the newest 14 kept)"), "action")
+    act("now", cmd_backup_now, "make a backup now")
+    act("ls", cmd_backup_ls, "list backups")
+    act = actions(cmd("calendar", None, "a calendar feed (ICS URL) of your open tasks"), "action")
+    act("ls", cmd_calendar_ls, "list feed links")
+    act("add", cmd_calendar_add, "make a feed link (shown once)")\
+        .add_argument("--privacy", choices=["busy", "title", "full"], default="title", help="what events show")
+    a = act("set", cmd_calendar_set, "change what a feed shows")
+    a.add_argument("id", type=int)
+    a.add_argument("--privacy", choices=["busy", "title", "full"], required=True)
+    act("regenerate", cmd_calendar_regenerate, "replace a feed's link (the old one stops working)").add_argument("id", type=int)
+    act("revoke", cmd_calendar_revoke, "turn a feed link off").add_argument("id", type=int)
+    add_ai_commands(cmd, actions)
     return p
 
 

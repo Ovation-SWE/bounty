@@ -1,17 +1,19 @@
 """Tasks: create, edit, check off, review.
 
+Every task belongs to one member (`user_id`) and pays into that member's wallet.
+
 Lifecycle:
-    open --(owner checks it off: points paid now)--> done --(partner approves)--> approved
-                                                       \\--(partner rejects: points taken back)--> rejected
-Without a partner, checking a task off goes straight to approved.
-The owner can undo a check-off while it awaits review (or any time, without a partner).
+    open --(its member checks it off: points paid now)--> done --(their reviewer approves)--> approved
+                                                            \\--(reviewer rejects: points taken back)--> rejected
+Without a reviewer, checking a task off goes straight to approved.
+The member can undo a check-off while it awaits review (or any time, without a reviewer).
 An open task past its due time is overdue; the scheduler charges its penalty once.
+A task is visible to its member and their reviewer, and to nobody else (`visible`).
 """
 
 import json
 
-from . import ledger, notify, recur
-from .auth import has_partner
+from . import ledger, members, notify, recur
 from .db import Store, cents, iso, now, parse_time, points
 
 EDITABLE = ("title", "notes", "points", "penalty", "project", "tags", "due", "repeat")
@@ -32,14 +34,12 @@ def to_dict(r) -> dict:
         "doneAt": r["done_at"], "reviewedAt": r["reviewed_at"], "reviewNote": r["review_note"],
         "overdue": bool(due and r["status"] == "open" and parse_time(due) < now()),
         "penalized": bool(r["penalized"]), "series": r["series"], "offeredBy": r["offered_by"],
+        "userId": r["user_id"],
     }
 
 
 def get(store: Store, task_id: int) -> dict:
-    r = store.one("SELECT * FROM tasks WHERE id = ?", task_id)
-    if not r:
-        raise TaskError(f"No task #{task_id}.", 404)
-    return to_dict(r)
+    return to_dict(_row(store, task_id))
 
 
 def _row(store: Store, task_id: int):
@@ -49,9 +49,23 @@ def _row(store: Store, task_id: int):
     return r
 
 
-def list_tasks(store: Store, status: str | None = None, project: str | None = None, tag: str | None = None,
-               q: str | None = None, limit: int = 500) -> list[dict]:
-    sql, args = "SELECT * FROM tasks WHERE 1=1", []
+def visible(store: Store, viewer: dict, task_id: int):
+    """The task's row, if `viewer` is its member or their reviewer. Anyone else gets the same 404 as for a task
+    that doesn't exist."""
+    r = store.one("SELECT * FROM tasks WHERE id = ?", task_id)
+    if not r or not members.can_view(store, viewer, r["user_id"]):
+        raise TaskError(f"No task #{task_id}.", 404)
+    return r
+
+
+def zone(store: Store, user_id: int | None):
+    """A member's timezone (None: UTC)."""
+    return recur.zone(store.user_setting(user_id, "timezone"))
+
+
+def list_tasks(store: Store, user_id: int, status: str | None = None, project: str | None = None,
+               tag: str | None = None, q: str | None = None, limit: int = 500, offset: int = 0) -> list[dict]:
+    sql, args = "SELECT * FROM tasks WHERE user_id = ?", [user_id]
     if status == "active":
         sql += " AND status IN ('open', 'done')"
     elif status:
@@ -62,25 +76,26 @@ def list_tasks(store: Store, status: str | None = None, project: str | None = No
     if project is not None:
         sql += " AND project = ?"
         args.append(project)
+    if tag:
+        sql += " AND EXISTS (SELECT 1 FROM json_each(tasks.tags) WHERE value = ?)"
+        args.append(tag)
     if q:
         sql += " AND (title LIKE ? OR notes LIKE ?)"
         args += [f"%{q}%", f"%{q}%"]
     sql += " ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'done' THEN 1 ELSE 2 END," \
-           " due IS NULL, due, id DESC LIMIT ?"
-    args.append(limit)
-    out = [to_dict(r) for r in store.all(sql, *args)]
-    if tag:
-        out = [t for t in out if tag in t["tags"]]
-    return out
+           " due IS NULL, due, id DESC LIMIT ? OFFSET ?"
+    args += [max(1, min(limit, 1000)), max(0, offset)]
+    return [to_dict(r) for r in store.all(sql, *args)]
 
 
-def facets(store: Store) -> dict:
+def facets(store: Store, user_id: int) -> dict:
     projects = [r["project"] for r in store.all(
-        "SELECT DISTINCT project FROM tasks WHERE project != '' AND status != 'archived' ORDER BY project")]
-    tags: set[str] = set()
-    for r in store.all("SELECT tags FROM tasks WHERE status != 'archived'"):
-        tags.update(json.loads(r["tags"]))
-    return {"projects": projects, "tags": sorted(tags)}
+        "SELECT DISTINCT project FROM tasks WHERE user_id = ? AND project != '' AND status != 'archived'"
+        " ORDER BY project", user_id)]
+    tags = [r["value"] for r in store.all(
+        "SELECT DISTINCT j.value FROM tasks, json_each(tasks.tags) j WHERE tasks.user_id = ?"
+        " AND tasks.status != 'archived' ORDER BY j.value", user_id)]
+    return {"projects": projects, "tags": tags}
 
 
 def _clean(data: dict, partial: bool) -> dict:
@@ -132,25 +147,29 @@ def _clean(data: dict, partial: bool) -> dict:
     return out
 
 
-def create(store: Store, user: dict, data: dict) -> dict:
+def create(store: Store, user: dict, data: dict, member: int | None = None) -> dict:
+    """Add a task to the user's own list, or, as their reviewer, to `member`'s."""
+    owner = members.target(store, user, member)
     d = _clean(data, partial=False)
     if d.get("rrule") and not d.get("due"):
         raise TaskError("A repeating task needs a due time to repeat from.")
     penalty = d.get("penalty")
     if penalty is None:
         penalty = d["points"] // 2
-    task_id = insert(store, d, penalty, user["id"])
-    if user["role"] == "partner":
-        notify.send(store, "owner", f"New bounty: {d['title']}", f"{points(d['points']):g} points", "/")
+    task_id = insert(store, owner, d, penalty, user["id"])
+    if owner != user["id"]:
+        notify.send(store, owner, f"New bounty: {d['title']}", f"{points(d['points']):g} points, from {user['name']}",
+                    "/")
     return get(store, task_id)
 
 
-def insert(store: Store, d: dict, penalty: int, created_by: int | None, offered_by: str | None = None) -> int:
-    """Insert an open task from cleaned fields (see `_clean`); `penalty` is in hundredths."""
+def insert(store: Store, user_id: int, d: dict, penalty: int, created_by: int | None,
+           offered_by: str | None = None) -> int:
+    """Insert an open task on `user_id`'s list from cleaned fields (see `_clean`); `penalty` is in hundredths."""
     cur = store.run(
-        "INSERT INTO tasks (title, notes, points, penalty, project, tags, due, rrule, created, created_by, offered_by)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        d["title"], d.get("notes", ""), d["points"], penalty, d.get("project", ""), d.get("tags", "[]"),
+        "INSERT INTO tasks (user_id, title, notes, points, penalty, project, tags, due, rrule, created, created_by,"
+        " offered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        user_id, d["title"], d.get("notes", ""), d["points"], penalty, d.get("project", ""), d.get("tags", "[]"),
         d.get("due"), d.get("rrule"), iso(), created_by, offered_by)
     return cur.lastrowid
 
@@ -188,65 +207,75 @@ def delete(store: Store, task_id: int) -> None:
 
 
 def complete(store: Store, user: dict, task_id: int) -> dict:
-    if user["role"] != "owner":
-        raise TaskError("Only the owner checks tasks off; the partner reviews them.", 403)
-    partner = has_partner(store)
     with store.tx():
-        r = _row(store, task_id)
+        r = visible(store, user, task_id)
+        if r["user_id"] != user["id"]:
+            raise TaskError("Only the member whose task it is checks it off; you review it.", 403)
+        reviewer = members.reviewer_of(store, r["user_id"])
         if r["status"] != "open":
             raise TaskError("This task isn't open.", 409)
-        status = "done" if partner else "approved"
+        status = "done" if reviewer else "approved"
         store.run("UPDATE tasks SET status = ?, done_at = ?, reviewed_at = ? WHERE id = ?",
-                  status, iso(), None if partner else iso(), task_id)
-        ledger.record(store, "earn", r["points"], raw=True, task_id=task_id, item=r["title"])
+                  status, iso(), None if reviewer else iso(), task_id)
+        ledger.record(store, r["user_id"], "earn", r["points"], raw=True, task_id=task_id, item=r["title"])
         spawn_next(store, r)
-    if partner:
-        notify.send(store, "partner", f"Review: {r['title']}",
-                    f"Checked off for {points(r['points']):g} points. Approve or reject it.", f"/#review-{task_id}")
+    if reviewer:
+        notify.send(store, reviewer, f"Review: {r['title']}",
+                    f"{user['name']} checked it off for {points(r['points']):g} points. Approve or reject it.",
+                    f"/#review-{task_id}")
     return get(store, task_id)
 
 
 def undo(store: Store, user: dict, task_id: int) -> dict:
-    if user["role"] != "owner":
-        raise TaskError("Only the owner can undo a check-off.", 403)
     with store.tx():
-        r = _row(store, task_id)
-        if not (r["status"] == "done" or (r["status"] == "approved" and not has_partner(store))):
+        r = visible(store, user, task_id)
+        if r["user_id"] != user["id"]:
+            raise TaskError("Only the member whose task it is can undo a check-off.", 403)
+        reviewed = members.has_reviewer(store, r["user_id"])
+        if not (r["status"] == "done" or (r["status"] == "approved" and not reviewed)):
             raise TaskError("Only a task that is checked off and not yet reviewed can be undone.", 409)
         store.run("UPDATE tasks SET status = 'open', done_at = NULL, reviewed_at = NULL WHERE id = ?", task_id)
-        ledger.record(store, "revoke", r["points"], raw=True, task_id=task_id, item=r["title"], note="undone")
+        ledger.record(store, r["user_id"], "revoke", r["points"], raw=True, task_id=task_id, item=r["title"],
+                      note="undone")
     return get(store, task_id)
 
 
 def review(store: Store, user: dict, task_id: int, approve: bool, note: str = "") -> dict:
-    if user["role"] != "partner":
-        raise TaskError("Only the accountability partner reviews tasks.", 403)
     with store.tx():
-        r = _row(store, task_id)
+        r = visible(store, user, task_id)
+        if not members.reviews(store, user["id"], r["user_id"]):
+            raise TaskError("Only the member's reviewer reviews their tasks.", 403)
         if r["status"] != "done":
             raise TaskError("This task isn't waiting for review.", 409)
         store.run("UPDATE tasks SET status = ?, reviewed_at = ?, review_note = ? WHERE id = ?",
                   "approved" if approve else "rejected", iso(), note[:1000], task_id)
         if not approve:
-            ledger.record(store, "revoke", r["points"], raw=True, task_id=task_id, item=r["title"],
-                          note=note or "rejected by partner")
+            ledger.record(store, r["user_id"], "revoke", r["points"], raw=True, task_id=task_id, item=r["title"],
+                          note=note or f"rejected by {user['name']}")
     pts = f"{points(r['points']):g}"
     if approve:
-        notify.send(store, "owner", f"Approved: {r['title']}", note or f"Your {pts} points are locked in.", "/")
+        notify.send(store, r["user_id"], f"Approved: {r['title']}", note or f"Your {pts} points are locked in.", "/")
     else:
-        notify.send(store, "owner", f"Rejected: {r['title']}", note or f"{pts} points were taken back.", "/")
+        notify.send(store, r["user_id"], f"Rejected: {r['title']}", note or f"{pts} points were taken back.", "/")
     return get(store, task_id)
 
 
+def review_queue(store: Store, reviewer: dict) -> list[dict]:
+    """Every task waiting for this reviewer, across the members they review, oldest check-off first."""
+    return [to_dict(r) for r in store.all(
+        "SELECT t.* FROM tasks t JOIN reviewers v ON v.user_id = t.user_id"
+        " WHERE v.reviewer_id = ? AND t.status = 'done' ORDER BY t.done_at, t.id LIMIT 500", reviewer["id"])]
+
+
 def spawn_next(store: Store, r) -> int | None:
-    """Create the next occurrence of a repeating task, once."""
+    """Create the next occurrence of a repeating task, once, on the same member's list."""
     if not r["rrule"] or not r["due"] or r["spawned"]:
         return None
-    due = recur.after(r["rrule"], parse_time(r["due"]), now())
+    due = recur.after(r["rrule"], parse_time(r["due"]), now(), zone(store, r["user_id"]))
     cur = store.run(
-        "INSERT INTO tasks (title, notes, points, penalty, project, tags, due, rrule, created, created_by, series)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        r["title"], r["notes"], r["points"], r["penalty"], r["project"], r["tags"], iso(due), r["rrule"], iso(),
-        r["created_by"], r["series"] or r["id"])
+        "INSERT INTO tasks (user_id, title, notes, points, penalty, project, tags, due, rrule, created, created_by,"
+        " series) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        r["user_id"], r["title"], r["notes"], r["points"], r["penalty"], r["project"], r["tags"], iso(due),
+        r["rrule"], iso(), r["created_by"], r["series"] or r["id"])
     store.run("UPDATE tasks SET spawned = 1 WHERE id = ?", r["id"])
     return cur.lastrowid

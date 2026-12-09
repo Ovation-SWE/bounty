@@ -1,10 +1,11 @@
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
 from bounty import scheduler
 from bounty.db import iso, now, parse_time
-from conftest import pair_app
+from conftest import pair_app, topic
 
 
 def balance(c):
@@ -16,7 +17,7 @@ def test_setup_once_and_login(client, owner):
     assert client.post("/api/setup", json={"name": "x", "password": "whatever1"}).status_code == 409
     assert client.post("/api/login", json={"name": "me", "password": "nope-nope"}).status_code == 401
     assert client.get("/api/wallet").status_code == 401
-    assert owner.get("/api/me").json()["user"]["role"] == "owner"
+    assert owner.get("/api/me").json()["user"]["role"] == "admin"
 
 
 def test_bearer_token_login(client, owner):
@@ -37,7 +38,7 @@ def test_done_without_partner_pays_and_approves(owner):
 
 
 def test_partner_review_flow(owner, partner, ntfy_log, store):
-    store.set_setting("ntfyPartnerTopic", "pal-topic")
+    topic(partner, "pal-topic")
     a = owner.post("/api/tasks", json={"title": "Gym", "points": 40}).json()
     b = owner.post("/api/tasks", json={"title": "Taxes", "points": 100}).json()
     assert partner.post(f"/api/tasks/{a['id']}/done").status_code == 403
@@ -95,7 +96,7 @@ def test_custom_penalty_and_zero(owner, store):
 
 
 def test_reminder(owner, store, ntfy_log):
-    store.set_setting("ntfyOwnerTopic", "me-topic")
+    topic(owner, "me-topic")
     owner.post("/api/tasks", json={"title": "Soon", "points": 5, "due": iso(now() + timedelta(minutes=30))})
     owner.post("/api/tasks", json={"title": "Later", "points": 5, "due": iso(now() + timedelta(days=2))})
     assert scheduler.tick(store)["reminded"] == 1
@@ -173,12 +174,20 @@ def test_partner_adjust_and_owner_cannot(owner, partner):
     assert partner.post("/api/ledger/adjust", json={"points": -5, "note": "skipped gym"}).json()["balance"] == -5
 
 
-def test_settings_owner_only(owner, partner):
-    assert partner.get("/api/settings").status_code == 403
-    s = owner.patch("/api/settings", json={"ntfyOwnerTopic": "abc", "reminderMinutes": 30}).json()
-    assert s["ntfyOwnerTopic"] == "abc" and s["reminderMinutes"] == 30
+def test_settings_personal_and_server(owner, partner):
+    # each member has their own reminders, timezone and topic; the server's settings are the admin's
+    s = owner.patch("/api/settings", json={"ntfyOwnerTopic": "abc", "reminderMinutes": 30, "ntfyToken": "tk"}).json()
+    assert s["ntfyOwnerTopic"] == "abc" and s["ntfyTopic"] == "abc" and s["reminderMinutes"] == 30
     assert "vapidPrivatePem" not in s
     assert owner.patch("/api/settings", json={"vapidPrivatePem": "x"}).status_code == 400
+    p = partner.get("/api/settings").json()
+    assert p["reminderMinutes"] is None and p["ntfyTopic"] is None and p["ntfyToken"] is None  # the token is secret
+    assert partner.patch("/api/settings", json={"ntfyServer": "https://x"}).status_code == 403
+    assert partner.patch("/api/settings", json={"reminderMinutes": 5}).json()["reminderMinutes"] == 5
+    assert owner.get("/api/settings").json()["reminderMinutes"] == 30
+    # from before members: the admin sets their reviewer's topic as the partner's
+    assert owner.patch("/api/settings", json={"ntfyPartnerTopic": "pal-t"}).json()["ntfyPartnerTopic"] == "pal-t"
+    assert partner.get("/api/settings").json()["ntfyTopic"] == "pal-t"
 
 
 def test_push_key_and_subscribe(owner):
@@ -196,3 +205,14 @@ def test_edit_only_open(owner):
     assert owner.patch(f"/api/tasks/{t['id']}", json={"points": 80}).status_code == 409
     owner.delete(f"/api/tasks/{t['id']}")  # has ledger entries: archived, not deleted
     assert owner.get(f"/api/tasks/{t['id']}").json()["status"] == "archived"
+
+
+def test_repeats_use_the_saved_timezone(owner):
+    assert owner.patch("/api/settings", json={"timezone": "Mars/Olympus"}).status_code == 400
+    assert owner.patch("/api/settings", json={"timezone": "America/Denver"}).json()["timezone"] == "America/Denver"
+    due = (now() + timedelta(days=1)).replace(hour=1, minute=0, second=0)  # 6pm or 7pm Denver the day before
+    t = owner.post("/api/tasks", json={"title": "Bins", "points": 10, "due": iso(due), "repeat": "daily"}).json()
+    owner.post(f"/api/tasks/{t['id']}/done")
+    nxt = [x for x in owner.get("/api/tasks?status=open").json() if x["id"] != t["id"]][0]
+    local = parse_time(nxt["due"]).astimezone(ZoneInfo("America/Denver"))
+    assert local.hour == parse_time(t["due"]).astimezone(ZoneInfo("America/Denver")).hour

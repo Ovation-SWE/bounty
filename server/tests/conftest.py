@@ -52,9 +52,29 @@ def owner(app):
 
 @pytest.fixture
 def partner(app, owner):
+    """A second member, "pal", who reviews the admin ("me"): the old owner and partner."""
     r = owner.post("/api/users", json={"name": "pal", "password": "partner-pass"})
     assert r.status_code == 200, r.text
     return login(app, "pal", "partner-pass")
+
+
+def member(app, admin, name, reviewer=None):
+    """Add a member (as the admin) and log in as them; optionally name their reviewer."""
+    r = admin.post("/api/members", json={"name": name, "password": f"{name}-pass-1"})
+    assert r.status_code == 200, r.text
+    c = login(app, name, f"{name}-pass-1")
+    if reviewer:
+        assert c.put("/api/reviewer", json={"reviewer": reviewer}).status_code == 200
+    return c
+
+
+def uid(c):
+    return c.get("/api/me").json()["user"]["id"]
+
+
+def topic(c, name):
+    """Point a member's ntfy notifications at `name`."""
+    assert c.patch("/api/settings", json={"ntfyTopic": name}).status_code == 200
 
 
 def pair_app(owner, client, name="Narrate"):

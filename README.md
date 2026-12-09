@@ -5,11 +5,12 @@ A todo app where finishing tasks earns points, and your other apps cost points t
 Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the points are yours. Apps you pair with Bounty spend them: with [Narrate](../narrate), 30 points buy 90 minutes of audiobooks. When the points run out, the apps stop until you earn more.
 
 - **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects and tags.
-- **Accountability partner:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back.
-- **Offers:** your partner, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your partner can attach a penalty.
+- **Members, separate wallets:** a household or team shares one server; everyone has their own tasks, apps and points.
+- **Reviewers:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back. One person can review several members.
+- **Offers:** another member, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your reviewer can attach a penalty.
 - **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero.
 - **Apps own their prices.** Each app decides what costs points and how much. Bounty is the wallet.
-- **Self-hosted:** one small server (Mac or NAS) with SQLite. Your partner reaches it over Tailscale.
+- **Self-hosted:** one small server (Mac or NAS) with SQLite. Other members reach it over Tailscale.
 - **Everywhere:** a web app (installable PWA), an Android app, the `bounty` CLI, and notifications by web push, Android or [ntfy](https://ntfy.sh).
 
 ## Features
@@ -20,6 +21,9 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
+- Streaks for repeating tasks, visible to you and your reviewer: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
+- Capture from anywhere: press `q` or `c` in the web app (Ctrl/Cmd+K opens search and commands), use the installed app's "Capture" shortcut, or on Android share text to Bounty or use the launcher shortcut. Offline captures queue on the device and sync later without duplicates.
+- One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
 
 **Points**
 - An append-only ledger: earn, revoke, penalty, spend and adjust. The balance is the sum, and mistakes are fixed with new entries.
@@ -27,17 +31,116 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Points under review show separately from the balance.
 
 **People**
-- An optional accountability partner who approves or rejects finished tasks (a rejection takes the points back) and gives bonuses or fines.
-- Offers: the partner, or anyone with an invite link, can propose a task. You accept or decline each one, and only the partner can attach a penalty.
+- Members: the first account is the admin, who adds and removes the others. Each member has their own tasks, inbox, apps and wallet; nobody sees anyone else's.
+- An optional reviewer per member, who approves or rejects finished tasks (a rejection takes the points back) and gives bonuses or fines. A reviewer can switch to the lists of the members they review, and Needs you gathers everything waiting on them.
+- Loophole-proof penalties: with a reviewer, easing a task's penalty (a lower penalty, a later due time, a changed or removed repeat, or deleting it) becomes a change request the reviewer approves. Making a task stricter is free, and so are the first 10 minutes after you create it.
+- Offers: another member (assigning a task), or anyone with an invite link, can propose a task. You accept or decline each one, and only your reviewer can attach a penalty.
 
 **Apps**
-- Pair an app with a 6-digit code you approve, and revoke it any time.
+- Pair an app with a 6-digit code you approve, and revoke it any time. It spends your points only.
 - Spends are always recorded, even below zero, and retries count once (`idem_key`).
 - JavaScript and Python SDKs, a Claude Code skill that wires Bounty into an app, and an OpenAPI contract.
 
 **Everywhere**
 - A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
 - Notifications by web push, Android and ntfy.
+- Optional AI with your own Claude API key: free text or voice into proposed tasks, and lists asked for in plain English. Off until you add a key, and you see exactly what's sent first.
+
+**Your data**
+- Export everything as JSON (tasks, points history, inbox, offers, templates, streaks, settings without secrets), or your tasks as CSV.
+- Import a Todoist project's CSV export, or a Bounty JSON export. Re-importing the same file adds nothing twice, there's a dry run, and an import never touches your points.
+- Templates: save a project's open tasks as a named template, and apply it later with due times relative to then.
+- A database backup every day, the newest 14 kept.
+- A calendar feed (ICS URL) of your open tasks for Proton, Google or Apple Calendar, on its own port so it can be public while the rest stays private.
+
+## Quick capture
+
+Press + (or `q`) and type a line (or `bounty inbox add ...`). A word counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI.
+
+| Write | Meaning |
+|---|---|
+| `40p`, `40pts` | points. A line with points becomes a task right away; without them it waits in the inbox. |
+| `!8` | penalty if missed |
+| `#tag`, `@project` | tags and a project |
+| `6pm`, `6:30pm`, `18:00`, `noon` | time of day (default 23:59) |
+| `today`, `tomorrow`, `fri`, `2026-12-24`, `12/24`, `+2h` | when. A weekday means the next one. |
+| `daily`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
+| `mon wed fri` | two or more weekdays repeat weekly on those days |
+
+Times are read in your timezone setting. To keep a line exactly as typed, use `bounty inbox add --literal`.
+
+## Capture from anywhere
+
+| Where | How |
+|---|---|
+| Web app (desktop) | `q` or `c` opens quick add, `/` or Ctrl/Cmd+K searches, `g t` / `g u` / `g n` go to Today, Upcoming, Needs you. `?` lists them all. |
+| Installed web app | The "Capture" app shortcut opens `/#capture`, and Share > Bounty hands over text where the browser supports share targets. |
+| Android | Share text to **Bounty** from any app, or use the **Capture** launcher shortcut (long-press the icon; drag it out to pin it). No need to open Bounty first. |
+| Terminal | `bounty inbox add ...` |
+
+**Offline:** every capture is saved on the device first, with an `idem_key` and the time you typed it, then sent when Bounty is reachable. Retries count once, and "tomorrow" means the day after you typed it, not the day it synced.
+- Web: a queue in the browser, sent on reconnect or every 30 seconds. The page itself loads offline only over https or localhost, because browsers allow service workers only there.
+- Android: a background job that waits for a connection, so it works with the app closed and over plain http. If you're logged out it tells you.
+- CLI: unsent lines wait in `~/.config/bounty/queue.json`. They go out before your next `inbox add`, or with `bounty inbox sync`.
+
+A global shortcut that works outside the browser isn't something a web page can register. Bind `bounty inbox add` in your launcher instead (Raycast, Alfred, a macOS Shortcut).
+
+## Your data
+
+**Export.** Settings › Data › Download JSON or CSV, or `bounty export [--format json|csv] [-o FILE]`. The JSON holds everything except secrets (the ntfy token, the web push private key, password and token hashes). The CSV has one row per task; cells that a spreadsheet would run as a formula get a leading `'`.
+
+**Import.** Settings › Data › Import, or `bounty import FILE [--points N] [--dry-run]`.
+- *Todoist:* in Todoist, open a project's menu and choose "Export as a template" to get a CSV. Each task row becomes a task in the project named after the file (or `--project`). `@label` becomes a tag, a section becomes a tag, a comment is added to the notes, a subtask notes its parent, and dates like `every monday`, `tomorrow at 5pm` or `Jan 15 2030` are read like quick capture. A date Bounty can't read is kept in the notes. Unknown columns are ignored.
+- *Points:* Bounty tasks need points. A task whose title says `40p` gets 40; the rest get `--points`, or wait in the inbox if you give none. Imported Todoist tasks have no penalty unless you pass `--penalty`.
+- *Bounty JSON:* its open tasks and open inbox items. Finished tasks and the points history are not imported: a backup, not an import, restores a whole Bounty.
+- Importing the same file twice adds nothing the second time. An import never writes to the ledger, and a task that is already overdue when it arrives is never charged a penalty.
+
+**Templates.** On a project's list, "Save as template" keeps its open tasks with their due times as offsets from now. "Apply template" (on a project, or in Settings › Data) creates them again, due relative to the moment you apply it. A task that was overdue when saved keeps its time of day and lands in the next 24 hours. CLI: `bounty templates ls | save NAME --project P | apply NAME | rm NAME`.
+
+**Backups.** Once a day Bounty writes `backups/bounty-YYYYMMDD.db` next to its database using SQLite's online backup, and keeps the newest 14. "Back up now" (or `bounty backup now`) makes an extra one; `bounty backup ls` lists them. To restore, stop Bounty, copy a backup over `bounty.db` and delete any `bounty.db-wal` beside it.
+
+## Calendar feed
+
+Settings › Calendar makes a feed link (or `bounty calendar add [--privacy busy|title|full]`). Subscribe to it from your calendar ("add calendar from URL" in Proton Calendar). Each open task with a due time is an event, 30 minutes long or all day when it has no time; finished tasks drop out. Choose what each link shows: `busy` (just "Busy"), `title` (the default) or `full` (title, notes, points, project and tags). The link is shown once; revoke it or make a new one at any time (`bounty calendar revoke ID | regenerate ID`).
+
+The feed is served by a second, separate listener that answers only `/cal/<token>.ics`: no web app, no API, no cookies, and a per-address rate limit. Turn it on with `bounty serve --calendar-port 8778` (or `BOUNTY_CALENDAR_PORT=8778`); the Docker image does this. Feed tokens (`bty_cal_…`) reach only the feed, and no other token reaches it.
+
+**Making it reachable for Proton.** Proton's servers fetch the feed, so it has to be on the internet. With [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) you can publish only the calendar port:
+
+```sh
+tailscale funnel --https=8443 8778     # https://<machine>.<tailnet>.ts.net:8443 → the calendar listener
+bounty settings set calendarUrl https://<machine>.<tailnet>.ts.net:8443
+```
+
+- This exposes the calendar port to the internet. Anyone with a feed link can read what that link shows, so prefer `busy` or `title`, and revoke a link you've shared by mistake.
+- The rest of Bounty (port 8777) stays on your tailnet. Never funnel 8777.
+- Funnel serves only public ports 443, 8443 and 10000, and needs MagicDNS, HTTPS certificates and the `funnel` node attribute in your tailnet policy file.
+- Proton doesn't publish how often it refreshes a subscribed calendar, and it can take hours. The feed asks for every 15 minutes, but the calendar app decides.
+- On a NAS, Tailscale has to run where it can reach port 8778 (on the NAS itself or in a container next to Bounty). This setup has not been verified on UGOS (UGREEN's NAS OS).
+
+## AI (optional)
+
+Off until you add a Claude API key (from the Anthropic Console) in Settings › AI, or with `bounty ai key set`. The model runs at Anthropic, not on your server. While AI is off, Bounty never contacts Anthropic and no AI buttons appear.
+
+- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep. Lines with points become tasks; the rest wait in your inbox. Claude never adds points you didn't say.
+- **Voice:** where the browser can transcribe speech, quick add shows a microphone. The browser does the transcription (Chrome uses Google's servers for it), then the text goes to Assist.
+- **Ask AI:** in search (Cmd/Ctrl+K), type "overdue work tasks" or "everything tagged errand this week" and choose **Ask AI**. Claude turns it into a task query and you see the matches.
+
+**What is sent:** only when you use one of these: the text you typed or said, the current date and time, your timezone, and the names of your projects and tags. Never your tasks, notes, points or history. Before each call you see the exact request ("This is what will be sent to Anthropic"); a checkbox skips that on the device from then on. Your key is stored on your server, is never shown again or included in any response, and is never logged.
+
+**Model:** Claude Haiku 5.5 by default (fast and cheap); Sonnet 5.5 and Opus 5.5 are options.
+
+**Turn it off:** Settings › AI › Remove key, or `bounty ai key clear`.
+
+```sh
+echo "$KEY" | bounty ai key set          # or run it and paste the key at the prompt
+bounty ai status
+bounty ai test                            # one free call that checks the key
+bounty ai assist "call mom sunday and gym 3x a week" --preview   # what would be sent; sends nothing
+bounty ai assist "call mom sunday and gym 3x a week" --add       # capture the proposals
+bounty ai filter "overdue work tasks"
+bounty ai key clear
+```
 
 ## Repository
 
@@ -58,12 +161,12 @@ cd server
 uv run bounty serve --host 0.0.0.0        # http://<this machine>:8777; data in ~/.bounty (or --data DIR)
 ```
 
-Open it in a browser and create the owner account, or run `uv run bounty setup NAME`. On a NAS, use `deploy/docker-compose.yml`. GitHub Actions builds the image to `ghcr.io/<owner>/bounty`.
+Open it in a browser and create the first account (the admin), or run `uv run bounty setup NAME`. On a NAS, use `deploy/docker-compose.yml`. GitHub Actions builds the image to `ghcr.io/<owner>/bounty`.
 
-**Your partner.** Add them in Settings › Accountability partner (or `bounty partner add NAME`), and invite them to your tailnet. They open `http://<machine>:8777` and log in. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
+**Members and reviewers.** The admin adds members in Settings › Members (or `bounty members add NAME`); invite them to your tailnet. They open `http://<machine>:8777` and log in. Each member picks their reviewer in Settings › Members (or `bounty reviewer set NAME`). Upgrading a one-owner Bounty keeps everything: the owner becomes the admin and the partner becomes their reviewer. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
 
 **Notifications.**
-- **ntfy:** set your topic and your partner's under Settings › Notifications, and subscribe in the ntfy app. Delivery is instant and works anywhere.
+- **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
 - **Android app:** checks every 15 minutes, using your login.
 
@@ -80,13 +183,28 @@ bounty done 12                  # check it off: +30 points
 bounty undo 12                  # while it's awaiting review
 bounty balance                  # Balance: 30 pts (30 awaiting review)
 bounty history
-bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # the partner
-bounty offers send "Walk the dog" -p 20 --penalty 8                          # the partner: offer a task
+bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # a reviewer: all your members' check-offs
+bounty edit 7 --penalty 0 | rm 7      # with a reviewer these become requests; the task stays as it was
+bounty streaks                                                                # how each repeating task is going
+bounty changes ls | approve 3 | deny 3 --note "no" | cancel 3                # the reviewer decides
+bounty inbox add gym mon wed fri 6pm 40p #health                              # one line: a repeating task
+bounty inbox sync                                                             # send captures saved while offline
+bounty inbox add call the dentist                                             # capture now, no points yet
+bounty inbox ls | file 4 -p 10 --due "tomorrow 9:00" | rm 4                  # decide later
+bounty offers send "Walk the dog" -p 20 --to sam --penalty 8                # offer a member a task (penalty: their reviewer only)
 bounty offers ls | accept 3 -p 25 | decline 3 --note "not this week"          # you answer
 bounty invites add Sam                                                        # a link anyone can use to offer you tasks
-bounty adjust -- -10 "skipped the gym"                                   # the partner: a fine or a bonus
+bounty --member sam adjust -- -10 "skipped the gym"                     # a reviewer: a fine or a bonus
+bounty --member sam ls                                                        # a reviewer: a member's lists
+bounty members ls | add sam | rm sam                                          # the admin adds and removes members
+bounty reviewer show | set pat | clear                                        # who reviews you
 bounty apps ls | approve 123456 | revoke 2
-bounty settings set ntfyOwnerTopic my-long-random-topic
+bounty settings set ntfyTopic my-long-random-topic
+bounty export -o bounty.json | export --format csv -o tasks.csv                # your data
+bounty import Home.csv --points 5 --dry-run                                   # a Todoist project; drop --dry-run to import
+bounty templates save "Weekly reset" --project Home | apply "Weekly reset" | ls | rm "Weekly reset"
+bounty backup now | ls
+bounty calendar add --privacy title | ls | set 1 --privacy busy | regenerate 1 | revoke 1
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.

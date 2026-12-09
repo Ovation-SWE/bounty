@@ -5,6 +5,9 @@ info:
   description: |
     The API a paired app uses to spend the user's Bounty points.
 
+    A Bounty server can have several members, each with their own wallet. A paired app belongs to
+    the member who approved its pairing code, and its token reaches only that member's wallet.
+
     Bounty is a wallet. The app decides what can be bought and what it costs (for example
     "listening time, 1 point per 3 minutes"), and sends spends here. Bounty only records
     `{points, item}`.
@@ -35,7 +38,7 @@ components:
       properties:
         balance: {type: number, description: "Points, 2 decimal places. May be negative (debt)."}
         canSpend: {type: boolean, description: "balance > 0. When false, paid usage must stop."}
-        pending: {type: number, description: "Points from tasks still awaiting partner review (already in balance)."}
+        pending: {type: number, description: "Points from tasks still awaiting review by the member's reviewer (already in balance)."}
         asOf: {type: string, format: date-time}
     Spend:
       type: object
@@ -129,7 +132,7 @@ paths:
         "401": {description: Not paired or revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/v1/wallet:
     get:
-      summary: The user's balance
+      summary: The balance of the member who paired this app
       security: [{appToken: []}]
       responses:
         "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/Wallet"}}}}
