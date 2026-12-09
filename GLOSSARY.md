@@ -13,6 +13,9 @@
 **Inbox**
 : Lines the owner captured without points. An item is `open`, then `filed` (a normal task now exists) or `discarded`. It is not a task: it never penalizes or touches the ledger. API: `/api/capture`.
 
+**One-line capture**
+: Typing a task as one line (`quick.py`). Points make it a task at once; otherwise it waits in the inbox.
+
 **Offer**
 : A task someone proposes to the owner. Status runs `pending` → `accepted` (a normal open task now exists), `declined` or `withdrawn`.
 : The partner offers from their account and is the only one who can attach a penalty. Anyone else uses an **invite link** and can't.

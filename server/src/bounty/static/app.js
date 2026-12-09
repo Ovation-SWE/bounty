@@ -220,18 +220,54 @@ async function loadInbox() {
   }));
 }
 
+// What the server makes of the line, shown while typing. The server does the reading, so the web app,
+// the CLI and Android always agree.
+function previewText(r) {
+  const bits = [];
+  if (r.points != null) bits.push(`${fmtPts(r.points)} pts`);
+  if (r.penalty != null) bits.push(`−${fmtPts(r.penalty)} if missed`);
+  if (r.due) bits.push(`due ${fmtWhen(r.due)}`);
+  if (r.repeat) bits.push(`↻ ${repeatText(r.repeat)}`);
+  if (r.project) bits.push(`@${r.project}`);
+  bits.push(...r.tags.map((t) => `#${t}`));
+  if (!bits.length) return "";
+  return (r.title ? `“${r.title}”: ` : "") + bits.join(" · ") + (r.points == null ? " · waits in your inbox until you set points" : "");
+}
+let previewTimer, previewSeq = 0;
+$("#captureInput").addEventListener("input", () => {
+  clearTimeout(previewTimer);
+  const text = $("#captureInput").value.trim();
+  if (!text) { $("#capturePreview").textContent = ""; return; }
+  previewTimer = setTimeout(async () => {
+    const seq = ++previewSeq;
+    try {
+      const r = await api("POST", "/api/parse", { text });
+      if (seq === previewSeq) $("#capturePreview").textContent = previewText(r);
+    } catch { /* the preview is a nicety */ }
+  }, 250);
+});
+
 $("#captureForm").addEventListener("submit", run(async (e) => {
   const input = $("#captureInput");
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
+  clearTimeout(previewTimer);
+  previewSeq++;
+  $("#capturePreview").textContent = "";
+  let r;
   try {
-    await api("POST", "/api/capture", { text, idem_key: crypto.randomUUID() });
+    r = await api("POST", "/api/capture", { text, idem_key: crypto.randomUUID() });
   } catch (err) {
     input.value = text; // keep what was typed
     throw err;
   }
-  await loadInbox();
+  if (r.task) {
+    toast(`Added: ${r.task.title} · ${fmtPts(r.task.points)} pts`);
+    await reload();
+  } else {
+    await loadInbox();
+  }
 }));
 
 async function loadTasks() {

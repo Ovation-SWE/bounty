@@ -54,7 +54,7 @@ def test_parse_due():
 
 def test_every_command_has_help():
     text = cli.parser().format_help()
-    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "balance", "serve"):
+    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "balance", "serve"):
         assert c in text
 
 
@@ -86,3 +86,13 @@ def test_cli_inbox(run):
     j = run("inbox", "add", "idea")[1]
     assert run("inbox", "rm", str(j["id"]))[1]["status"] == "discarded"
     assert run("inbox", "ls")[1] == []
+
+
+def test_cli_one_line_capture_and_parse(run):
+    run("setup", "me")
+    code, r = run("inbox", "add", "gym", "mon", "wed", "fri", "6pm", "40p", "#health")
+    assert code == 0 and r["task"]["repeat"] == "weekly:MO,WE,FR" and r["task"]["points"] == 40
+    code, r = run("inbox", "add", "--literal", "read", "5p")
+    assert r["task"] is None
+    code, r = run("parse", "walk", "tomorrow", "9am", "5p")
+    assert r["points"] == 5 and r["title"] == "walk" and r["due"]

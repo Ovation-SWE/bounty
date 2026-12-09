@@ -210,12 +210,19 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return inbox.list_items(store, status)
 
     @app.post("/api/capture")
-    def add_capture(_: dict = Depends(owner), text: str = Body(...), idem_key: str | None = Body(None)):
-        return inbox.add(store, text, idem_key)
+    def add_capture(user: dict = Depends(owner), text: str = Body(...), idem_key: str | None = Body(None),
+                    parse: bool = Body(True)):
+        return inbox.add(store, user, text, idem_key, parse)
+
+    @app.post("/api/parse")
+    def parse_line(_: dict = Depends(owner), text: str = Body(..., embed=True)):
+        """Preview how a line would be read. Changes nothing."""
+        return inbox.read_line(store, text)
 
     @app.post("/api/capture/{item_id}/file")
     def file_capture(item_id: int, user: dict = Depends(owner), data: dict[str, Any] = Body(default_factory=dict)):
-        return inbox.file(store, user, item_id, data)
+        parse = data.pop("parse", True)
+        return inbox.file(store, user, item_id, data, parse)
 
     @app.delete("/api/capture/{item_id}")
     def discard_capture(item_id: int, _: dict = Depends(owner)):

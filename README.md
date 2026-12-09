@@ -20,7 +20,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
-- An inbox: type a line, press Enter, and set its points later. Captures are retry-safe.
+- One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
 
 **Points**
 - An append-only ledger: earn, revoke, penalty, spend and adjust. The balance is the sum, and mistakes are fixed with new entries.
@@ -39,6 +39,22 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 **Everywhere**
 - A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
 - Notifications by web push, Android and ntfy.
+
+## Quick capture
+
+Type a line into the capture box (or `bounty inbox add ...`). A word counts only when it matches exactly, so everything else stays in the title. The preview under the box shows how the line will be read, and `bounty parse ...` does the same from the CLI.
+
+| Write | Meaning |
+|---|---|
+| `40p`, `40pts` | points. A line with points becomes a task right away; without them it waits in the inbox. |
+| `!8` | penalty if missed |
+| `#tag`, `@project` | tags and a project |
+| `6pm`, `6:30pm`, `18:00`, `noon` | time of day (default 23:59) |
+| `today`, `tomorrow`, `fri`, `2026-12-24`, `12/24`, `+2h` | when. A weekday means the next one. |
+| `daily`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
+| `mon wed fri` | two or more weekdays repeat weekly on those days |
+
+Times are read in your timezone setting. To keep a line exactly as typed, use `bounty inbox add --literal`.
 
 ## Repository
 
@@ -82,6 +98,7 @@ bounty undo 12                  # while it's awaiting review
 bounty balance                  # Balance: 30 pts (30 awaiting review)
 bounty history
 bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # the partner
+bounty inbox add gym mon wed fri 6pm 40p #health                              # one line: a repeating task
 bounty inbox add call the dentist                                             # capture now, no points yet
 bounty inbox ls | file 4 -p 10 --due "tomorrow 9:00" | rm 4                  # decide later
 bounty offers send "Walk the dog" -p 20 --penalty 8                          # the partner: offer a task

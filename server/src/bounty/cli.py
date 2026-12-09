@@ -315,12 +315,22 @@ def cmd_invites_revoke(args):
     out(args, {"ok": True}, f"Revoked invite link #{args.id}.")
 
 
-def cmd_inbox_add(args):
+def cmd_inbox_add(args):  # a line like: gym mon wed fri 6pm 40p #health
     body = {"text": " ".join(args.text)}
     if args.idem_key:
         body["idem_key"] = args.idem_key
+    if args.literal:
+        body["parse"] = False
     i = api(args)("POST", "/api/capture", json=body)
-    out(args, i, f"Captured #{i['id']}: {i['text']}")
+    out(args, i, f"Added: {fmt_task(i['task'])}" if i["task"] else f"Captured #{i['id']}: {i['text']}")
+
+
+def cmd_parse(args):
+    r = api(args)("POST", "/api/parse", json={"text": " ".join(args.text)})
+    bits = [f"title: {r['title']!r}", *(f"{k}: {r[k]}" for k in ("points", "penalty", "due", "repeat", "project") if r[k] is not None)]
+    if r["tags"]:
+        bits.append("tags: " + " ".join("#" + t for t in r["tags"]))
+    out(args, r, "\n".join(bits))
 
 
 def cmd_inbox_ls(args):
@@ -493,11 +503,14 @@ def parser() -> argparse.ArgumentParser:
     a = act("add", cmd_inbox_add, "capture a line (no points needed)")
     a.add_argument("text", nargs="+")
     a.add_argument("--idem-key", help="makes a retried capture count once")
+    a.add_argument("--literal", action="store_true", help="don't read points, times or tags from the line")
     act("ls", cmd_inbox_ls, "what's waiting to be filed")
     a = act("file", cmd_inbox_file, "turn an inbox item into a task")
     add_task_args(a, new=False)
     a.set_defaults(points=None)
     act("rm", cmd_inbox_rm, "discard an inbox item").add_argument("id", type=int)
+    cmd("parse", cmd_parse, "show how a one-line task would be read (changes nothing)")\
+        .add_argument("text", nargs="+")
     cmd("balance", cmd_balance, "show your points")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
     c = cmd("adjust", cmd_adjust, "partner: give a bonus (+) or a fine (-)")

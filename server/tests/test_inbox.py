@@ -41,3 +41,44 @@ def test_the_inbox_is_the_owners_alone(owner, partner, client):
     assert client.post("/api/capture", json={"text": "x"}).status_code == 401
     assert partner.post("/api/capture", json={"text": "x"}).status_code == 403
     assert partner.get("/api/capture").status_code == 403
+
+
+def test_a_line_with_points_becomes_a_task_at_once(owner):
+    owner.patch("/api/settings", json={"timezone": "America/Denver"})
+    r = owner.post("/api/capture", json={"text": "gym mon wed fri 6pm 40p #health", "idem_key": "g1"}).json()
+    t = r["task"]
+    assert (t["title"], t["points"], t["tags"], t["repeat"]) == ("gym", 40, ["health"], "weekly:MO,WE,FR")
+    assert r["status"] == "filed" and r["taskId"] == t["id"]
+    assert owner.get("/api/capture").json() == []
+    again = owner.post("/api/capture", json={"text": "gym mon wed fri 6pm 40p #health", "idem_key": "g1"}).json()
+    assert again["task"]["id"] == t["id"] and len(owner.get("/api/tasks").json()) == 1
+
+
+def test_a_line_without_points_waits_and_is_read_when_filed(owner):
+    r = owner.post("/api/capture", json={"text": "call dentist tomorrow 9am #calls"}).json()
+    assert r["task"] is None and r["text"] == "call dentist tomorrow 9am #calls"
+    f = owner.post(f"/api/capture/{r['id']}/file", json={"points": 8}).json()["task"]
+    assert (f["title"], f["tags"], f["points"]) == ("call dentist", ["calls"], 8) and f["due"]
+    # what you give explicitly wins over what the line says
+    r2 = owner.post("/api/capture", json={"text": "email Sam #work"}).json()
+    f2 = owner.post(f"/api/capture/{r2['id']}/file", json={"points": 3, "title": "Email Sam about the lease", "tags": "admin"}).json()["task"]
+    assert f2["title"] == "Email Sam about the lease" and f2["tags"] == ["admin"]
+
+
+def test_literal_capture_and_literal_filing_ignore_the_syntax(owner):
+    r = owner.post("/api/capture", json={"text": "read chapter 5p tomorrow", "parse": False}).json()
+    assert r["task"] is None and r["status"] == "open"
+    f = owner.post(f"/api/capture/{r['id']}/file", json={"points": 4, "parse": False}).json()["task"]
+    assert f["title"] == "read chapter 5p tomorrow" and f["due"] is None
+
+
+def test_preview_changes_nothing(owner, partner):
+    r = owner.post("/api/parse", json={"text": "gym mon wed fri 6pm 40p"}).json()
+    assert r["points"] == 40 and r["repeat"] == "weekly:MO,WE,FR" and r["title"] == "gym"
+    assert owner.get("/api/tasks").json() == [] and owner.get("/api/capture").json() == []
+    assert partner.post("/api/parse", json={"text": "x"}).status_code == 403
+
+
+def test_a_line_that_is_only_points_has_no_title_so_it_waits(owner):
+    r = owner.post("/api/capture", json={"text": "40p"}).json()
+    assert r["task"] is None and r["status"] == "open"

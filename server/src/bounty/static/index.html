@@ -43,7 +43,8 @@
   <main>
     <section id="view-tasks">
       <form id="captureForm" class="card capture" hidden>
-        <input name="text" id="captureInput" placeholder="Capture a thought, press Enter. Set points later." autocomplete="off" maxlength="300" required>
+        <input name="text" id="captureInput" placeholder="gym mon wed fri 6pm 40p #health  (Enter to capture)" autocomplete="off" maxlength="300" required>
+        <p id="capturePreview" class="muted preview" aria-live="polite"></p>
       </form>
       <ul id="inboxList" class="tasks" hidden></ul>
       <form id="addForm" class="card add">
