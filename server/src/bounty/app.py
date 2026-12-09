@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, changes, inbox, ledger, notify, offers, recur, scheduler, tasks
+from . import apps, auth, changes, inbox, ledger, notify, offers, recur, scheduler, streaks, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -167,6 +167,11 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     def list_tasks(status: str | None = None, project: str | None = None, tag: str | None = None,
                    q: str | None = None, _: dict = Depends(current_user)):
         return tasks.list_tasks(store, status, project, tag, q)
+
+    @app.get("/api/streaks")
+    def list_streaks(ended: bool = False, _: dict = Depends(current_user)):
+        """One entry per repeating task: streak, best, "N of the last 10" and recent outcomes."""
+        return streaks.list_streaks(store, ended)
 
     @app.get("/api/facets")
     def facets(_: dict = Depends(current_user)):

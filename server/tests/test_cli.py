@@ -54,7 +54,7 @@ def test_parse_due():
 
 def test_every_command_has_help():
     text = cli.parser().format_help()
-    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "changes", "balance", "serve"):
+    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "changes", "streaks", "balance", "serve"):
         assert c in text
 
 
@@ -119,3 +119,13 @@ def test_cli_changes(run, app, store):
     assert run("changes", "cancel", str(d["change"]["id"]))[1]["status"] == "cancelled"
     code, err = run("changes", "approve", str(r["change"]["id"]))
     assert code == 4  # only the partner approves
+
+
+def test_cli_streaks(run):
+    run("setup", "me")
+    assert run("streaks")[1] == []
+    code, t = run("add", "Gym", "-p", "10", "--repeat", "daily", "--due", "+3h")
+    run("done", str(t["id"]))
+    code, ss = run("streaks")
+    assert code == 0 and ss[0]["current"] == 1 and ss[0]["outcomes"] == ["hit"]
+    assert "streak 1" in cli.fmt_streak(ss[0]) and "1 of the last 1" in cli.fmt_streak(ss[0])

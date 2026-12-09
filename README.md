@@ -20,6 +20,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
+- Streaks for repeating tasks, visible to you and your partner: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
 - One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
 
 **Points**
@@ -100,6 +101,7 @@ bounty balance                  # Balance: 30 pts (30 awaiting review)
 bounty history
 bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # the partner
 bounty edit 7 --penalty 0 | rm 7      # with a partner these become requests; the task stays as it was
+bounty streaks                                                                # how each repeating task is going
 bounty changes ls | approve 3 | deny 3 --note "no" | cancel 3                # the partner decides
 bounty inbox add gym mon wed fri 6pm 40p #health                              # one line: a repeating task
 bounty inbox add call the dentist                                             # capture now, no points yet

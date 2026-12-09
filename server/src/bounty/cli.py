@@ -211,6 +211,23 @@ def cmd_rm(args):
         else f"Asked your partner to delete #{args.id} (change request #{r['change']['id']}). It stays until they approve.")
 
 
+DOTS = {"hit": "●", "late": "◐", "miss": "○", "rejected": "✕"}
+
+
+def fmt_streak(s: dict) -> str:
+    dots = "".join(DOTS[o] for o in s["outcomes"][-10:]) or "-"
+    line = f"{s['title']:<24} {dots:<10}  streak {s['current']}  best {s['best']}"
+    if s["recent"]["of"]:
+        line += f"  {s['recent']['hits']} of the last {s['recent']['of']}"
+    return line + (f"  next {fmt_due(s['next']['due'])}" if s["next"] and s["next"]["due"] else "")
+
+
+def cmd_streaks(args):
+    ss = api(args)("GET", "/api/streaks", params={"ended": "true"} if args.all else {})
+    out(args, ss, "\n".join(fmt_streak(s) for s in ss) + ("\n● on time  ◐ late  ○ missed  ✕ rejected" if ss else "")
+        or "No repeating tasks yet.")
+
+
 def cmd_changes_ls(args):
     cs = api(args)("GET", "/api/changes", params={"status": "" if args.all else "pending"})
     out(args, cs, "\n".join(fmt_change(c) for c in cs) or "No change requests.")
@@ -550,6 +567,8 @@ def parser() -> argparse.ArgumentParser:
     act("approve", cmd_apps_approve, "approve an app's pairing code").add_argument("code")
     act("deny", cmd_apps_deny, "decline an app's pairing code").add_argument("code")
     act("revoke", cmd_apps_revoke, "stop an app from spending").add_argument("id", type=int)
+    cmd("streaks", cmd_streaks, "how well each repeating task is going")\
+        .add_argument("--all", action="store_true", help="include repeats that have ended")
     act = actions(cmd("changes", None, "edits to a penalised task that your partner has to approve"), "action")
     act("ls", cmd_changes_ls, "requests waiting for a decision").add_argument("--all", action="store_true")
     for n, fn, h in (("approve", cmd_changes_approve, "partner: allow the change"),

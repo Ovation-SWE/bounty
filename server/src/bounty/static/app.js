@@ -271,6 +271,7 @@ $("#captureForm").addEventListener("submit", run(async (e) => {
 }));
 
 async function loadTasks() {
+  loadStreaks().catch(() => {});
   loadInbox().catch((e) => toast(e.message));
   const [active, finished, facets] = await Promise.all([
     api("GET", "/api/tasks?status=active"),
@@ -299,6 +300,25 @@ async function loadTasks() {
     .sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || "")).slice(0, 50);
   $("#doneSection").hidden = !done.length;
   $("#doneList").replaceChildren(...done.map((t) => taskItem(t)));
+}
+
+// --- streaks -----------------------------------------------------------------------------------------
+
+const DOT = { hit: ["●", "on time"], late: ["◐", "late"], miss: ["○", "missed"], rejected: ["✕", "rejected"] };
+async function loadStreaks() {
+  const ss = await api("GET", "/api/streaks");
+  for (const box of document.querySelectorAll(".streaks")) {
+    box.hidden = !ss.length;
+    box.querySelector(".streak-list").replaceChildren(...ss.map((s) => h("li", { class: "streak" },
+      h("div", { class: "body" }, h("div", { class: "title" }, s.title),
+        h("div", { class: "meta" },
+          s.repeat ? h("span", {}, `↻ ${repeatText(s.repeat)}`) : null,
+          s.recent.of ? h("span", {}, `${s.recent.hits} of the last ${s.recent.of}`) : h("span", {}, "no results yet"),
+          s.best > s.current ? h("span", {}, `best ${s.best}`) : null)),
+      h("div", { class: "dots", role: "img", "aria-label": s.outcomes.slice(-10).map((o) => DOT[o][1]).join(", ") || "no results yet" },
+        s.outcomes.slice(-10).map((o) => h("span", { class: `dot ${o}`, title: DOT[o][1] }, DOT[o][0]))),
+      h("span", { class: "reward", title: "Current streak" }, s.current ? `🔥${s.current}` : "0"))));
+  }
 }
 
 async function reload() {
@@ -456,6 +476,7 @@ function changeItem(c) {
 }
 
 async function loadReview() {
+  loadStreaks().catch(() => {});
   const [ts, cs] = await Promise.all([api("GET", "/api/tasks?status=done"), api("GET", "/api/changes")]);
   $("#changeSection").hidden = !cs.length;
   $("#changeList").replaceChildren(...cs.map(changeItem));

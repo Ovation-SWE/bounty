@@ -16,6 +16,9 @@
 **One-line capture**
 : Typing a task as one line (`quick.py`). Points make it a task at once; otherwise it waits in the inbox.
 
+**Streak**
+: For a repeating task, the run of on-time occurrences ending at the newest settled one. Each settled occurrence is a `hit` (on time), `late` (done after its penalty was charged), `miss` (charged, never done) or `rejected`; late, miss and rejected end the streak. "9 of the last 10" counts hits among the newest ten. Worked out from the tasks (`series`), not stored. API: `/api/streaks`.
+
 **Change request**
 : With a partner, an owner's edit that eases a penalty (lower penalty, later or cleared due time, changed or removed repeat, delete) waits as a request: `pending` → `approved`, `denied`, `cancelled`, or `expired` (the penalty was charged first). The rest of the edit applies at once. The first 10 minutes of a task you made yourself are exempt.
 

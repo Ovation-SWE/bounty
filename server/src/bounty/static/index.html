@@ -78,6 +78,11 @@
       <datalist id="projectList"></datalist>
       <div class="filters" id="filters"></div>
       <ul id="taskList" class="tasks"></ul>
+      <details class="streaks card" id="streaksTasks" hidden open>
+        <summary>Habits</summary>
+        <ul class="plain streak-list"></ul>
+        <p class="muted legend">● on time · ◐ late · ○ missed · ✕ rejected</p>
+      </details>
       <details class="done-section" id="doneSection">
         <summary>Finished</summary>
         <ul id="doneList" class="tasks"></ul>
@@ -100,6 +105,11 @@
 
     <section id="view-review" hidden>
       <p class="muted" id="reviewHint"></p>
+      <details class="streaks card" id="streaksReview" hidden open>
+        <summary>Habits</summary>
+        <ul class="plain streak-list"></ul>
+        <p class="muted legend">● on time · ◐ late · ○ missed · ✕ rejected</p>
+      </details>
       <div id="changeSection" hidden>
         <h3>Change requests</h3>
         <p class="muted">Easing a task's penalty, moving its due time later, or deleting it needs the partner's approval.</p>

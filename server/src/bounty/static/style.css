@@ -112,3 +112,10 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }
 .capture { padding: .6rem; }
 .capture input { width: 100%; }
 .preview { margin: .4rem 0 0; font-size: .85rem; min-height: 1.1em; }
+.streaks summary { cursor: pointer; font-weight: 600; }
+.streak { display: flex; gap: .75rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--line); }
+.streak .body { flex: 1; min-width: 0; }
+.streak .title { overflow-wrap: anywhere; }
+.dots { letter-spacing: .08em; white-space: nowrap; }
+.dot.hit { color: var(--good); } .dot.late { color: var(--accent); } .dot.miss, .dot.rejected { color: var(--bad); }
+.legend { font-size: .78rem; margin: .4rem 0 0; }
