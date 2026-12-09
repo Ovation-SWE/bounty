@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, ledger, notify, scheduler, tasks
+from . import apps, auth, ledger, notify, offers, scheduler, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -202,6 +202,58 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.post("/api/tasks/{task_id}/reject")
     def reject(task_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
         return {"task": tasks.review(store, user, task_id, False, note), "wallet": ledger.wallet(store)}
+
+    # --- offers: other people propose tasks, the owner decides --------------------------------------
+
+    @app.get("/api/offers")
+    def list_offers(status: str | None = None, user: dict = Depends(current_user)):
+        return offers.list_offers(store, user, status)
+
+    @app.post("/api/offers")
+    def send_offer(data: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
+        return offers.from_partner(store, user, data)
+
+    @app.post("/api/offers/{offer_id}/accept")
+    def accept_offer(offer_id: int, user: dict = Depends(current_user),
+                     changes: dict[str, Any] = Body(default_factory=dict)):
+        return offers.accept(store, user, offer_id, changes)
+
+    @app.post("/api/offers/{offer_id}/decline")
+    def decline_offer(offer_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
+        return offers.decline(store, user, offer_id, note)
+
+    @app.post("/api/offers/{offer_id}/withdraw")
+    def withdraw_offer(offer_id: int, user: dict = Depends(current_user)):
+        return offers.withdraw(store, user, offer_id)
+
+    @app.get("/api/invites")
+    def list_invites(_: dict = Depends(owner)):
+        return offers.list_invites(store)
+
+    @app.post("/api/invites")
+    def create_invite(_: dict = Depends(owner), label: str = Body(..., embed=True)):
+        return offers.create_invite(store, label)
+
+    @app.delete("/api/invites/{invite_id}")
+    def revoke_invite(invite_id: int, _: dict = Depends(owner)):
+        offers.revoke_invite(store, invite_id)
+        return {"ok": True}
+
+    # An invite token (bty_inv_) reaches only these two routes: no account, no reading, just offering.
+    def invite(token: str):
+        found = offers.invite_for(store, token)
+        if not found:
+            raise HTTPException(404, "This link isn't valid any more. Ask for a new one.")
+        return found
+
+    @app.get("/api/inbox/{token}")
+    def inbox_info(token: str):
+        found = invite(token)
+        return {"label": found["label"], "owner": store.one("SELECT name FROM users WHERE role = 'owner'")["name"]}
+
+    @app.post("/api/inbox/{token}")
+    def inbox_offer(token: str, data: dict[str, Any] = Body(...)):
+        return offers.from_guest(store, invite(token), data)
 
     @app.get("/api/apps")
     def list_apps(_: dict = Depends(current_user)):

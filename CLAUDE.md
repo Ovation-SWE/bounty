@@ -9,6 +9,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `db.py`: SQLite schema; points are stored as integer hundredths.
   - `ledger.py`: append-only entries; the balance is their sum.
   - `tasks.py`: the task lifecycle.
+  - `offers.py`: offers from the partner and invite links, accepted into tasks.
   - `recur.py`: repeat rules.
   - `scheduler.py`: penalties, reminders and the next round of repeating tasks, once a minute.
   - `apps.py`: pairing and spends.
@@ -26,7 +27,8 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 - **Apps own prices.** Bounty never learns what an app sells, only `{points, item}`.
 - **Spends are always accepted**, even when they push the balance below zero. Only apps gate usage. Offline usage has already happened.
 - **The `/api/v1` API stays additive.** Phones and apps lag behind, so add fields and endpoints rather than changing existing ones. Raise `API_VERSION` only for a change old SDKs can't read.
-- **App tokens (`bty_app_`) only reach `/api/v1`. User tokens (`bty_usr_`) only reach `/api/*`.**
+- **App tokens (`bty_app_`) only reach `/api/v1`. User tokens (`bty_usr_`) only reach `/api/*`. Invite tokens (`bty_inv_`) only reach `/api/inbox/{token}`.**
+- **Only the partner can attach a penalty to an offer.** Offers never touch the ledger or the task list until the owner accepts.
 - **CLI parity.** Every user-facing feature in the web app has a `bounty` command, with `--json` output (one document on stdout).
 - **User text goes through `textContent`** in the web app (the `h()` helper). Never use `innerHTML` with data.
 

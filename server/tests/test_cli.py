@@ -54,5 +54,21 @@ def test_parse_due():
 
 def test_every_command_has_help():
     text = cli.parser().format_help()
-    for c in ("add", "done", "review", "apps", "balance", "serve"):
+    for c in ("add", "done", "review", "apps", "offers", "invites", "balance", "serve"):
         assert c in text
+
+
+def test_cli_offers(run, app):
+    run("setup", "me")
+    code, inv = run("invites", "add", "Sam")
+    assert code == 0 and inv["url"].endswith(inv["path"])
+    guest = TestClient(app).post(f"/api/inbox/{inv['token']}", json={"name": "Sam", "title": "Mow", "points": 15})
+    assert guest.status_code == 200
+    code, pending = run("offers", "ls")
+    assert [o["title"] for o in pending] == ["Mow"]
+    code, r = run("offers", "accept", str(pending[0]["id"]), "-p", "20")
+    assert r["task"]["points"] == 20 and r["task"]["offeredBy"] == "Sam"
+    assert run("offers", "ls")[1] == []
+    code, err = run("offers", "send", "x", "-p", "5")
+    assert code == 4  # the owner can't send offers; they add a task
+    assert run("invites", "revoke", str(inv["id"]))[0] == 0

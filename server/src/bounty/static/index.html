@@ -33,6 +33,7 @@
 
   <nav class="tabs" id="tabs">
     <button data-view="tasks" class="on">Tasks</button>
+    <button data-view="offers">Offers <span class="badge" id="offerCount" hidden></span></button>
     <button data-view="review">Review <span class="badge" id="reviewCount" hidden></span></button>
     <button data-view="history">History</button>
     <button data-view="apps">Apps <span class="badge" id="pairCount" hidden></span></button>
@@ -78,6 +79,20 @@
       </details>
     </section>
 
+    <section id="view-offers" hidden>
+      <p class="muted" id="offersHint"></p>
+      <form id="offerForm" class="card grid" hidden>
+        <h3 class="wide">Offer a task</h3>
+        <label class="wide">Title <input name="title" required></label>
+        <label>Points <input name="points" type="number" min="0.01" step="any" required></label>
+        <label>Penalty if missed <input name="penalty" type="number" min="0" step="any" placeholder="none"></label>
+        <label>Due <input name="due" type="datetime-local"></label>
+        <label class="wide">Notes <textarea name="notes" rows="2"></textarea></label>
+        <button class="primary wide">Send offer</button>
+      </form>
+      <ul id="offerList" class="tasks"></ul>
+    </section>
+
     <section id="view-review" hidden>
       <p class="muted" id="reviewHint"></p>
       <ul id="reviewList" class="tasks"></ul>
@@ -115,6 +130,15 @@
           <label>Password <input name="password" type="password" minlength="8" required></label>
           <button class="primary">Add partner</button>
         </form>
+      </div>
+      <div class="card owner-only" id="inviteCard" hidden>
+        <h3>Invite links</h3>
+        <p class="muted">Anyone with a link can offer you tasks, no account needed. Nothing reaches your list until you accept it, and only your partner can attach a penalty.</p>
+        <form id="inviteForm" class="row">
+          <input name="label" placeholder="Who it's for, e.g. Sam" required>
+          <button class="primary">Make link</button>
+        </form>
+        <ul id="inviteList" class="plain"></ul>
       </div>
       <div class="card" id="adjustCard" hidden>
         <h3>Bonus or fine</h3>

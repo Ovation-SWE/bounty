@@ -121,7 +121,7 @@ function showView(name) {
   for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.view === name);
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== `view-${name}`;
   if (location.hash.slice(1).split("-")[0] !== name) history.replaceState(null, "", `#${name}`);
-  ({ tasks: loadTasks, review: loadReview, history: () => loadHistory(true), apps: loadApps, settings: loadSettings })[name]?.();
+  ({ tasks: loadTasks, offers: loadOffers, review: loadReview, history: () => loadHistory(true), apps: loadApps, settings: loadSettings })[name]?.();
 }
 $("#tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-view]");
@@ -147,6 +147,7 @@ function taskItem(t, { review = false } = {}) {
     t.due ? h("span", { class: t.overdue ? "late" : "" }, (t.overdue ? "overdue " : "due ") + fmtWhen(t.due)) : null,
     t.due && t.penalty && t.status === "open" ? h("span", {}, `−${fmtPts(t.penalty)} if missed`) : null,
     t.repeat ? h("span", {}, `↻ ${repeatText(t.repeat)}`) : null,
+    t.offeredBy ? h("span", {}, `from ${t.offeredBy}`) : null,
     t.project ? h("span", {}, `@${t.project}`) : null,
     ...t.tags.map((x) => h("span", {}, `#${x}`)),
     t.status === "done" ? h("span", { class: "status done" }, "awaiting review") : null,
@@ -305,6 +306,62 @@ $("#editDialog").addEventListener("close", run(async () => {
   await reload();
 }));
 
+// --- offers ----------------------------------------------------------------------------------------
+
+function offerItem(o) {
+  const isOwner = state.me.role === "owner";
+  const meta = h("div", { class: "meta" },
+    h("span", {}, `from ${o.from}`),
+    o.due ? h("span", {}, `due ${fmtWhen(o.due)}`) : null,
+    o.penalty ? h("span", { class: "late" }, `−${fmtPts(o.penalty)} if missed`) : null,
+    o.project ? h("span", {}, `@${o.project}`) : null,
+    ...o.tags.map((x) => h("span", {}, `#${x}`)),
+    o.status !== "pending" ? h("span", { class: "status" }, o.status) : null);
+  const body = h("div", { class: "body" }, h("div", { class: "title" }, o.title), meta,
+    o.notes ? h("div", { class: "notes" }, o.notes) : null,
+    o.declineNote ? h("div", { class: "notes" }, `Declined: ${o.declineNote}`) : null);
+  if (o.status === "pending") {
+    const actions = h("div", { class: "actions" });
+    if (isOwner) {
+      const pts = h("input", { type: "number", min: "0.01", step: "any", value: o.points, class: "pts", "aria-label": "Points" });
+      const note = h("input", { placeholder: "Note if declining" });
+      actions.append(pts, h("button", { class: "primary", onclick: run(async () => {
+        await api("POST", `/api/offers/${o.id}/accept`, Number(pts.value) !== o.points ? { points: Number(pts.value) } : {});
+        toast("Accepted: it's on your list"); await loadOffers(); await refreshBadges();
+      }) }, "Accept"), note, h("button", { class: "danger", onclick: run(async () => {
+        await api("POST", `/api/offers/${o.id}/decline`, { note: note.value });
+        toast("Declined"); await loadOffers(); await refreshBadges();
+      }) }, "Decline"));
+    } else {
+      actions.append(h("button", { class: "ghost", onclick: run(async () => {
+        await api("POST", `/api/offers/${o.id}/withdraw`); await loadOffers();
+      }) }, "Withdraw"));
+    }
+    body.append(actions);
+  }
+  return h("li", { class: `task offer ${o.status}` }, h("span", {}), body, h("span", { class: "reward" }, fmtPts(o.points)));
+}
+
+async function loadOffers() {
+  const partner = state.me.role === "partner";
+  $("#offerForm").hidden = !partner;
+  $("#offersHint").textContent = partner
+    ? "Offer your partner a task, with a penalty if you like. It only joins their list when they accept."
+    : "Tasks people offer you. Nothing joins your list until you accept it. Make invite links in Settings.";
+  const os = await api("GET", "/api/offers");
+  $("#offerList").replaceChildren(...(os.length ? os.map(offerItem) : [h("li", { class: "empty" }, "No offers yet.")]));
+}
+
+$("#offerForm").addEventListener("submit", run(async (e) => {
+  const f = new FormData(e.target);
+  const body = { title: f.get("title"), points: Number(f.get("points")), notes: f.get("notes") || "", due: fromLocalInput(f.get("due")) };
+  if (f.get("penalty") !== "") body.penalty = Number(f.get("penalty"));
+  await api("POST", "/api/offers", body);
+  e.target.reset();
+  toast("Offer sent");
+  await loadOffers();
+}));
+
 // --- review ----------------------------------------------------------------------------------------
 
 async function loadReview() {
@@ -320,7 +377,11 @@ async function loadReview() {
 }
 
 async function refreshBadges() {
-  const [rev, apps] = await Promise.all([api("GET", "/api/tasks?status=done"), api("GET", "/api/apps")]);
+  const [rev, apps, offers] = await Promise.all([
+    api("GET", "/api/tasks?status=done"), api("GET", "/api/apps"), api("GET", "/api/offers?status=pending")]);
+  const oc = $("#offerCount");
+  oc.hidden = state.me.role !== "owner" || !offers.length;
+  oc.textContent = offers.length;
   const rc = $("#reviewCount");
   rc.hidden = !rev.length;
   rc.textContent = rev.length;
@@ -397,6 +458,8 @@ async function loadSettings() {
   $("#partnerForm").hidden = !owner || Boolean(partner);
   $("#adjustCard").hidden = !(state.me.role === "partner" || !state.hasPartner);
   $("#settingsForm").hidden = !owner;
+  $("#inviteCard").hidden = !owner;
+  if (owner) await loadInvites();
   if (owner) {
     const s = await api("GET", "/api/settings");
     for (const [k, v] of Object.entries(s)) {
@@ -406,6 +469,25 @@ async function loadSettings() {
   }
   updatePushState();
 }
+
+async function loadInvites() {
+  const ivs = (await api("GET", "/api/invites")).filter((i) => !i.revoked);
+  $("#inviteList").replaceChildren(...ivs.map((i) => h("li", {}, h("span", {}, i.label),
+    h("button", { class: "danger", onclick: run(async () => {
+      if (!confirm(`Turn off the link for ${i.label}?`)) return;
+      await api("DELETE", `/api/invites/${i.id}`); await loadInvites();
+    }) }, "Revoke"))));
+}
+
+$("#inviteForm").addEventListener("submit", run(async (e) => {
+  const i = await api("POST", "/api/invites", { label: new FormData(e.target).get("label") });
+  e.target.reset();
+  const url = location.origin + i.path;
+  // The link holds the secret and is only shown now, so offer it straight to the clipboard.
+  try { await navigator.clipboard.writeText(url); toast("Link copied. Send it to them."); }
+  catch { prompt("Send this link:", url); }
+  await loadInvites();
+}));
 
 $("#partnerForm").addEventListener("submit", run(async (e) => {
   const f = new FormData(e.target);
@@ -494,7 +576,7 @@ async function start() {
   $("#addForm").hidden = false;
   await Promise.all([refreshWallet(), refreshBadges()]);
   const view = location.hash.slice(1).split("-")[0];
-  showView(["tasks", "review", "history", "apps", "settings"].includes(view) ? view
+  showView(["tasks", "offers", "review", "history", "apps", "settings"].includes(view) ? view
     : state.me.role === "partner" ? "review" : "tasks");
 }
 

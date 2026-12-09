@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161c">
+<meta name="referrer" content="no-referrer">
+<title>Offer a task</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="auth">
+  <form id="offerForm" class="card auth-card grid" hidden>
+    <h1 class="wide"><span class="logo">◆</span> <span id="heading">Offer a task</span></h1>
+    <p class="muted wide" id="hint">They choose whether to accept it.</p>
+    <label class="wide">Your name <input name="name" autocomplete="name" required maxlength="60"></label>
+    <label class="wide">Task <input name="title" required maxlength="300"></label>
+    <label>Points it pays <input name="points" type="number" min="0.01" step="any" required></label>
+    <label>Due <input name="due" type="datetime-local"></label>
+    <label class="wide">Notes <textarea name="notes" rows="3"></textarea></label>
+    <button class="primary wide">Send offer</button>
+    <p id="msg" class="wide" role="status"></p>
+  </form>
+  <div id="gone" class="card auth-card" hidden>
+    <h1><span class="logo">◆</span> Link not valid</h1>
+    <p class="muted">This link was turned off or mistyped. Ask for a new one.</p>
+  </div>
+</div>
+<script src="/offer.js" type="module"></script>
+</body>
+</html>

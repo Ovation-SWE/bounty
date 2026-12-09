@@ -251,6 +251,70 @@ def cmd_review_reject(args):
     out(args, r, f"Rejected: {r['task']['title']} ({fmt_pts(r['task']['points'])} pts taken back)")
 
 
+def fmt_offer(o: dict) -> str:
+    mark = {"pending": "[?]", "accepted": "[x]", "declined": "[-]", "withdrawn": "[-]"}[o["status"]]
+    bits = [f"#{o['id']:<4} {mark} {o['title']}", f"{fmt_pts(o['points'])} pts", f"from {o['from']}"]
+    if o["penalty"]:
+        bits.append(f"-{fmt_pts(o['penalty'])} if missed")
+    if o["due"]:
+        bits.append("due " + fmt_due(o["due"]))
+    if o["status"] != "pending":
+        bits.append(o["status"])
+    return "  ".join(bits)
+
+
+def cmd_offers_ls(args):
+    os_ = api(args)("GET", "/api/offers", params={} if args.all else {"status": "pending"})
+    out(args, os_, "\n".join(fmt_offer(o) for o in os_) or "No offers waiting.")
+
+
+def cmd_offers_send(args):
+    d = task_fields(args)
+    d.pop("repeat", None)
+    if args.idem_key:
+        d["idem_key"] = args.idem_key
+    o = api(args)("POST", "/api/offers", json=d)
+    out(args, o, f"Offered: {fmt_offer(o)}")
+
+
+def cmd_offers_accept(args):
+    changes = {}
+    if args.points is not None:
+        changes["points"] = args.points
+    if args.due is not None:
+        changes["due"] = parse_due(args.due) or None
+    r = api(args)("POST", f"/api/offers/{args.id}/accept", json=changes)
+    out(args, r, f"Accepted: {fmt_task(r['task'])}")
+
+
+def cmd_offers_decline(args):
+    o = api(args)("POST", f"/api/offers/{args.id}/decline", json={"note": args.note or ""})
+    out(args, o, f"Declined: {o['title']}")
+
+
+def cmd_offers_withdraw(args):
+    o = api(args)("POST", f"/api/offers/{args.id}/withdraw")
+    out(args, o, f"Withdrew: {o['title']}")
+
+
+def cmd_invites_ls(args):
+    iv = api(args)("GET", "/api/invites")
+    out(args, iv, "\n".join(f"#{i['id']:<3} {i['label']:<20}" + ("  REVOKED" if i["revoked"] else "") for i in iv)
+        or "No invite links.")
+
+
+def cmd_invites_add(args):
+    a = api(args)
+    i = a("POST", "/api/invites", json={"label": args.label})
+    out(args, {**i, "url": a.url + i["path"]},
+        f"Anyone with this link can offer you tasks (you accept or decline each one):\n{a.url + i['path']}")
+
+
+def cmd_invites_revoke(args):
+    api(args)("DELETE", f"/api/invites/{args.id}")
+    out(args, {"ok": True}, f"Revoked invite link #{args.id}.")
+
+
 def cmd_balance(args):
     w = api(args)("GET", "/api/wallet")
     out(args, w, _wallet_line(w))
@@ -383,6 +447,24 @@ def parser() -> argparse.ArgumentParser:
         a = act(n, fn, h)
         a.add_argument("id", type=int)
         a.add_argument("--note")
+    act = actions(cmd("offers", None, "tasks other people offer you; you accept or decline"), "action")
+    act("ls", cmd_offers_ls, "offers waiting for you (or, for a partner, the ones you sent)")\
+        .add_argument("--all", action="store_true", help="every status")
+    a = act("send", cmd_offers_send, "partner: offer a task, optionally with a penalty")
+    add_task_args(a, new=True)
+    a.add_argument("--idem-key", help="makes a retried send count once")
+    a = act("accept", cmd_offers_accept, "accept an offer: it becomes a task")
+    a.add_argument("id", type=int)
+    a.add_argument("-p", "--points", type=float, help="change the points")
+    a.add_argument("--due", help="change the due time")
+    a = act("decline", cmd_offers_decline, "decline an offer")
+    a.add_argument("id", type=int)
+    a.add_argument("--note")
+    act("withdraw", cmd_offers_withdraw, "partner: take back an offer you sent").add_argument("id", type=int)
+    act = actions(cmd("invites", None, "links that let anyone offer you tasks"), "action")
+    act("ls", cmd_invites_ls, "list invite links")
+    act("add", cmd_invites_add, "make a link to share").add_argument("label", help="who it's for")
+    act("revoke", cmd_invites_revoke, "turn a link off").add_argument("id", type=int)
     cmd("balance", cmd_balance, "show your points")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
     c = cmd("adjust", cmd_adjust, "partner: give a bonus (+) or a fine (-)")

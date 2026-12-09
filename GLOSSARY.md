@@ -10,6 +10,14 @@
 : Something to do, with a **bounty**: the points it pays.
 : Status runs `open` → `done` (paid, awaiting review) → `approved` or `rejected`. `archived` hides a task that has ledger history.
 
+**Offer**
+: A task someone proposes to the owner. Status runs `pending` → `accepted` (a normal open task now exists), `declined` or `withdrawn`.
+: The partner offers from their account and is the only one who can attach a penalty. Anyone else uses an **invite link** and can't.
+: The owner may change the points or due time when accepting.
+
+**Invite link**
+: A `bty_inv_…` token in a URL (`/offer.html#…`) that lets someone without an account send offers. It reaches nothing else, and the owner can revoke it.
+
 **Penalty**
 : The points charged once when an open task passes its due time. It defaults to half the task's points.
 

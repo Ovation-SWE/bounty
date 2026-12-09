@@ -90,6 +90,34 @@ CREATE TABLE IF NOT EXISTS push_subs (
     sub TEXT NOT NULL,
     created TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS invites (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created TEXT NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS offers (
+    id INTEGER PRIMARY KEY,
+    from_name TEXT NOT NULL,
+    from_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    invite_id INTEGER REFERENCES invites(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    points INTEGER NOT NULL,
+    penalty INTEGER NOT NULL DEFAULT 0,
+    project TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '[]',
+    due TEXT,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'accepted', 'declined', 'withdrawn')),
+    task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    decline_note TEXT,
+    idem_key TEXT UNIQUE,
+    created TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS offers_status ON offers(status);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -131,6 +159,10 @@ class Store:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            # Columns added after the first release (CREATE TABLE IF NOT EXISTS won't add them).
+            cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(tasks)")}
+            if "offered_by" not in cols:
+                self.conn.execute("ALTER TABLE tasks ADD COLUMN offered_by TEXT")
 
     @contextmanager
     def tx(self):

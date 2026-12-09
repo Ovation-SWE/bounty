@@ -6,6 +6,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 - **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects and tags.
 - **Accountability partner:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back.
+- **Offers:** your partner, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your partner can attach a penalty.
 - **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero.
 - **Apps own their prices.** Each app decides what costs points and how much. Bounty is the wallet.
 - **Self-hosted:** one small server (Mac or NAS) with SQLite. Your partner reaches it over Tailscale.
@@ -53,6 +54,9 @@ bounty undo 12                  # while it's awaiting review
 bounty balance                  # Balance: 30 pts (30 awaiting review)
 bounty history
 bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # the partner
+bounty offers send "Walk the dog" -p 20 --penalty 8                          # the partner: offer a task
+bounty offers ls | accept 3 -p 25 | decline 3 --note "not this week"          # you answer
+bounty invites add Sam                                                        # a link anyone can use to offer you tasks
 bounty adjust -- -10 "skipped the gym"                                   # the partner: a fine or a bonus
 bounty apps ls | approve 123456 | revoke 2
 bounty settings set ntfyOwnerTopic my-long-random-topic

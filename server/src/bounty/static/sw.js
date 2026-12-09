@@ -1,6 +1,6 @@
 // Bounty service worker: offline app shell and push notifications. The API is never cached.
-const CACHE = "bounty-v1";
-const SHELL = ["/", "/index.html", "/app.js", "/style.css", "/icon.svg", "/manifest.webmanifest"];
+const CACHE = "bounty-v2";
+const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/style.css", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

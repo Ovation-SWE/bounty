@@ -31,7 +31,7 @@ def to_dict(r) -> dict:
         "due": due, "repeat": r["rrule"], "status": r["status"], "created": r["created"],
         "doneAt": r["done_at"], "reviewedAt": r["reviewed_at"], "reviewNote": r["review_note"],
         "overdue": bool(due and r["status"] == "open" and parse_time(due) < now()),
-        "penalized": bool(r["penalized"]), "series": r["series"],
+        "penalized": bool(r["penalized"]), "series": r["series"], "offeredBy": r["offered_by"],
     }
 
 
@@ -139,14 +139,20 @@ def create(store: Store, user: dict, data: dict) -> dict:
     penalty = d.get("penalty")
     if penalty is None:
         penalty = d["points"] // 2
-    cur = store.run(
-        "INSERT INTO tasks (title, notes, points, penalty, project, tags, due, rrule, created, created_by)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        d["title"], d.get("notes", ""), d["points"], penalty, d.get("project", ""), d.get("tags", "[]"),
-        d.get("due"), d.get("rrule"), iso(), user["id"])
+    task_id = insert(store, d, penalty, user["id"])
     if user["role"] == "partner":
         notify.send(store, "owner", f"New bounty: {d['title']}", f"{points(d['points']):g} points", "/")
-    return get(store, cur.lastrowid)
+    return get(store, task_id)
+
+
+def insert(store: Store, d: dict, penalty: int, created_by: int | None, offered_by: str | None = None) -> int:
+    """Insert an open task from cleaned fields (see `_clean`); `penalty` is in hundredths."""
+    cur = store.run(
+        "INSERT INTO tasks (title, notes, points, penalty, project, tags, due, rrule, created, created_by, offered_by)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        d["title"], d.get("notes", ""), d["points"], penalty, d.get("project", ""), d.get("tags", "[]"),
+        d.get("due"), d.get("rrule"), iso(), created_by, offered_by)
+    return cur.lastrowid
 
 
 def update(store: Store, task_id: int, data: dict) -> dict:
