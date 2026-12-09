@@ -6,7 +6,9 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 
 - `server/`: the Python package `bounty`.
   - `app.py`: routes.
-  - `db.py`: SQLite schema; points are stored as integer hundredths.
+  - `db.py`: the SQLite store; points are stored as integer hundredths.
+  - `migrations.py`: schema changes as numbered steps (`PRAGMA user_version`). Add a step; never edit a shipped one or `db_schema.py`.
+  - `summary.py`: `GET /api/summary`, the wallet and every count the app's chrome shows, in one call. Its `rev` moves on any write.
   - `ledger.py`: append-only entries; the balance is their sum.
   - `tasks.py`: the task lifecycle.
   - `quick.py`: the one-line task parser, the one place that reads "gym mon wed fri 6pm 40p".
@@ -20,10 +22,11 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `auth.py`: users, sessions, tokens.
   - `notify.py`: ntfy, web push and stored notifications.
   - `cli.py`: the `bounty` CLI.
-  - `static/`: the web app (plain ES modules, no build step).
+  - `static/`: the web app (plain ES modules, no build step). `app.js` is the shell; `lib/` holds the API client, state, router and helpers (`h()`, `fill()`); `components/` the task row, detail pane, quick add, command palette and repeat picker; `views/` one file per screen. Add every new module to `SHELL` in `sw.js` (`tests/test_static.py` checks). `capture-queue.js` is the offline capture queue; its tests are `tests/capture_queue.test.mjs` (run by pytest when node is installed).
+- `scripts/bench.py`: seeds ~20k tasks and times the app's calls. Run it on the NAS for real numbers.
 - `sdk/openapi.yaml`: the app-facing contract. `sdk/js` and `sdk/python` implement it with **identical semantics**. Change both together, with tests.
 - `skills/bounty-integrate/`: the Claude Code skill. `assets/` is a generated copy of the SDKs: run `scripts/sync-skill-assets.sh` after any SDK change.
-- `android/`: a WebView shell with a WorkManager notification poller. Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
+- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
 
 ## Rules
 

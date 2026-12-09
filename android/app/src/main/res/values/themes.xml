@@ -6,4 +6,12 @@
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:colorAccent">@color/gold</item>
     </style>
+
+    <!-- An invisible activity that only shows a dialog (or nothing, for a share), so capture feels instant -->
+    <style name="Theme.Bounty.Capture" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:colorAccent">@color/gold</item>
+    </style>
 </resources>

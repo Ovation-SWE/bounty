@@ -6,6 +6,7 @@
 """
 
 import asyncio
+import hashlib
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,10 +14,11 @@ from typing import Any
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, changes, inbox, ledger, notify, offers, recur, scheduler, streaks, tasks
+from . import apps, auth, changes, inbox, ledger, notify, offers, recur, scheduler, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -24,6 +26,17 @@ COOKIE = "bounty_session"
 STATIC = Path(__file__).parent / "static"
 PUBLIC_SETTINGS = ("ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
                    "reminderMinutes", "vapidSubject", "timezone")
+
+
+class Static(StaticFiles):
+    """The web app's files. There is no build step to put hashes in file names, so every file is revalidated
+    (a 304 costs a few bytes on the LAN) and an upgrade shows up on the next load, never a mix of old and new
+    modules. The service worker keeps the shell for offline use."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["cache-control"] = "no-cache"
+        return resp
 
 
 def data_dir() -> Path:
@@ -45,6 +58,24 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     # Paired apps may be web pages on other origins; they authenticate with a header, never a cookie.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
                        allow_credentials=False)
+
+    # Answers to GET /api/* carry an ETag; a client that sends it back gets 304 and no body. Phones on
+    # cellular and the poller then pay only for what changed.
+    @app.middleware("http")
+    async def etag(request: Request, call_next):
+        resp = await call_next(request)
+        if (request.method != "GET" or not request.url.path.startswith("/api/") or resp.status_code != 200
+                or resp.headers.get("content-type", "") != "application/json"):
+            return resp
+        body = b"".join([chunk async for chunk in resp.body_iterator])
+        tag = '"' + hashlib.blake2b(body, digest_size=12).hexdigest() + '"'
+        headers = {k: v for k, v in resp.headers.items() if k.lower() != "content-length"}
+        headers.update({"etag": tag, "cache-control": "no-cache"})
+        if tag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers={"etag": tag, "cache-control": "no-cache"})
+        return Response(body, status_code=200, headers=headers, media_type="application/json")
+
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.exception_handler(ValueError)
     async def value_error(_: Request, e: ValueError):
@@ -163,10 +194,15 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
             notify.send(store, "owner", f"{'Bonus' if points > 0 else 'Fine'}: {points:+g} points", note, "/")
         return ledger.wallet(store)
 
+    @app.get("/api/summary")
+    def get_summary(user: dict = Depends(current_user)):
+        """Wallet, counts and badges in one call. `rev` moves on any write: poll it, refetch when it moves."""
+        return summary.summary(store, user)
+
     @app.get("/api/tasks")
     def list_tasks(status: str | None = None, project: str | None = None, tag: str | None = None,
-                   q: str | None = None, _: dict = Depends(current_user)):
-        return tasks.list_tasks(store, status, project, tag, q)
+                   q: str | None = None, limit: int = 500, offset: int = 0, _: dict = Depends(current_user)):
+        return tasks.list_tasks(store, status, project, tag, q, limit, offset)
 
     @app.get("/api/streaks")
     def list_streaks(ended: bool = False, _: dict = Depends(current_user)):
@@ -236,8 +272,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.post("/api/capture")
     def add_capture(user: dict = Depends(owner), text: str = Body(...), idem_key: str | None = Body(None),
-                    parse: bool = Body(True)):
-        return inbox.add(store, user, text, idem_key, parse)
+                    parse: bool = Body(True), at: str | None = Body(None)):
+        return inbox.add(store, user, text, idem_key, parse, at)
 
     @app.post("/api/parse")
     def parse_line(_: dict = Depends(owner), text: str = Body(..., embed=True)):
@@ -388,5 +424,5 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return apps.spend(store, app_, spends)
 
     if STATIC.is_dir():
-        app.mount("/", StaticFiles(directory=STATIC, html=True), name="web")
+        app.mount("/", Static(directory=STATIC, html=True), name="web")
     return app

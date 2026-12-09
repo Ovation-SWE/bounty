@@ -77,7 +77,7 @@ class Notifier(context: Context, params: WorkerParameters) : Worker(context, par
             )
         }
 
-        private fun post(c: Context, id: Long, title: String, body: String, path: String) {
+        fun post(c: Context, id: Long, title: String, body: String, path: String) {
             val nm = c.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Bounty", NotificationManager.IMPORTANCE_DEFAULT))
             val open = Intent(c, MainActivity::class.java)

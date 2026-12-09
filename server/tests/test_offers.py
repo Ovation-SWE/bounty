@@ -131,6 +131,7 @@ def test_an_older_database_gains_the_offered_by_column(tmp_path):
     Store(path).conn.close()
     c = sqlite3.connect(path)
     c.execute("ALTER TABLE tasks DROP COLUMN offered_by")
+    c.execute("PRAGMA user_version = 0")  # as every database from before versioned migrations
     c.commit()
     c.close()
     s = Store(path)

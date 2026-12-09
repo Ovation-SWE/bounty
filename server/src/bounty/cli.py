@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,9 +21,10 @@ DEFAULT_URL = "http://127.0.0.1:8777"
 
 
 class CliError(Exception):
-    def __init__(self, message: str, code: int = 1):
+    def __init__(self, message: str, code: int = 1, status: int | None = None):
         super().__init__(message)
         self.code = code
+        self.status = status  # the HTTP status, when the server answered
 
 
 def load_config() -> dict:
@@ -56,7 +58,7 @@ class Api:
                 detail = r.text
             if isinstance(detail, list):
                 detail = "; ".join(f"{'.'.join(map(str, d.get('loc', [])))}: {d.get('msg')}" for d in detail)
-            raise CliError(str(detail), 4 if r.status_code in (401, 403) else 2)
+            raise CliError(str(detail), 4 if r.status_code in (401, 403) else 2, r.status_code)
         return r.json()
 
 
@@ -361,14 +363,75 @@ def cmd_invites_revoke(args):
     out(args, {"ok": True}, f"Revoked invite link #{args.id}.")
 
 
-def cmd_inbox_add(args):  # a line like: gym mon wed fri 6pm 40p #health
-    body = {"text": " ".join(args.text)}
-    if args.idem_key:
-        body["idem_key"] = args.idem_key
-    if args.literal:
+# Captures that couldn't be sent (no connection) wait in a file and go out, in order, next time.
+def queue_path() -> Path:
+    return CONFIG.with_name("queue.json")
+
+
+def load_queue() -> list[dict]:
+    try:
+        v = json.loads(queue_path().read_text())
+        return v if isinstance(v, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_queue(items: list[dict]) -> None:
+    path = queue_path()
+    if not items:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items, indent=2))
+    path.chmod(0o600)
+
+
+def send_capture(a: Api, item: dict) -> dict:
+    body = {"text": item["text"], "idem_key": item["key"], "at": item["at"]}
+    if item.get("literal"):
         body["parse"] = False
-    i = api(args)("POST", "/api/capture", json=body)
+    return a("POST", "/api/capture", json=body)
+
+
+def flush_queue(a: Api) -> dict:
+    """Send the waiting captures, oldest first. Stops at the first one that can't go (offline, logged out or a
+    server error: the rest wait); a line the server refuses outright is dropped and reported."""
+    res: dict = {"sent": [], "dropped": [], "waiting": 0}
+    items = load_queue()
+    while items:
+        try:
+            res["sent"].append(send_capture(a, items[0]))
+        except CliError as e:
+            if e.code in (3, 4) or (e.status or 0) >= 500 or e.status in (408, 429):
+                break
+            res["dropped"].append({"text": items[0]["text"], "error": str(e)})
+        items.pop(0)
+        save_queue(items)
+    res["waiting"] = len(items)
+    return res
+
+
+def cmd_inbox_add(args):  # a line like: gym mon wed fri 6pm 40p #health
+    a = api(args)
+    flush_queue(a)  # anything saved earlier goes first, so the order holds
+    item = {"text": " ".join(args.text), "key": args.idem_key or str(uuid.uuid4()),
+            "at": datetime.now().astimezone().isoformat(timespec="seconds"), "literal": args.literal}
+    try:
+        i = send_capture(a, item)
+    except CliError as e:
+        if e.code != 3:
+            raise
+        save_queue([*load_queue(), item])
+        out(args, {"queued": True, "text": item["text"], "key": item["key"], "waiting": len(load_queue())},
+            f"Can't reach Bounty. Saved; it will be sent next time (or run `bounty inbox sync`).")
+        return
     out(args, i, f"Added: {fmt_task(i['task'])}" if i["task"] else f"Captured #{i['id']}: {i['text']}")
+
+
+def cmd_inbox_sync(args):
+    r = flush_queue(api(args))
+    out(args, r, f"Sent {len(r['sent'])}, dropped {len(r['dropped'])}, {r['waiting']} still waiting."
+        + "".join(f"\n  dropped {d['text']!r}: {d['error']}" for d in r["dropped"]))
 
 
 def cmd_parse(args):
@@ -398,6 +461,14 @@ def cmd_inbox_rm(args):
 def cmd_balance(args):
     w = api(args)("GET", "/api/wallet")
     out(args, w, _wallet_line(w))
+
+
+def cmd_summary(args):
+    s = api(args)("GET", "/api/summary")
+    c = s["counts"]
+    parts = [f"{c['overdue']} overdue" if c["overdue"] else "", f"{c['today']} due today",
+             f"{c['upcoming']} in the next 7 days", f"{c['needsYou']} need you" if c["needsYou"] else ""]
+    out(args, s, _wallet_line(s["wallet"]) + "\n" + ", ".join(p for p in parts if p) + ".")
 
 
 def cmd_history(args):
@@ -550,6 +621,7 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("text", nargs="+")
     a.add_argument("--idem-key", help="makes a retried capture count once")
     a.add_argument("--literal", action="store_true", help="don't read points, times or tags from the line")
+    act("sync", cmd_inbox_sync, "send captures saved while Bounty was unreachable")
     act("ls", cmd_inbox_ls, "what's waiting to be filed")
     a = act("file", cmd_inbox_file, "turn an inbox item into a task")
     add_task_args(a, new=False)
@@ -558,6 +630,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("parse", cmd_parse, "show how a one-line task would be read (changes nothing)")\
         .add_argument("text", nargs="+")
     cmd("balance", cmd_balance, "show your points")
+    cmd("summary", cmd_summary, "points, what's due today and what needs you, in one line")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
     c = cmd("adjust", cmd_adjust, "partner: give a bonus (+) or a fine (-)")
     c.add_argument("points", type=float)

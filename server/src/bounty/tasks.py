@@ -50,7 +50,7 @@ def _row(store: Store, task_id: int):
 
 
 def list_tasks(store: Store, status: str | None = None, project: str | None = None, tag: str | None = None,
-               q: str | None = None, limit: int = 500) -> list[dict]:
+               q: str | None = None, limit: int = 500, offset: int = 0) -> list[dict]:
     sql, args = "SELECT * FROM tasks WHERE 1=1", []
     if status == "active":
         sql += " AND status IN ('open', 'done')"
@@ -62,25 +62,24 @@ def list_tasks(store: Store, status: str | None = None, project: str | None = No
     if project is not None:
         sql += " AND project = ?"
         args.append(project)
+    if tag:
+        sql += " AND EXISTS (SELECT 1 FROM json_each(tasks.tags) WHERE value = ?)"
+        args.append(tag)
     if q:
         sql += " AND (title LIKE ? OR notes LIKE ?)"
         args += [f"%{q}%", f"%{q}%"]
     sql += " ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'done' THEN 1 ELSE 2 END," \
-           " due IS NULL, due, id DESC LIMIT ?"
-    args.append(limit)
-    out = [to_dict(r) for r in store.all(sql, *args)]
-    if tag:
-        out = [t for t in out if tag in t["tags"]]
-    return out
+           " due IS NULL, due, id DESC LIMIT ? OFFSET ?"
+    args += [max(1, min(limit, 1000)), max(0, offset)]
+    return [to_dict(r) for r in store.all(sql, *args)]
 
 
 def facets(store: Store) -> dict:
     projects = [r["project"] for r in store.all(
         "SELECT DISTINCT project FROM tasks WHERE project != '' AND status != 'archived' ORDER BY project")]
-    tags: set[str] = set()
-    for r in store.all("SELECT tags FROM tasks WHERE status != 'archived'"):
-        tags.update(json.loads(r["tags"]))
-    return {"projects": projects, "tags": sorted(tags)}
+    tags = [r["value"] for r in store.all(
+        "SELECT DISTINCT j.value FROM tasks, json_each(tasks.tags) j WHERE tasks.status != 'archived' ORDER BY j.value")]
+    return {"projects": projects, "tags": tags}
 
 
 def _clean(data: dict, partial: bool) -> dict:

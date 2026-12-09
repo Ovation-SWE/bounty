@@ -8,7 +8,7 @@ import logging
 from datetime import datetime, timedelta
 
 from . import changes, ledger, notify, tasks
-from .db import Store, now as utcnow, parse_time, points
+from .db import Store, iso, now as utcnow, parse_time, points
 
 log = logging.getLogger("bounty.scheduler")
 
@@ -16,7 +16,9 @@ log = logging.getLogger("bounty.scheduler")
 def tick(store: Store, now: datetime | None = None) -> dict:
     now = now or utcnow()
     charged = reminded = 0
-    for r in store.all("SELECT * FROM tasks WHERE status = 'open' AND due IS NOT NULL AND penalized = 0"):
+    # Due times are stored normalised (db.iso), so they compare as strings and the partial index on
+    # open tasks' due does the work: only what is overdue or nearly due is read each minute.
+    for r in store.all("SELECT * FROM tasks WHERE status = 'open' AND due < ? AND penalized = 0", iso(now)):
         if parse_time(r["due"]) >= now:
             continue
         with store.tx():
@@ -31,7 +33,8 @@ def tick(store: Store, now: datetime | None = None) -> dict:
             notify.send(store, "owner", f"Overdue: {r['title']}", f"-{points(r['penalty']):g} points", "/")
 
     window = timedelta(minutes=store.setting("reminderMinutes", 60))
-    for r in store.all("SELECT * FROM tasks WHERE status = 'open' AND due IS NOT NULL AND reminded = 0"):
+    for r in store.all("SELECT * FROM tasks WHERE status = 'open' AND due >= ? AND due <= ? AND reminded = 0",
+                       iso(now), iso(now + window)):
         due = parse_time(r["due"])
         if now <= due <= now + window:
             store.run("UPDATE tasks SET reminded = 1 WHERE id = ?", r["id"])

@@ -82,3 +82,21 @@ def test_preview_changes_nothing(owner, partner):
 def test_a_line_that_is_only_points_has_no_title_so_it_waits(owner):
     r = owner.post("/api/capture", json={"text": "40p"}).json()
     assert r["task"] is None and r["status"] == "open"
+
+
+def test_a_queued_capture_is_read_as_of_when_it_was_typed(owner):
+    from datetime import timedelta
+
+    from bounty.db import iso, now
+
+    owner.patch("/api/settings", json={"timezone": "UTC"})
+    typed = now() - timedelta(days=2)
+    r = owner.post("/api/capture", json={"text": "call mom tomorrow 9am 5p", "at": iso(typed)}).json()
+    # "tomorrow" is the day after it was typed, not the day after it arrived
+    assert r["task"]["due"].startswith((typed + timedelta(days=1)).date().isoformat())
+    assert r["created"] == iso(typed)
+    fresh = owner.post("/api/capture", json={"text": "later 5p tomorrow", "at": iso(now() + timedelta(days=3))}).json()
+    assert fresh["created"] >= iso(now() - timedelta(seconds=5))  # a time in the future isn't believed
+    old = owner.post("/api/capture", json={"text": "ancient", "at": iso(now() - timedelta(days=90))}).json()
+    assert old["created"] >= iso(now() - timedelta(seconds=5))
+    assert owner.post("/api/capture", json={"text": "x", "at": "yesterday"}).status_code == 400

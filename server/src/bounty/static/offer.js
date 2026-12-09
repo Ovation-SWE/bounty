@@ -1,3 +1,5 @@
+import { uuid } from "/capture-queue.js";
+
 // The page behind an invite link: no login, just send an offer. Text goes through textContent.
 const token = location.hash.slice(1);
 const form = document.getElementById("offerForm");
@@ -11,7 +13,7 @@ if (!info) {
   document.getElementById("hint").textContent = `${info.owner} decides whether to accept it, and may change the points.`;
   form.elements.name.value = localStorage.getItem("bountyGuestName") || "";
   form.hidden = false;
-  let key = crypto.randomUUID(); // one per form fill, so a retried tap sends the offer once
+  let key = uuid(); // one per form fill, so a retried tap sends the offer once
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = new FormData(form);
@@ -26,7 +28,7 @@ if (!info) {
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't send that. Check the fields.");
       for (const n of ["title", "points", "due", "notes"]) form.elements[n].value = "";
-      key = crypto.randomUUID();
+      key = uuid();
       msg.textContent = `Sent. ${info.owner} will see it.`;
     } catch (err) {
       msg.className = "err";

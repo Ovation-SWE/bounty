@@ -129,3 +129,43 @@ def test_cli_streaks(run):
     code, ss = run("streaks")
     assert code == 0 and ss[0]["current"] == 1 and ss[0]["outcomes"] == ["hit"]
     assert "streak 1" in cli.fmt_streak(ss[0]) and "1 of the last 1" in cli.fmt_streak(ss[0])
+
+
+def test_cli_offline_capture_queues_and_syncs_in_order(run, tmp_path, monkeypatch):
+    run("setup", "me")
+    real = cli.Api.__call__
+    down = {"on": True}
+
+    def call(self, method, path, **kw):
+        if down["on"]:
+            raise cli.CliError("Couldn't reach Bounty", 3)
+        return real(self, method, path, **kw)
+
+    monkeypatch.setattr(cli.Api, "__call__", call)
+    code, q = run("inbox", "add", "first", "5p")
+    assert code == 0 and q["queued"] is True and q["waiting"] == 1
+    assert run("inbox", "add", "second", "5p")[1]["waiting"] == 2
+    assert run("inbox", "sync")[1]["waiting"] == 2  # still down: nothing lost
+
+    down["on"] = False
+    code, r = run("inbox", "add", "third", "5p")
+    assert code == 0 and r["task"]["title"] == "third"
+    titles = [t["title"] for t in run("ls")[1]]
+    assert sorted(titles) == ["first", "second", "third"]
+    assert run("inbox", "sync")[1] == {"sent": [], "dropped": [], "waiting": 0}
+    assert not cli.queue_path().exists()
+
+
+def test_cli_queue_drops_refused_lines_and_keeps_the_rest(run, monkeypatch):
+    run("setup", "me")
+    cli.save_queue([{"text": "   ", "key": "k1", "at": "2026-12-08T10:00:00+00:00"},
+                    {"text": "ok 5p", "key": "k2", "at": "2026-12-08T10:00:00+00:00"}])
+    code, r = run("inbox", "sync")
+    assert [d["text"] for d in r["dropped"]] == ["   "] and len(r["sent"]) == 1 and r["waiting"] == 0
+
+
+def test_cli_summary(run):
+    run("setup", "me")
+    run("add", "Late", "-p", "4", "--due", "2020-01-01T09:00:00Z")
+    code, s = run("summary")
+    assert code == 0 and s["counts"]["overdue"] == 1 and "wallet" in s

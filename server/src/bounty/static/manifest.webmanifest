@@ -7,6 +7,11 @@
   "display": "standalone",
   "background_color": "#14161c",
   "theme_color": "#14161c",
+  "shortcuts": [
+    { "name": "Capture a task", "short_name": "Capture", "url": "/#capture",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+  ],
+  "share_target": { "action": "/", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } },
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]

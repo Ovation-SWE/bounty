@@ -21,6 +21,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
 - Streaks for repeating tasks, visible to you and your partner: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
+- Capture from anywhere: press `q` or `c` in the web app (Ctrl/Cmd+K opens search and commands), use the installed app's "Capture" shortcut, or on Android share text to Bounty or use the launcher shortcut. Offline captures queue on the device and sync later without duplicates.
 - One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
 
 **Points**
@@ -44,7 +45,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 ## Quick capture
 
-Type a line into the capture box (or `bounty inbox add ...`). A word counts only when it matches exactly, so everything else stays in the title. The preview under the box shows how the line will be read, and `bounty parse ...` does the same from the CLI.
+Press + (or `q`) and type a line (or `bounty inbox add ...`). A word counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI.
 
 | Write | Meaning |
 |---|---|
@@ -57,6 +58,22 @@ Type a line into the capture box (or `bounty inbox add ...`). A word counts only
 | `mon wed fri` | two or more weekdays repeat weekly on those days |
 
 Times are read in your timezone setting. To keep a line exactly as typed, use `bounty inbox add --literal`.
+
+## Capture from anywhere
+
+| Where | How |
+|---|---|
+| Web app (desktop) | `q` or `c` opens quick add, `/` or Ctrl/Cmd+K searches, `g t` / `g u` / `g n` go to Today, Upcoming, Needs you. `?` lists them all. |
+| Installed web app | The "Capture" app shortcut opens `/#capture`, and Share > Bounty hands over text where the browser supports share targets. |
+| Android | Share text to **Bounty** from any app, or use the **Capture** launcher shortcut (long-press the icon; drag it out to pin it). No need to open Bounty first. |
+| Terminal | `bounty inbox add ...` |
+
+**Offline:** every capture is saved on the device first, with an `idem_key` and the time you typed it, then sent when Bounty is reachable. Retries count once, and "tomorrow" means the day after you typed it, not the day it synced.
+- Web: a queue in the browser, sent on reconnect or every 30 seconds. The page itself loads offline only over https or localhost, because browsers allow service workers only there.
+- Android: a background job that waits for a connection, so it works with the app closed and over plain http. If you're logged out it tells you.
+- CLI: unsent lines wait in `~/.config/bounty/queue.json`. They go out before your next `inbox add`, or with `bounty inbox sync`.
+
+A global shortcut that works outside the browser isn't something a web page can register. Bind `bounty inbox add` in your launcher instead (Raycast, Alfred, a macOS Shortcut).
 
 ## Repository
 
@@ -79,7 +96,7 @@ uv run bounty serve --host 0.0.0.0        # http://<this machine>:8777; data in 
 
 Open it in a browser and create the owner account, or run `uv run bounty setup NAME`. On a NAS, use `deploy/docker-compose.yml`. GitHub Actions builds the image to `ghcr.io/<owner>/bounty`.
 
-**Your partner.** Add them in Settings › Accountability partner (or `bounty partner add NAME`), and invite them to your tailnet. They open `http://<machine>:8777` and log in. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
+**Your partner.** Add them in Settings › Partner and invites (or `bounty partner add NAME`), and invite them to your tailnet. They open `http://<machine>:8777` and log in. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
 
 **Notifications.**
 - **ntfy:** set your topic and your partner's under Settings › Notifications, and subscribe in the ntfy app. Delivery is instant and works anywhere.
@@ -104,6 +121,7 @@ bounty edit 7 --penalty 0 | rm 7      # with a partner these become requests; th
 bounty streaks                                                                # how each repeating task is going
 bounty changes ls | approve 3 | deny 3 --note "no" | cancel 3                # the partner decides
 bounty inbox add gym mon wed fri 6pm 40p #health                              # one line: a repeating task
+bounty inbox sync                                                             # send captures saved while offline
 bounty inbox add call the dentist                                             # capture now, no points yet
 bounty inbox ls | file 4 -p 10 --due "tomorrow 9:00" | rm 4                  # decide later
 bounty offers send "Walk the dog" -p 20 --penalty 8                          # the partner: offer a task

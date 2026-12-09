@@ -1,0 +1,174 @@
+// Quick add: one line, read by the server as you type ("gym mon wed fri 6pm 40p #health").
+// What it understood shows as chips; tap one to adjust it in the full form ("More options").
+// A line without points waits in the inbox. A partner gets "Offer a task" here instead.
+
+import { post } from "../lib/api.js";
+import { capture } from "../lib/capture.js";
+import { changed, isOwner, state } from "../lib/store.js";
+import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
+import { repeatPicker } from "./repeat.js";
+
+let dlg = null;
+
+export function openQuickAdd(prefill = "") {
+  if (!state.me) return;
+  dlg?.remove();
+  dlg = isOwner() ? ownerDialog(prefill) : offerDialog();
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector("input, textarea").focus();
+}
+
+function shell(title, form) {
+  const d = h("dialog", { class: "sheet quick", "aria-label": title }, form);
+  d.addEventListener("close", () => d.remove());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // tap the backdrop
+  return d;
+}
+
+function ownerDialog(prefill) {
+  const line = h("input", { name: "line", placeholder: "gym mon wed fri 6pm 40p #health", autocomplete: "off",
+    maxlength: 300, "aria-label": "New task", enterkeyhint: "done" });
+  line.value = prefill;
+  const chips = h("div", { class: "chips", "aria-live": "polite" });
+  const hint = h("p", { class: "muted small" }, "Type it the way you'd say it. No points? It waits in your inbox.");
+  const more = h("div", { class: "more", hidden: true });
+  const moreBtn = h("button", { type: "button", class: "ghost small" }, "More options");
+  let parsed = null, expanded = false, f = null;
+
+  const expand = (focusName) => {
+    if (!expanded) {
+      expanded = true;
+      f = fullForm(parsed, line.value);
+      fill(more, f.el);
+      more.hidden = false;
+      moreBtn.hidden = true;
+      line.hidden = true;
+      chips.hidden = hint.hidden = true;
+    }
+    (f.el.querySelector(`[name=${focusName}]`) || f.el.querySelector("[name=title]")).focus();
+  };
+  moreBtn.addEventListener("click", () => expand("points"));
+
+  let timer, seq = 0;
+  const preview = () => {
+    clearTimeout(timer);
+    const text = line.value.trim();
+    if (!text) { chips.replaceChildren(); parsed = null; return; }
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      try {
+        const r = await post("/api/parse", { text });
+        if (mine !== seq) return;
+        parsed = r;
+        fill(chips, ...chipsFor(r, expand));
+      } catch { /* offline: the line is still captured as typed */ }
+    }, 200);
+  };
+  line.addEventListener("input", preview);
+  if (prefill) preview();
+
+  const form = h("form", { method: "dialog", class: "quick-form" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, "Add a task"),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"))),
+    line, chips, hint, more,
+    h("div", { class: "row end" }, moreBtn, h("span", { class: "spacer" }),
+      h("button", { class: "primary", value: "add" }, "Add")));
+
+  form.addEventListener("submit", run(async (e) => {
+    e.preventDefault();
+    if (!expanded) {
+      const text = line.value.trim();
+      if (!text) return line.focus();
+      line.value = "";
+      chips.replaceChildren();
+      parsed = null;
+      dlg.close();
+      await capture(text);
+      return;
+    }
+    const body = f.values();
+    if (!body.title) throw new Error("A task needs a title.");
+    if (body.points == null) {
+      // no points yet: into the inbox, as typed
+      dlg.close();
+      await capture(body.title);
+      return;
+    }
+    await post("/api/tasks", body);
+    dlg.close();
+    toast(`Added: ${body.title} · ${fmtPts(body.points)} pts`);
+    await changed();
+  }));
+  return shell("Add a task", form);
+}
+
+function chipsFor(r, expand) {
+  const chip = (label, name, cls = "") => h("button", { type: "button", class: `chip ${cls}`, onclick: () => expand(name) }, label);
+  return [
+    r.points != null ? chip(`${fmtPts(r.points)} pts`, "points", "accent") : chip("+ points", "points", "dashed"),
+    r.due ? chip(fmtWhen(r.due), "due") : chip("+ date", "due", "dashed"),
+    r.repeat ? chip(`↻ ${repeatText(r.repeat)}`, "repeatKind") : null,
+    r.penalty != null ? chip(`−${fmtPts(r.penalty)} if missed`, "penalty") : null,
+    r.project ? chip(r.project, "project") : null,
+    ...r.tags.map((t) => chip(`#${t}`, "tags")),
+  ];
+}
+
+/** The full form, prefilled from what the line said. From here on the form is what gets saved. */
+function fullForm(p, line) {
+  const v = p || { title: line, tags: [] };
+  const title = h("input", { name: "title", value: v.title || line, required: true, autocomplete: "off", maxlength: 300 });
+  const points = h("input", { name: "points", type: "number", min: "0.01", step: "any", value: v.points ?? "", placeholder: "inbox if empty", inputmode: "decimal" });
+  const penalty = h("input", { name: "penalty", type: "number", min: "0", step: "any", value: v.penalty ?? "", placeholder: "half the points", inputmode: "decimal" });
+  const due = h("input", { name: "due", type: "datetime-local", value: toLocalInput(v.due) });
+  const project = h("input", { name: "project", list: "projectList", value: v.project || "", autocomplete: "off" });
+  const tags = h("input", { name: "tags", value: (v.tags || []).join(" "), autocomplete: "off" });
+  const notes = h("textarea", { name: "notes", rows: 2 });
+  const repeat = repeatPicker(v.repeat, { dueOf: () => fromLocalInput(due.value) });
+  repeat.querySelector("select").name = "repeatKind";
+  const lab = (l, i, cls = "") => h("label", { class: `field ${cls}` }, h("span", {}, l), i);
+  return {
+    el: h("div", { class: "fields" }, lab("Title", title, "wide"), lab("Points", points), lab("Due", due),
+      lab("Penalty if missed", penalty), lab("Repeat", repeat, "wide"), lab("Project", project), lab("Tags", tags),
+      lab("Notes", notes, "wide")),
+    values() {
+      const r = repeat.rule();
+      if (r && !due.value) throw new Error("A repeating task needs a due time to repeat from.");
+      const out = { title: title.value.trim(), points: points.value === "" ? null : Number(points.value),
+        due: fromLocalInput(due.value), repeat: r, project: project.value.trim(), tags: tags.value, notes: notes.value };
+      if (penalty.value !== "") out.penalty = Number(penalty.value);
+      return out;
+    },
+  };
+}
+
+// --- partner: offer a task ------------------------------------------------------------------------------
+
+function offerDialog() {
+  const lab = (l, i, cls = "") => h("label", { class: `field ${cls}` }, h("span", {}, l), i);
+  const title = h("input", { name: "title", required: true, autocomplete: "off" });
+  const points = h("input", { name: "points", type: "number", min: "0.01", step: "any", required: true, inputmode: "decimal" });
+  const penalty = h("input", { name: "penalty", type: "number", min: "0", step: "any", placeholder: "none", inputmode: "decimal" });
+  const due = h("input", { name: "due", type: "datetime-local" });
+  const notes = h("textarea", { name: "notes", rows: 2 });
+  const form = h("form", { method: "dialog", class: "quick-form" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, "Offer a task"),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"))),
+    h("p", { class: "muted small" }, "It joins their list only if they accept. You can attach a penalty."),
+    h("div", { class: "fields" }, lab("Title", title, "wide"), lab("Points", points), lab("Penalty if missed", penalty),
+      lab("Due", due), lab("Notes", notes, "wide")),
+    h("div", { class: "row end" }, h("button", { class: "primary", value: "send" }, "Send offer")));
+  form.addEventListener("submit", run(async (e) => {
+    e.preventDefault();
+    const body = { title: title.value, points: Number(points.value), notes: notes.value, due: fromLocalInput(due.value) };
+    if (penalty.value !== "") body.penalty = Number(penalty.value);
+    await post("/api/offers", body);
+    dlg.close();
+    toast("Offer sent");
+    await changed();
+  }));
+  return shell("Offer a task", form);
+}
+
+export const quickAddOpen = () => Boolean(dlg?.open);

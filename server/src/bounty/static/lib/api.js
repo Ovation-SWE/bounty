@@ -1,0 +1,30 @@
+// The /api client. GETs revalidate with the ETag the server sends, so an unchanged list costs a 304.
+
+let onLoggedOut = () => {};
+export const setLoggedOutHandler = (fn) => { onLoggedOut = fn; };
+
+export async function api(method, path, body) {
+  const r = await fetch(path, {
+    method, credentials: "same-origin", cache: method === "GET" ? "no-cache" : "no-store",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = null;
+  try { data = await r.json(); } catch { /* empty */ }
+  if (r.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/setup")) {
+    onLoggedOut();
+    throw new Error("Please log in.");
+  }
+  if (!r.ok) {
+    let d = data?.detail ?? `Error ${r.status}`;
+    if (Array.isArray(d)) d = d.map((x) => x.msg).join("; ");
+    throw new Error(d);
+  }
+  return data;
+}
+
+export const get = (path, params) =>
+  api("GET", params ? `${path}?${new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ""))}` : path);
+export const post = (path, body) => api("POST", path, body ?? {});
+export const patch = (path, body) => api("PATCH", path, body);
+export const del = (path) => api("DELETE", path);

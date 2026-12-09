@@ -9,11 +9,14 @@ An inbox item is not a task: it has no points, never penalizes, and never touche
 Capture is retry-safe: the same `idem_key` adds the item once, so an offline queue can replay.
 """
 
+from datetime import datetime, timedelta
+
 from . import quick, recur, tasks
-from .db import Store, iso, now
+from .db import Store, iso, now, parse_time
 from .tasks import TaskError
 
 MAX_TEXT = 300
+MAX_AGE_DAYS = 30
 
 
 def to_dict(r) -> dict:
@@ -21,9 +24,21 @@ def to_dict(r) -> dict:
             "created": r["created"], "decidedAt": r["decided_at"]}
 
 
-def read_line(store: Store, text: str) -> dict:
-    """What `quick.parse_line` makes of `text`, in the owner's timezone."""
-    return quick.parse_line(text, now(), recur.zone(store.setting("timezone")))
+def read_line(store: Store, text: str, when: datetime | None = None) -> dict:
+    """What `quick.parse_line` makes of `text`, in the owner's timezone, as of `when` (default: now)."""
+    return quick.parse_line(text, when or now(), recur.zone(store.setting("timezone")))
+
+
+def captured_at(at: str | None) -> datetime:
+    """When a line was typed. A queued capture arrives later, but "tomorrow" means the day after it was typed.
+    Times in the future, or more than a month old, are not believed."""
+    if not at:
+        return now()
+    try:
+        t = parse_time(str(at))
+    except ValueError:
+        raise TaskError(f"Bad capture time {at!r}; use ISO 8601.") from None
+    return t if now() - timedelta(days=MAX_AGE_DAYS) <= t <= now() else now()
 
 
 def _row(store: Store, item_id: int):
@@ -33,8 +48,11 @@ def _row(store: Store, item_id: int):
     return r
 
 
-def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse: bool = True) -> dict:
-    """Capture a line. Returns the item, plus `task` when the line named its points and became a task."""
+def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse: bool = True,
+        at: str | None = None) -> dict:
+    """Capture a line. Returns the item, plus `task` when the line named its points and became a task.
+    `at` is when it was typed, for a capture that was queued offline."""
+    when = captured_at(at)
     text = " ".join(str(text or "").split())[:MAX_TEXT]
     if not text:
         raise TaskError("Type something to capture.")
@@ -44,10 +62,10 @@ def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse:
             if seen:
                 return {**to_dict(seen), "task": tasks.get(store, seen["task_id"]) if seen["task_id"] else None}
         cur = store.run("INSERT INTO inbox (text, idem_key, created) VALUES (?, ?, ?)",
-                        text, idem_key[:100] if idem_key else None, iso())
+                        text, idem_key[:100] if idem_key else None, iso(when))
         task = None
         if parse:
-            read = read_line(store, text)
+            read = read_line(store, text, when)
             if read["points"] and read["title"]:
                 task = tasks.create(store, user, quick.task_fields(read))
                 store.run("UPDATE inbox SET status = 'filed', task_id = ?, decided_at = ? WHERE id = ?",
