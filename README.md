@@ -12,6 +12,33 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - **Self-hosted:** one small server (Mac or NAS) with SQLite. Your partner reaches it over Tailscale.
 - **Everywhere:** a web app (installable PWA), an Android app, the `bounty` CLI, and notifications by web push, Android or [ntfy](https://ntfy.sh).
 
+## Features
+
+**Tasks**
+- A custom point value per task, with notes, a project and tags.
+- Due times, with a reminder before they pass (default 60 minutes).
+- A penalty per task, charged once when it goes overdue. It defaults to half the points.
+- Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
+- Undo a check-off while it awaits review.
+
+**Points**
+- An append-only ledger: earn, revoke, penalty, spend and adjust. The balance is the sum, and mistakes are fixed with new entries.
+- Debt is allowed. At a balance of 0 or less, paired apps must stop paid usage.
+- Points under review show separately from the balance.
+
+**People**
+- An optional accountability partner who approves or rejects finished tasks (a rejection takes the points back) and gives bonuses or fines.
+- Offers: the partner, or anyone with an invite link, can propose a task. You accept or decline each one, and only the partner can attach a penalty.
+
+**Apps**
+- Pair an app with a 6-digit code you approve, and revoke it any time.
+- Spends are always recorded, even below zero, and retries count once (`idem_key`).
+- JavaScript and Python SDKs, a Claude Code skill that wires Bounty into an app, and an OpenAPI contract.
+
+**Everywhere**
+- A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
+- Notifications by web push, Android and ntfy.
+
 ## Repository
 
 | Path | What |
