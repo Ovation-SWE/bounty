@@ -6,6 +6,8 @@ import { post } from "../lib/api.js";
 import { capture } from "../lib/capture.js";
 import { changed, isOwner, state } from "../lib/store.js";
 import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
+import { Speech, aiOn } from "../lib/ai.js";
+import { runAssist } from "./assist.js";
 import { repeatPicker } from "./repeat.js";
 
 let dlg = null;
@@ -72,7 +74,7 @@ function ownerDialog(prefill) {
     h("div", { class: "row" }, h("h3", { class: "grow" }, "Add a task"),
       h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"))),
     line, chips, hint, more,
-    h("div", { class: "row end" }, moreBtn, h("span", { class: "spacer" }),
+    h("div", { class: "row end" }, moreBtn, ...aiButtons(line, () => dlg.close(), () => expanded), h("span", { class: "spacer" }),
       h("button", { class: "primary", value: "add" }, "Add")));
 
   form.addEventListener("submit", run(async (e) => {
@@ -101,6 +103,50 @@ function ownerDialog(prefill) {
     await changed();
   }));
   return shell("Add a task", form);
+}
+
+/** With AI on: "Assist" splits what's typed into proposed tasks, and (where the browser can transcribe speech)
+ *  a microphone fills the line from what you say, then does the same. With AI off: nothing. */
+function aiButtons(line, close, expanded) {
+  if (!aiOn()) return [];
+  const assist = (text) => { close(); return runAssist(text); };
+  const btns = [h("button", { type: "button", class: "ghost small", title: "Let Claude split this into tasks",
+    onclick: run(async () => {
+      const text = line.value.trim();
+      if (!text || expanded()) return line.focus();
+      await assist(text);
+    }) }, icon("spark"), " Assist")];
+  if (Speech) {
+    let rec = null;
+    const mic = h("button", { type: "button", class: "icon-btn", "aria-label": "Say it", "aria-pressed": "false", title: "Say it" }, icon("mic"));
+    mic.addEventListener("click", () => {
+      if (rec) { rec.stop(); return; }
+      rec = new Speech();
+      rec.lang = navigator.language || "en-US";
+      rec.interimResults = true;
+      rec.continuous = true;
+      const before = line.value.trim();
+      let heard = "";
+      rec.onresult = (e) => {
+        heard = [...e.results].map((r) => r[0].transcript).join(" ").trim();
+        line.value = [before, heard].filter(Boolean).join(" ");
+      };
+      rec.onerror = (e) => { if (e.error !== "aborted" && e.error !== "no-speech") toast(`Couldn't hear you (${e.error}).`); };
+      rec.onend = () => {
+        rec = null;
+        mic.setAttribute("aria-pressed", "false");
+        mic.classList.remove("on");
+        const text = line.value.trim();
+        if (heard && text) run(() => assist(text))();
+      };
+      rec.start();
+      mic.setAttribute("aria-pressed", "true");
+      mic.classList.add("on");
+      toast("Listening… tap the microphone again when you're done.");
+    });
+    btns.push(mic);
+  }
+  return btns;
 }
 
 function chipsFor(r, expand) {

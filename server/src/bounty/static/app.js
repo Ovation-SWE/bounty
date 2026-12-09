@@ -9,6 +9,7 @@
 import { closeDetail, detailOpen, openDetail, refreshDetail } from "./components/detail.js";
 import { openPalette } from "./components/palette.js";
 import { openQuickAdd } from "./components/quickAdd.js";
+import { loadAi } from "./lib/ai.js";
 import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
 import { applyPrefs } from "./lib/prefs.js";
@@ -267,6 +268,7 @@ async function start() {
       .catch(() => {});
   }
   sync().catch(() => {});
+  loadAi(); // AI buttons appear only once the server says a key is set
   takeShared().catch(() => {});
   const p = parse(location.hash);
   const name = p.name || (state.me.role === "partner" ? "needs" : "today");

@@ -43,5 +43,14 @@ export function capture(text) {
   });
 }
 
+/** Capture several lines in order, then send them together (one toast). */
+export function captureMany(texts) {
+  for (const t of texts) queue.push(t);
+  announce();
+  return sync().then(() => {
+    if (queue.size()) toast("Saved. They will sync when Bounty is reachable.");
+  });
+}
+
 setInterval(() => { if (queue.size()) sync().catch(() => {}); }, 30000);
 window.addEventListener("online", () => sync().catch(() => {}));

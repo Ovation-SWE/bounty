@@ -21,6 +21,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `apps.py`: pairing and spends.
   - `auth.py`: users, sessions, tokens.
   - `notify.py`: ntfy, web push and stored notifications.
+  - `ai.py`: the optional Claude API features (Assist, Filter Assist), off until the owner sets a key. Raw `httpx` with a `transport` hook; tests mock it and never call Anthropic. Every call supports `preview`. Assist answers in quick-add lines that `quick.py` reads; it never creates tasks. The key (`aiKey` in `ai.SECRET_SETTINGS`) is never returned, exported or logged. Access rules live in `ai.may_configure` / `ai.may_use`.
   - `cli.py`: the `bounty` CLI.
   - `static/`: the web app (plain ES modules, no build step). `app.js` is the shell; `lib/` holds the API client, state, router and helpers (`h()`, `fill()`); `components/` the task row, detail pane, quick add, command palette and repeat picker; `views/` one file per screen. Add every new module to `SHELL` in `sw.js` (`tests/test_static.py` checks). `capture-queue.js` is the offline capture queue; its tests are `tests/capture_queue.test.mjs` (run by pytest when node is installed).
 - `scripts/bench.py`: seeds ~20k tasks and times the app's calls. Run it on the NAS for real numbers.

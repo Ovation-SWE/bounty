@@ -335,6 +335,16 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 @media (min-width: 640px) { .toast { bottom: 1.5rem; } }
 .toast button { background: transparent; color: inherit; border-color: currentColor; min-height: 34px; padding: .2rem .7rem; }
 
+/* AI (only shown when a Claude key is set) */
+.ai-preview { max-width: min(680px, 94vw); }
+.ai-body { max-height: 45vh; overflow: auto; font-size: .78rem; background: var(--bg2); border: 1px solid var(--line);
+  border-radius: 8px; padding: .6rem .7rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.proposals .proposal { align-items: flex-start; padding: .6rem .7rem; }
+.proposals .proposal input { margin-top: .3rem; }
+.proposals .proposal .chips { min-height: 0; margin-bottom: 0; }
+.icon-btn.on { color: var(--bad); background: var(--bg2); }
+.row > input[type=checkbox] { flex: none; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
