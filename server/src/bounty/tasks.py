@@ -192,6 +192,9 @@ def update(store: Store, task_id: int, data: dict) -> dict:
             cols["penalized"] = 0
     if cols:
         store.run(f"UPDATE tasks SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", *cols.values(), task_id)
+    if {"due", "scheduled_at"} & cols.keys():
+        from . import reminders
+        reminders.retime_task(store, task_id)  # relative reminders follow the task's time
     return get(store, task_id)
 
 
@@ -278,4 +281,6 @@ def spawn_next(store: Store, r) -> int | None:
         r["user_id"], r["title"], r["notes"], r["points"], r["penalty"], r["project"], r["tags"], iso(due),
         r["rrule"], iso(), r["created_by"], r["series"] or r["id"])
     store.run("UPDATE tasks SET spawned = 1 WHERE id = ?", r["id"])
+    from . import reminders
+    reminders.copy_to_next(store, r, cur.lastrowid)  # the next round keeps this one's reminders
     return cur.lastrowid

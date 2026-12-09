@@ -17,6 +17,8 @@ export function parse(hash) {
   let open = null;
   const legacyTask = /^review-(\d+)$/.exec(h);
   if (legacyTask) { open = { task: Number(legacyTask[1]) }; h = "needs"; }
+  const taskLink = /^task-(\d+)$/.exec(h); // from a reminder: open the task over the start view
+  if (taskLink) { open = { task: Number(taskLink[1]) }; h = ""; }
   if (h === "capture") { open = { add: true }; h = ""; }
   const [name, ...rest] = h.split("/");
   const mapped = LEGACY[name];

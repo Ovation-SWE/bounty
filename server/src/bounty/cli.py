@@ -1013,6 +1013,8 @@ def parser() -> argparse.ArgumentParser:
     act("regenerate", cmd_calendar_regenerate, "replace a feed's link (the old one stops working)").add_argument("id", type=int)
     act("revoke", cmd_calendar_revoke, "turn a feed link off").add_argument("id", type=int)
     add_ai_commands(cmd, actions)
+    from .remind_cli import add_remind_commands
+    add_remind_commands(cmd, actions)
     return p
 
 

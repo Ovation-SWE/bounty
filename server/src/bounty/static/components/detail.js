@@ -6,6 +6,7 @@ import { get, post } from "../lib/api.js";
 import { canCheck, canUndo, complete, remove, save, undo } from "../lib/actions.js";
 import { changed, reviews, state } from "../lib/store.js";
 import { $, add, ask, fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
+import { remindersEditor } from "./reminders.js";
 import { repeatPicker } from "./repeat.js";
 
 let showing = null; // {kind, id}
@@ -112,6 +113,7 @@ function taskView(t, focus) {
       field("Due", due), field("Points", pts), field("Penalty if missed", pen),
       field("Repeat", repeat, "wide"), field("Project", project), field("Tags", tags)),
     notes,
+    remindersEditor(t),
     t.offeredBy ? h("p", { class: "muted" }, `Offered by ${t.offeredBy}`) : null,
     t.penalized ? h("p", { class: "muted" }, `The penalty of ${fmtPts(t.penalty)} was charged.`) : null,
     h("div", { class: "row detail-actions" },

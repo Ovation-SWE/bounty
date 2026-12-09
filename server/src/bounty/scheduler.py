@@ -1,8 +1,8 @@
-"""The minute loop: penalties for overdue tasks, due-soon reminders, the next round of repeating tasks,
-and the daily backup.
+"""The minute loop: penalties for overdue tasks, reminders, the next round of repeating tasks, and the daily backup.
 
 Each member is handled on their own: a penalty comes out of the task's member's wallet, reminders use that
-member's reminder setting, and repeats follow their timezone.
+member's reminder setting, and repeats follow their timezone. A task's own reminders fire from reminders.py;
+a task without time reminders of its own gets the member's default "due soon" reminder here, as it always did.
 
 `tick()` is idempotent: running it twice in the same minute changes nothing the second time.
 """
@@ -11,7 +11,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from . import backup, changes, ledger, notify, tasks
+from . import backup, changes, ledger, notify, reminders, tasks
 from .db import Store, iso, now as utcnow, parse_time, points
 
 log = logging.getLogger("bounty.scheduler")
@@ -41,15 +41,18 @@ def tick(store: Store, now: datetime | None = None) -> dict:
     for u in store.all("SELECT id FROM users"):
         window = timedelta(minutes=store.user_setting(u["id"], "reminderMinutes", DEFAULT_REMINDER_MINUTES))
         for r in store.all("SELECT * FROM tasks WHERE user_id = ? AND status = 'open' AND due >= ? AND due <= ?"
-                           " AND reminded = 0", u["id"], iso(now), iso(now + window)):
+                           " AND reminded = 0 AND NOT EXISTS (SELECT 1 FROM reminders x WHERE x.task_id = tasks.id"
+                           " AND x.kind != 'location')", u["id"], iso(now), iso(now + window)):
             due = parse_time(r["due"])
             if now <= due <= now + window:
                 store.run("UPDATE tasks SET reminded = 1 WHERE id = ?", r["id"])
                 mins = max(1, round((due - now).total_seconds() / 60))
                 notify.send(store, r["user_id"], f"Due soon: {r['title']}",
                             f"Due in {mins} min. Worth {points(r['points']):g} points"
-                            + (f", -{points(r['penalty']):g} if missed." if r["penalty"] else "."), "/")
+                            + (f", -{points(r['penalty']):g} if missed." if r["penalty"] else "."),
+                            reminders.task_url(r["id"]), extra=reminders.push_extra(r["id"], None))
                 reminded += 1
+    reminded += reminders.fire_due(store, now)
     made = None
     try:
         made = backup.daily(store, now)

@@ -18,17 +18,18 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `inbox.py`: quick capture, filed into tasks once the member sets points.
   - `offers.py`: offers from other members and invite links, accepted into tasks.
   - `recur.py`: repeat rules.
-  - `scheduler.py`: penalties, reminders and the next round of repeating tasks, once a minute, per member.
+  - `scheduler.py`: penalties, the default "due soon" reminder and the next round of repeating tasks, once a minute, per member.
+  - `reminders.py`: a task's own reminders (absolute, relative, location), their routes and their firing (`fire_due`, by an indexed `next_fire_at`; claimed before sending, so never twice). Location reminders are fired only by the Android app. `tasks.update` re-arms them when the due time moves; `tasks.spawn_next` copies them to the next round. `remind_cli.py` is `bounty remind`.
   - `apps.py`: pairing and spends. An app belongs to the member who approved it.
   - `auth.py`: users, sessions, tokens.
-  - `notify.py`: ntfy, web push and stored notifications, addressed to a member.
+  - `notify.py`: ntfy, web push and stored notifications, addressed to a member. `extra` carries a reminder's task and actions to web push (the service worker's Complete / Snooze buttons); ntfy gets only a `view` action, never a token.
   - `ai.py`: the optional Claude API features (Assist, Filter Assist), off until the owner sets a key. Raw `httpx` with a `transport` hook; tests mock it and never call Anthropic. Every call supports `preview`. Assist answers in quick-add lines that `quick.py` reads; it never creates tasks. The key (`aiKey` in `ai.SECRET_SETTINGS`) is never returned, exported or logged. Access rules live in `ai.may_configure` / `ai.may_use`.
   - `cli.py`: the `bounty` CLI.
   - `static/`: the web app (plain ES modules, no build step). `app.js` is the shell; `lib/` holds the API client, state, router and helpers (`h()`, `fill()`); `components/` the task row, detail pane, quick add, command palette and repeat picker; `views/` one file per screen. Add every new module to `SHELL` in `sw.js` (`tests/test_static.py` checks). `capture-queue.js` is the offline capture queue; its tests are `tests/capture_queue.test.mjs` (run by pytest when node is installed).
 - `scripts/bench.py`: seeds ~20k tasks and times the app's calls. Run it on the NAS for real numbers.
 - `sdk/openapi.yaml`: the app-facing contract. `sdk/js` and `sdk/python` implement it with **identical semantics**. Change both together, with tests.
 - `skills/bounty-integrate/`: the Claude Code skill. `assets/` is a generated copy of the SDKs: run `scripts/sync-skill-assets.sh` after any SDK change.
-- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
+- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue) and place reminders (`Places.kt`: Play Services geofences, `play-services-location`). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
 
 ## Rules
 

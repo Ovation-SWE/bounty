@@ -349,6 +349,14 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 .icon-btn.on { color: var(--bad); background: var(--bg2); }
 .row > input[type=checkbox] { flex: none; }
 
+/* reminders (components/reminders.js) */
+.reminders-box { margin: .75rem 0; }
+.reminders-box h3 { margin: 0 0 .25rem; font-weight: 600; }
+.reminders { list-style: none; padding: 0; margin: 0 0 .5rem; }
+.reminders li { min-height: 2rem; }
+.reminders-box .row { margin-bottom: .4rem; }
+.place-fields input:not(.pts) { flex: 1; min-width: 8rem; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
