@@ -242,7 +242,7 @@ def spawn_next(store: Store, r) -> int | None:
     """Create the next occurrence of a repeating task, once."""
     if not r["rrule"] or not r["due"] or r["spawned"]:
         return None
-    due = recur.after(r["rrule"], parse_time(r["due"]), now())
+    due = recur.after(r["rrule"], parse_time(r["due"]), now(), recur.zone(store.setting("timezone")))
     cur = store.run(
         "INSERT INTO tasks (title, notes, points, penalty, project, tags, due, rrule, created, created_by, series)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

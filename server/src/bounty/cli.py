@@ -481,7 +481,7 @@ def parser() -> argparse.ArgumentParser:
     act("get", cmd_settings_get, "show settings")
     a = act("set", cmd_settings_set, "change a setting ('' clears it)")
     a.add_argument("key", choices=["ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
-                                   "reminderMinutes", "vapidSubject"])
+                                   "reminderMinutes", "vapidSubject", "timezone"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
     act("test", cmd_notify_test, "send yourself a test notification")

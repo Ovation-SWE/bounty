@@ -1,4 +1,5 @@
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
@@ -196,3 +197,14 @@ def test_edit_only_open(owner):
     assert owner.patch(f"/api/tasks/{t['id']}", json={"points": 80}).status_code == 409
     owner.delete(f"/api/tasks/{t['id']}")  # has ledger entries: archived, not deleted
     assert owner.get(f"/api/tasks/{t['id']}").json()["status"] == "archived"
+
+
+def test_repeats_use_the_saved_timezone(owner):
+    assert owner.patch("/api/settings", json={"timezone": "Mars/Olympus"}).status_code == 400
+    assert owner.patch("/api/settings", json={"timezone": "America/Denver"}).json()["timezone"] == "America/Denver"
+    due = (now() + timedelta(days=1)).replace(hour=1, minute=0, second=0)  # 6pm or 7pm Denver the day before
+    t = owner.post("/api/tasks", json={"title": "Bins", "points": 10, "due": iso(due), "repeat": "daily"}).json()
+    owner.post(f"/api/tasks/{t['id']}/done")
+    nxt = [x for x in owner.get("/api/tasks?status=open").json() if x["id"] != t["id"]][0]
+    local = parse_time(nxt["due"]).astimezone(ZoneInfo("America/Denver"))
+    assert local.hour == parse_time(t["due"]).astimezone(ZoneInfo("America/Denver")).hour

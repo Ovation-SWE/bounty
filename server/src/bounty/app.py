@@ -16,14 +16,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, ledger, notify, offers, scheduler, tasks
+from . import apps, auth, ledger, notify, offers, recur, scheduler, tasks
 from .db import Store
 from .version import API_VERSION, build
 
 COOKIE = "bounty_session"
 STATIC = Path(__file__).parent / "static"
 PUBLIC_SETTINGS = ("ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
-                   "reminderMinutes", "vapidSubject")
+                   "reminderMinutes", "vapidSubject", "timezone")
 
 
 def data_dir() -> Path:
@@ -280,6 +280,11 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
                 raise HTTPException(400, f"Unknown setting {k!r}.")
             if k == "reminderMinutes" and v is not None and (not isinstance(v, int) or not 0 <= v <= 10080):
                 raise HTTPException(400, "reminderMinutes must be 0 to 10080.")
+            if k == "timezone" and v:
+                try:
+                    recur.zone(v)
+                except recur.RuleError as e:
+                    raise HTTPException(400, str(e)) from None
             store.set_setting(k, v if v != "" else None)
         return get_settings(None)
 

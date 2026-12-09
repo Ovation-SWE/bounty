@@ -575,6 +575,10 @@ async function start() {
   document.body.dataset.role = state.me.role;
   $("#addForm").hidden = false;
   await Promise.all([refreshWallet(), refreshBadges()]);
+  // Repeats are worked out in the owner's timezone; save this device's the first time.
+  if (state.me.role === "owner" && !(await api("GET", "/api/settings")).timezone) {
+    api("PATCH", "/api/settings", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => {});
+  }
   const view = location.hash.slice(1).split("-")[0];
   showView(["tasks", "offers", "review", "history", "apps", "settings"].includes(view) ? view
     : state.me.role === "partner" ? "review" : "tasks");
