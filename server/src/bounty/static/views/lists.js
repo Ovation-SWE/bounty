@@ -30,6 +30,7 @@ export const browse = {
       h("h2", { class: "label" }, "More"),
       h("nav", { class: "browse" },
         linkRow("#points", "Points and history", { ico: "points" }),
+        linkRow("#activity", "Activity", { ico: "history" }),
         linkRow("#points/apps", "Apps", { ico: "apps", count: c.pairs || null }),
         linkRow("#settings", "Settings", { ico: "gear" })));
   },

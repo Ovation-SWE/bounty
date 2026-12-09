@@ -7,6 +7,7 @@ import { canCheck, canUndo, complete, remove, save, undo } from "../lib/actions.
 import { changed, reviews, state } from "../lib/store.js";
 import { $, add, ask, fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
 import { repeatPicker } from "./repeat.js";
+import { taskExtras } from "./taskExtras.js";
 
 let showing = null; // {kind, id}
 let lastFocus = null;
@@ -36,6 +37,7 @@ export async function openDetail(what) {
   else if (what.change) { showing = { kind: "change", id: what.change.id }; content = changeView(what.change); }
   else return;
   fill(pane, content);
+  if (task) add(content, taskExtras(task)); // comments, files, activity
   pane.hidden = false;
   document.body.classList.add("detail-open");
   for (const el of document.querySelectorAll(".task.selected")) el.classList.remove("selected");
@@ -50,7 +52,7 @@ export function refreshDetail() {
   const t = state.tasks.find((x) => x.id === showing.id);
   const pane = $("#detail");
   if (!t || pane.contains(document.activeElement) && document.activeElement.matches("input, textarea, select")) return;
-  fill(pane, taskView(t));
+  fill(pane, add(taskView(t), taskExtras(t)));
 }
 
 function head(label, extra = null) {

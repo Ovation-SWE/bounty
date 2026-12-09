@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, apps, auth, changes, data_api, inbox, ledger, members, notify, offers, recur, scheduler, streaks, summary, tasks
+from . import ai, apps, auth, changes, data_api, extras_api, inbox, ledger, members, notify, offers, recur, scheduler, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -506,6 +506,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return apps.spend(store, app_, spends)
 
     app.include_router(data_api.router(store, current_user))  # export, import, templates, backups, feed links
+    app.include_router(extras_api.router(store, current_user))  # comments, attachments, activity
 
     if STATIC.is_dir():
         app.mount("/", Static(directory=STATIC, html=True), name="web")

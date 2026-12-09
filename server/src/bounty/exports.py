@@ -12,7 +12,7 @@ import io
 import json
 import re
 
-from . import inbox, offers, streaks, tasks, templates
+from . import extras_api, inbox, offers, streaks, tasks, templates
 from .db import Store, iso, points
 from .version import API_VERSION
 
@@ -51,6 +51,7 @@ def export_json(store: Store, user: dict) -> dict:
         "templates": templates.list_templates(store, user),
         "streaks": streaks.list_streaks(store, user["id"], include_ended=True),
         "settings": public_settings(store),
+        **extras_api.export_doc(store, user["id"]),  # comments, attachment metadata, activity
     }
 
 

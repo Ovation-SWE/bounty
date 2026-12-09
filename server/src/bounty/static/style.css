@@ -352,3 +352,21 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* task extras: files, comments, activity (components/taskExtras.js) */
+.task-extras { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .75rem; }
+.task-extras h3 { font-size: .95rem; margin: .75rem 0 .4rem; }
+.extras-head { display: flex; align-items: center; gap: .5rem; }
+.extras-head h3 { margin: 0; }
+.task-extras progress { width: 100%; }
+.files, .comments, .timeline { list-style: none; padding: 0; margin: 0 0 .5rem; }
+.files .file { display: flex; align-items: center; gap: .5rem; padding: .2rem 0; }
+.files .file a { overflow-wrap: anywhere; }
+.files .thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.comments .comment { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0; }
+.comment-box textarea { width: 100%; }
+.extras-activity { margin-top: .75rem; }
+.extras-activity summary { cursor: pointer; color: var(--muted); }
+.timeline li { padding: .25rem 0; overflow-wrap: anywhere; }
+.timeline.feed li { border-bottom: 1px solid var(--line); padding: .5rem 0; }

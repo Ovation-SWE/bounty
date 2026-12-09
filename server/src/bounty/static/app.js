@@ -16,6 +16,7 @@ import { applyPrefs } from "./lib/prefs.js";
 import { go, link, parse, register, route, setHashHandler, setRouteHandler, show } from "./lib/router.js";
 import { isMine, onChange, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
 import { $, fill, fmtPts, h, icon, toast } from "./lib/ui.js";
+import activity from "./views/activity.js";
 import { anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import needs from "./views/needs.js";
 import points from "./views/points.js";
@@ -24,7 +25,7 @@ import today from "./views/today.js";
 import upcoming from "./views/upcoming.js";
 
 applyPrefs();
-const VIEWS = { today, upcoming, browse, inbox, anytime, project, tag, finished, habits, needs, points, settings };
+const VIEWS = { today, upcoming, browse, inbox, anytime, project, tag, finished, habits, needs, points, settings, activity };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
