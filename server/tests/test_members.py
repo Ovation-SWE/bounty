@@ -235,7 +235,7 @@ def test_the_scheduler_works_per_member(owner, bob, store, ntfy_log):
     owner.post("/api/tasks", json={"title": "mine soon", "points": 5, "due": soon})
     bob.post("/api/tasks", json={"title": "bobs soon", "points": 5, "due": soon})
     owner.post("/api/tasks", json={"title": "mine late", "points": 10, "due": iso(now() - timedelta(minutes=5))})
-    assert scheduler.tick(store) == {"penalized": 1, "reminded": 1}
+    assert {k: v for k, v in scheduler.tick(store).items() if k != "backup"} == {"penalized": 1, "reminded": 1}
     assert balance(owner) == -5 and balance(bob) == 0
     sent = {(n["url"].rsplit("/", 1)[1], n["title"]) for n in ntfy_log}
     assert sent == {("bob-topic", "Due soon: bobs soon"), ("me-topic", "Overdue: mine late")}

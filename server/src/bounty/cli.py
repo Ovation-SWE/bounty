@@ -49,7 +49,7 @@ class Api:
 
     member: int | None = None  # with --member: whose lists to read (a member you review); the server checks
 
-    def __call__(self, method: str, path: str, **kw):
+    def __call__(self, method: str, path: str, raw: bool = False, **kw):
         if self.member is not None:
             kw["params"] = {**(kw.get("params") or {}), "member": self.member}
         try:
@@ -64,7 +64,7 @@ class Api:
             if isinstance(detail, list):
                 detail = "; ".join(f"{'.'.join(map(str, d.get('loc', [])))}: {d.get('msg')}" for d in detail)
             raise CliError(str(detail), 4 if r.status_code in (401, 403) else 2, r.status_code)
-        return r.json()
+        return r if raw else r.json()
 
 
 def api(args) -> Api:
@@ -167,14 +167,37 @@ def task_fields(args) -> dict:
 # --- commands --------------------------------------------------------------------------------------
 
 def cmd_serve(args):
+    import asyncio
+
     import uvicorn
 
     from .app import create_app
+    from .calendar_feed import create_calendar_app
 
     if args.data:
         os.environ["BOUNTY_DATA"] = args.data
+    cal_port = args.calendar_port or (int(os.environ["BOUNTY_CALENDAR_PORT"])
+                                      if os.environ.get("BOUNTY_CALENDAR_PORT") else None)
+    app = create_app()
     note(args, f"Bounty on http://{args.host}:{args.port}")
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    if not cal_port:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        return
+    # Two listeners in one process, sharing the one Store: the app, and the calendar feed alone (the only
+    # port to expose to the internet, e.g. with Tailscale Funnel).
+    note(args, f"Calendar feed on http://{args.host}:{cal_port}/cal/<token>.ics")
+    servers = [uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning")),
+               uvicorn.Server(uvicorn.Config(create_calendar_app(app.state.store), host=args.host, port=cal_port,
+                                             log_level="warning", lifespan="off"))]
+
+    async def both():
+        tasks = [asyncio.create_task(sv.serve()) for sv in servers]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for sv in servers:  # when one stops (Ctrl-C, a port in use), stop the other too
+            sv.should_exit = True
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    asyncio.run(both())
 
 
 def _password(prompt: str) -> str:
@@ -602,6 +625,120 @@ def cmd_notify_test(args):
     out(args, api(args)("POST", "/api/notifications/test"), "Sent a test notification.")
 
 
+def cmd_export(args):
+    r = api(args)("GET", "/api/export", raw=True, params={"format": args.format})
+    if args.output:
+        Path(args.output).write_bytes(r.content)
+        out(args, {"file": str(Path(args.output).resolve()), "format": args.format, "bytes": len(r.content)},
+            f"Exported to {args.output} ({len(r.content)} bytes).")
+    elif args.json:
+        print(json.dumps(r.json(), indent=2) if args.format == "json" else json.dumps({"format": "csv", "content": r.text}))
+    else:
+        sys.stdout.write(r.text)
+
+
+def cmd_import(args):
+    path = Path(args.file)
+    try:
+        data = path.read_bytes()
+    except OSError as e:
+        raise CliError(f"Can't read {args.file}: {e.strerror}.") from None
+    params = {"format": args.format, "filename": path.name, "dryRun": "true" if args.dry_run else "false"}
+    for k, v in (("defaultPoints", args.points), ("penalty", args.penalty), ("project", args.project)):
+        if v is not None:
+            params[k] = v
+    r = api(args)("POST", "/api/import", params=params, content=data,
+                  headers={"Content-Type": "application/json" if data.lstrip()[:1] == b"{" else "text/csv"})
+    lines = [f"{'Would import' if r['dryRun'] else 'Imported'} ({r['format']}): {r['created']} tasks, "
+             f"{r['inboxed']} to the inbox, {r['skipped']} skipped."]
+    for i in r["items"]:
+        if i["action"] == "skip":
+            lines.append(f"  skip  {i['title']}  ({i['reason']})")
+        elif args.dry_run or args.verbose:
+            lines.append(f"  {i['action']:<6}{i['title']}" + (f"  {fmt_pts(i['points'])} pts" if i.get("points") else ""))
+    lines += [f"  note: {w}" for w in r["warnings"]]
+    out(args, r, "\n".join(lines))
+
+
+def fmt_template(t: dict) -> str:
+    total = sum(e.get("points", 0) for e in t["tasks"])
+    return f"#{t['id']:<3} {t['name']:<24} {t['count']} task{'' if t['count'] == 1 else 's'}, {fmt_pts(total)} pts"
+
+
+def cmd_templates_ls(args):
+    ts = api(args)("GET", "/api/templates")
+    out(args, ts, "\n".join(fmt_template(t) for t in ts) or "No templates. Save one with `bounty templates save NAME --project P`.")
+
+
+def cmd_templates_save(args):
+    if args.project is None and not args.task:
+        raise CliError("Say which tasks: --project NAME, or --task ID (repeat it).")
+    t = api(args)("POST", "/api/templates", json={"name": args.name, "project": args.project, "taskIds": args.task,
+                                                   "replace": args.replace})
+    out(args, t, f"Saved {fmt_template(t)}")
+
+
+def cmd_templates_apply(args):
+    r = api(args)("POST", f"/api/templates/{args.ref}/apply",
+                  json={"project": args.project, "idem_key": args.idem_key or str(uuid.uuid4())})
+    out(args, r, f"Applied {r['template']['name']}:\n" + "\n".join(fmt_task(t) for t in r["tasks"]))
+
+
+def cmd_templates_rm(args):
+    r = api(args)("DELETE", f"/api/templates/{args.ref}")
+    out(args, r, f"Deleted template {r['name']}.")
+
+
+def fmt_size(n: int) -> str:
+    return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
+
+
+def cmd_backup_now(args):
+    b = api(args)("POST", "/api/backup")
+    out(args, b, f"Backed up to backups/{b['name']} ({fmt_size(b['size'])}).")
+
+
+def cmd_backup_ls(args):
+    bs = api(args)("GET", "/api/backups")
+    out(args, bs, "\n".join(f"{b['name']:<30} {fmt_size(b['size']):>9}  {fmt_due(b['created'])}" for b in bs)
+        or "No backups yet. One is made each day; `bounty backup now` makes one now.")
+
+
+def _feed_text(f: dict) -> str:
+    where = f.get("url") or f.get("path")
+    text = f"Calendar feed #{f['id']} ({f['privacy']}). Subscribe to this URL; it's shown only now:\n{where}"
+    if not f.get("url"):
+        text += ("\nThat's the path on the calendar port. Set its public address with"
+                 " `bounty settings set calendarUrl https://...` to get the full URL.")
+    return text
+
+
+def cmd_calendar_ls(args):
+    r = api(args)("GET", "/api/calendar/feeds")
+    out(args, r, "\n".join(f"#{f['id']:<3} {f['privacy']:<6} made {fmt_due(f['created'])}" for f in r["feeds"])
+        or "No calendar feeds. `bounty calendar add` makes one.")
+
+
+def cmd_calendar_add(args):
+    f = api(args)("POST", "/api/calendar/feeds", json={"privacy": args.privacy})
+    out(args, f, _feed_text(f))
+
+
+def cmd_calendar_set(args):
+    f = api(args)("PATCH", f"/api/calendar/feeds/{args.id}", json={"privacy": args.privacy})
+    out(args, f, f"Feed #{f['id']} now shows: {f['privacy']}.")
+
+
+def cmd_calendar_regenerate(args):
+    f = api(args)("POST", f"/api/calendar/feeds/{args.id}/regenerate")
+    out(args, f, "The old link stopped working. " + _feed_text(f))
+
+
+def cmd_calendar_revoke(args):
+    f = api(args)("DELETE", f"/api/calendar/feeds/{args.id}")
+    out(args, f, f"Revoked calendar feed #{f['id']}. Calendars using it stop updating.")
+
+
 # --- parser ----------------------------------------------------------------------------------------
 
 def add_task_args(p, new: bool):
@@ -645,6 +782,8 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to reach it over Tailscale")
     c.add_argument("--port", type=int, default=8777)
     c.add_argument("--data", help="data folder (default $BOUNTY_DATA or ~/.bounty)")
+    c.add_argument("--calendar-port", type=int,
+                   help="also serve the calendar feed, alone, on this port (e.g. 8778; default $BOUNTY_CALENDAR_PORT, else off)")
     cmd("setup", cmd_setup, "create the first account (the admin) on a new server").add_argument("name")
     cmd("login", cmd_login, "log in and save the session").add_argument("name")
     cmd("logout", cmd_logout, "end this session")
@@ -734,10 +873,45 @@ def parser() -> argparse.ArgumentParser:
     act("get", cmd_settings_get, "show settings")
     a = act("set", cmd_settings_set, "change a setting ('' clears it); server-wide ones are the admin's")
     a.add_argument("key", choices=["timezone", "reminderMinutes", "ntfyTopic", "ntfyServer", "ntfyToken", "publicUrl",
-                                   "vapidSubject", "ntfyOwnerTopic", "ntfyPartnerTopic"])
+                                   "vapidSubject", "calendarUrl", "ntfyOwnerTopic", "ntfyPartnerTopic"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
     act("test", cmd_notify_test, "send yourself a test notification")
+    c = cmd("export", cmd_export, "download everything (json) or your tasks (csv)")
+    c.add_argument("--format", choices=["json", "csv"], default="json")
+    c.add_argument("-o", "--output", help="write to this file (default: stdout)")
+    c = cmd("import", cmd_import, "import a Todoist CSV or a Bounty JSON export (re-importing adds nothing twice)")
+    c.add_argument("file")
+    c.add_argument("-p", "--points", type=float, help="points for tasks that don't say (otherwise they go to the inbox)")
+    c.add_argument("--penalty", type=float, help="penalty for imported Todoist tasks (default 0)")
+    c.add_argument("--project", help="project for Todoist tasks (default: the file's name)")
+    c.add_argument("--format", choices=["auto", "todoist", "bounty"], default="auto")
+    c.add_argument("--dry-run", action="store_true", help="show what would happen; change nothing")
+    c.add_argument("-v", "--verbose", action="store_true", help="list every row")
+    act = actions(cmd("templates", None, "named sets of tasks to create again"), "action")
+    act("ls", cmd_templates_ls, "list templates")
+    a = act("save", cmd_templates_save, "save open tasks as a template (due times kept relative to now)")
+    a.add_argument("name")
+    a.add_argument("--project", help="every open task in this project")
+    a.add_argument("--task", type=int, action="append", help="a task id (repeat it)")
+    a.add_argument("--replace", action="store_true", help="overwrite a template with this name")
+    a = act("apply", cmd_templates_apply, "create a template's tasks, due relative to now")
+    a.add_argument("ref", help="template name or id")
+    a.add_argument("--project", help="put the tasks in this project instead")
+    a.add_argument("--idem-key", help="makes a retried apply count once")
+    act("rm", cmd_templates_rm, "delete a template").add_argument("ref", help="template name or id")
+    act = actions(cmd("backup", None, "database backups (one a day, the newest 14 kept)"), "action")
+    act("now", cmd_backup_now, "make a backup now")
+    act("ls", cmd_backup_ls, "list backups")
+    act = actions(cmd("calendar", None, "a calendar feed (ICS URL) of your open tasks"), "action")
+    act("ls", cmd_calendar_ls, "list feed links")
+    act("add", cmd_calendar_add, "make a feed link (shown once)")\
+        .add_argument("--privacy", choices=["busy", "title", "full"], default="title", help="what events show")
+    a = act("set", cmd_calendar_set, "change what a feed shows")
+    a.add_argument("id", type=int)
+    a.add_argument("--privacy", choices=["busy", "title", "full"], required=True)
+    act("regenerate", cmd_calendar_regenerate, "replace a feed's link (the old one stops working)").add_argument("id", type=int)
+    act("revoke", cmd_calendar_revoke, "turn a feed link off").add_argument("id", type=int)
     return p
 
 

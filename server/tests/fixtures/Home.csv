@@ -1,0 +1,15 @@
+TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE,DURATION,DURATION_UNIT,DEADLINE,DEADLINE_LANG,EXTRA_THING
+meta,view_style=list,,,,,,,,,,,,,
+task,Take out the trash @chores,,4,1,Ovation (40123456),,every monday,en,Europe/London,,None,,,x
+task,Water the plants,"Kitchen ones need less, the fern more",3,1,Ovation (40123456),,every day at 8am,en,Europe/London,15,minute,,,
+task,Clean the garage 40p,,1,1,Ovation (40123456),,,en,,,None,,,
+note,Borrow the van from Sam,,,,Ovation (40123456),,,,,,,,,
+task,Sort the tools,,4,2,Ovation (40123456),,,en,,,None,,,
+task,Renew passport,,2,1,Ovation (40123456),,Jan 15 2030,en,Europe/London,,None,,,
+task,"Call the plumber, again",,4,1,Ovation (40123456),,the third tuesday of next month,en,,,None,,,
+,,,,,,,,,,,,,,
+section,Errands,,,,,,,,,,,,,
+task,Buy milk @shopping,,4,1,Ovation (40123456),,tomorrow,en,,,None,,,
+task,Buy milk @shopping,,4,1,Ovation (40123456),,tomorrow,en,,,None,,,
+task,Fix the bike,,4,1,Ovation (40123456),Sam (40987654),,en,,,None,2030-03-01,en,
+task,Return library books,,4,1,Ovation (40123456),,2020-01-10 18:00,en,Europe/London,,None,,,

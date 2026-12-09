@@ -10,6 +10,6 @@ RUN uv sync --frozen --no-dev
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA BOUNTY_DATA=/data PATH="/app/.venv/bin:$PATH"
 VOLUME /data
-EXPOSE 8777
+EXPOSE 8777 8778
 HEALTHCHECK CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8777/api/hello')"
-CMD ["bounty", "serve", "--host", "0.0.0.0", "--port", "8777"]
+CMD ["bounty", "serve", "--host", "0.0.0.0", "--port", "8777", "--calendar-port", "8778"]

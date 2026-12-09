@@ -6,6 +6,7 @@ import { link } from "../lib/router.js";
 import { byDue, changed, isMine, openTasks, state } from "../lib/store.js";
 import { fill, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
+import { templateBar } from "../components/templates.js";
 
 export const browse = {
   title: () => "Browse",
@@ -43,7 +44,15 @@ const filtered = (title, keep, emptyText) => ({
 });
 
 export const anytime = filtered(() => "No date", (t) => !t.due, "Every open task has a date.");
-export const project = filtered((p) => p || "Project", (t, p) => t.project === p, "Nothing open in this project.");
+const projectList = filtered((p) => p || "Project", (t, p) => t.project === p, "Nothing open in this project.");
+export const project = {
+  ...projectList,
+  render(main, p) {
+    projectList.render(main, p);
+    const bar = templateBar(p);
+    if (bar) main.prepend(bar);
+  },
+};
 export const tag = filtered((t) => `#${t || ""}`, (t, tg) => t.tags.includes(tg), "Nothing open with this tag.");
 
 // --- inbox: captured lines waiting for points ----------------------------------------------------------

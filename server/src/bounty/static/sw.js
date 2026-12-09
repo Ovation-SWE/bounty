@@ -4,10 +4,10 @@ const CACHE = "bounty-v5";
 const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capture-queue.js", "/style.css", "/icon.svg",
   "/manifest.webmanifest",
   "/components/detail.js", "/components/palette.js", "/components/quickAdd.js", "/components/repeat.js",
-  "/components/taskRow.js", "/lib/actions.js", "/lib/api.js", "/lib/capture.js",
+  "/components/taskRow.js", "/components/templates.js", "/lib/actions.js", "/lib/api.js", "/lib/capture.js",
   "/lib/prefs.js", "/lib/router.js", "/lib/store.js", "/lib/ui.js",
   "/views/common.js", "/views/lists.js", "/views/needs.js", "/views/points.js",
-  "/views/settings.js", "/views/today.js", "/views/upcoming.js"];
+  "/views/settings.js", "/views/settingsData.js", "/views/today.js", "/views/upcoming.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

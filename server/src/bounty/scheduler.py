@@ -1,4 +1,5 @@
-"""The minute loop: penalties for overdue tasks, due-soon reminders, the next round of repeating tasks.
+"""The minute loop: penalties for overdue tasks, due-soon reminders, the next round of repeating tasks,
+and the daily backup.
 
 Each member is handled on their own: a penalty comes out of the task's member's wallet, reminders use that
 member's reminder setting, and repeats follow their timezone.
@@ -10,7 +11,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from . import changes, ledger, notify, tasks
+from . import backup, changes, ledger, notify, tasks
 from .db import Store, iso, now as utcnow, parse_time, points
 
 log = logging.getLogger("bounty.scheduler")
@@ -49,7 +50,12 @@ def tick(store: Store, now: datetime | None = None) -> dict:
                             f"Due in {mins} min. Worth {points(r['points']):g} points"
                             + (f", -{points(r['penalty']):g} if missed." if r["penalty"] else "."), "/")
                 reminded += 1
-    return {"penalized": charged, "reminded": reminded}
+    made = None
+    try:
+        made = backup.daily(store, now)
+    except Exception:  # noqa: BLE001 - a failed backup must not stop penalties and reminders
+        log.exception("daily backup failed")
+    return {"penalized": charged, "reminded": reminded, "backup": made and made["name"]}
 
 
 async def run(store: Store, every: float = 60) -> None:
