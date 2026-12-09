@@ -5,6 +5,7 @@ import { go, link } from "../lib/router.js";
 import { prefs, setPref } from "../lib/prefs.js";
 import { isOwner, state } from "../lib/store.js";
 import { add, ask, fill, h, icon, run, showOnce, toast } from "../lib/ui.js";
+import { calendar, data } from "./settingsData.js";
 
 const PAGES = [
   ["account", "Account", "user"],
@@ -12,6 +13,8 @@ const PAGES = [
   ["notifications", "Notifications", "bell"],
   ["appearance", "Appearance", "sidebar"],
   ["apps", "Apps", "apps"],
+  ["calendar", "Calendar", "upcoming"],
+  ["data", "Data", "folder"],
 ];
 
 let hooks = { logout: async () => {}, restart: async () => {} };
@@ -32,7 +35,7 @@ export default {
     const show = page || (wide ? "account" : null);
     if (show) {
       if (!page) nav.querySelector(`a[href="${link("settings", show)}"]`)?.classList.add("on");
-      await ({ account, members, notifications, appearance })[show](body);
+      await ({ account, members, notifications, appearance, calendar, data })[show](body);
     }
   },
 };

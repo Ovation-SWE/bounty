@@ -43,6 +43,13 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
 - Notifications by web push, Android and ntfy.
 
+**Your data**
+- Export everything as JSON (tasks, points history, inbox, offers, templates, streaks, settings without secrets), or your tasks as CSV.
+- Import a Todoist project's CSV export, or a Bounty JSON export. Re-importing the same file adds nothing twice, there's a dry run, and an import never touches your points.
+- Templates: save a project's open tasks as a named template, and apply it later with due times relative to then.
+- A database backup every day, the newest 14 kept.
+- A calendar feed (ICS URL) of your open tasks for Proton, Google or Apple Calendar, on its own port so it can be public while the rest stays private.
+
 ## Quick capture
 
 Press + (or `q`) and type a line (or `bounty inbox add ...`). A word counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI.
@@ -74,6 +81,39 @@ Times are read in your timezone setting. To keep a line exactly as typed, use `b
 - CLI: unsent lines wait in `~/.config/bounty/queue.json`. They go out before your next `inbox add`, or with `bounty inbox sync`.
 
 A global shortcut that works outside the browser isn't something a web page can register. Bind `bounty inbox add` in your launcher instead (Raycast, Alfred, a macOS Shortcut).
+
+## Your data
+
+**Export.** Settings › Data › Download JSON or CSV, or `bounty export [--format json|csv] [-o FILE]`. The JSON holds everything except secrets (the ntfy token, the web push private key, password and token hashes). The CSV has one row per task; cells that a spreadsheet would run as a formula get a leading `'`.
+
+**Import.** Settings › Data › Import, or `bounty import FILE [--points N] [--dry-run]`.
+- *Todoist:* in Todoist, open a project's menu and choose "Export as a template" to get a CSV. Each task row becomes a task in the project named after the file (or `--project`). `@label` becomes a tag, a section becomes a tag, a comment is added to the notes, a subtask notes its parent, and dates like `every monday`, `tomorrow at 5pm` or `Jan 15 2030` are read like quick capture. A date Bounty can't read is kept in the notes. Unknown columns are ignored.
+- *Points:* Bounty tasks need points. A task whose title says `40p` gets 40; the rest get `--points`, or wait in the inbox if you give none. Imported Todoist tasks have no penalty unless you pass `--penalty`.
+- *Bounty JSON:* its open tasks and open inbox items. Finished tasks and the points history are not imported: a backup, not an import, restores a whole Bounty.
+- Importing the same file twice adds nothing the second time. An import never writes to the ledger, and a task that is already overdue when it arrives is never charged a penalty.
+
+**Templates.** On a project's list, "Save as template" keeps its open tasks with their due times as offsets from now. "Apply template" (on a project, or in Settings › Data) creates them again, due relative to the moment you apply it. A task that was overdue when saved keeps its time of day and lands in the next 24 hours. CLI: `bounty templates ls | save NAME --project P | apply NAME | rm NAME`.
+
+**Backups.** Once a day Bounty writes `backups/bounty-YYYYMMDD.db` next to its database using SQLite's online backup, and keeps the newest 14. "Back up now" (or `bounty backup now`) makes an extra one; `bounty backup ls` lists them. To restore, stop Bounty, copy a backup over `bounty.db` and delete any `bounty.db-wal` beside it.
+
+## Calendar feed
+
+Settings › Calendar makes a feed link (or `bounty calendar add [--privacy busy|title|full]`). Subscribe to it from your calendar ("add calendar from URL" in Proton Calendar). Each open task with a due time is an event, 30 minutes long or all day when it has no time; finished tasks drop out. Choose what each link shows: `busy` (just "Busy"), `title` (the default) or `full` (title, notes, points, project and tags). The link is shown once; revoke it or make a new one at any time (`bounty calendar revoke ID | regenerate ID`).
+
+The feed is served by a second, separate listener that answers only `/cal/<token>.ics`: no web app, no API, no cookies, and a per-address rate limit. Turn it on with `bounty serve --calendar-port 8778` (or `BOUNTY_CALENDAR_PORT=8778`); the Docker image does this. Feed tokens (`bty_cal_…`) reach only the feed, and no other token reaches it.
+
+**Making it reachable for Proton.** Proton's servers fetch the feed, so it has to be on the internet. With [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) you can publish only the calendar port:
+
+```sh
+tailscale funnel --https=8443 8778     # https://<machine>.<tailnet>.ts.net:8443 → the calendar listener
+bounty settings set calendarUrl https://<machine>.<tailnet>.ts.net:8443
+```
+
+- This exposes the calendar port to the internet. Anyone with a feed link can read what that link shows, so prefer `busy` or `title`, and revoke a link you've shared by mistake.
+- The rest of Bounty (port 8777) stays on your tailnet. Never funnel 8777.
+- Funnel serves only public ports 443, 8443 and 10000, and needs MagicDNS, HTTPS certificates and the `funnel` node attribute in your tailnet policy file.
+- Proton doesn't publish how often it refreshes a subscribed calendar, and it can take hours. The feed asks for every 15 minutes, but the calendar app decides.
+- On a NAS, Tailscale has to run where it can reach port 8778 (on the NAS itself or in a container next to Bounty). This setup has not been verified on UGOS (UGREEN's NAS OS).
 
 ## Repository
 
@@ -130,6 +170,11 @@ bounty invites add Sam                                                        # 
 bounty adjust -- -10 "skipped the gym"                                   # the partner: a fine or a bonus
 bounty apps ls | approve 123456 | revoke 2
 bounty settings set ntfyOwnerTopic my-long-random-topic
+bounty export -o bounty.json | export --format csv -o tasks.csv                # your data
+bounty import Home.csv --points 5 --dry-run                                   # a Todoist project; drop --dry-run to import
+bounty templates save "Weekly reset" --project Home | apply "Weekly reset" | ls | rm "Weekly reset"
+bounty backup now | ls
+bounty calendar add --privacy title | ls | set 1 --privacy busy | regenerate 1 | revoke 1
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.

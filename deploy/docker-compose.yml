@@ -4,9 +4,14 @@ services:
   bounty:
     image: ghcr.io/ovation-swe/bounty:latest  # or: build: {context: .., dockerfile: deploy/Dockerfile}
     restart: unless-stopped
+    mem_limit: 512m
     ports:
-      - "8777:8777"
+      - "8777:8777"  # the app: keep it on your tailnet
+      - "8778:8778"  # the calendar feed alone; the only port to expose publicly (see README: Tailscale Funnel)
     volumes:
+      # The database and daily backups (/data/backups, newest 14) live here. To keep backups on another
+      # disk, mount it over /data/backups, e.g. - /volume2/backups/bounty:/data/backups
+      # Attachments, when they arrive, will live under /data too; mount a bigger disk there the same way.
       - ./bounty-data:/data
     labels:
       - com.centurylinklabs.watchtower.enable=true

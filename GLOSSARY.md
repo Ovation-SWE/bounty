@@ -67,3 +67,12 @@
 
 **Proxy mode**
 : An app with its own server keeps the token there, and its clients spend through it (`prefix`, `auth: false`).
+
+**Template**
+: A named set of task fields to create again. Due times are kept as offsets from when it was saved, and applied relative to now.
+
+**Calendar feed**
+: An ICS URL with a `bty_cal_…` token that lists open tasks with a due time. Its privacy is `busy`, `title` or `full`. It is served only by the separate calendar listener, and the token reaches nothing else.
+
+**Import key**
+: A key derived from an imported row's content, kept in `import_keys`, so re-importing the same file adds nothing twice.

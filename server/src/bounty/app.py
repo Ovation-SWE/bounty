@@ -3,6 +3,8 @@
 /api/*     people: the web app and CLI (session cookie or a bty_usr_ bearer token)
 /api/v1/*  paired apps: wallet and spend only (bty_app_ bearer token); the contract is sdk/openapi.yaml
 /          the web app (PWA) from static/
+
+The calendar feed (/cal/<token>.ics) is not served here: it has its own listener, see calendar_feed.py.
 """
 
 import asyncio
@@ -18,14 +20,14 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, changes, inbox, ledger, notify, offers, recur, scheduler, streaks, summary, tasks
+from . import apps, auth, changes, data_api, inbox, ledger, notify, offers, recur, scheduler, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
 COOKIE = "bounty_session"
 STATIC = Path(__file__).parent / "static"
 PUBLIC_SETTINGS = ("ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
-                   "reminderMinutes", "vapidSubject", "timezone")
+                   "reminderMinutes", "vapidSubject", "timezone", "calendarUrl")
 
 
 class Static(StaticFiles):
@@ -422,6 +424,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.post("/api/v1/spend")
     def v1_spend(app_: dict = Depends(current_app), spends: list[dict[str, Any]] = Body(..., embed=True)):
         return apps.spend(store, app_, spends)
+
+    app.include_router(data_api.router(store, current_user))  # export, import, templates, backups, feed links
 
     if STATIC.is_dir():
         app.mount("/", Static(directory=STATIC, html=True), name="web")

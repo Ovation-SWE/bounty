@@ -36,7 +36,34 @@ def _indexes(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS notifications_role ON notifications(role, id)")
 
 
-STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes]
+def _data_and_calendar(conn: sqlite3.Connection) -> None:
+    """Phase 7: templates, calendar feeds, and the keys that make imports idempotent.
+    Each table has a nullable user_id: the user it belongs to (scoped per member later)."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS templates (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        tasks TEXT NOT NULL DEFAULT '[]',
+        created TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS cal_feeds (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        privacy TEXT NOT NULL DEFAULT 'title' CHECK (privacy IN ('busy', 'title', 'full')),
+        created TEXT NOT NULL,
+        revoked INTEGER NOT NULL DEFAULT 0
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS import_keys (
+        key TEXT PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        ref TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL
+    )""")
+
+
+STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _data_and_calendar]
 LATEST = len(STEPS)
 
 
