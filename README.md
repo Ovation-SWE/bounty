@@ -44,6 +44,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 **Everywhere**
 - A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
 - Notifications by web push, Android and ntfy.
+- Optional AI with your own Claude API key: free text or voice into proposed tasks, and lists asked for in plain English. Off until you add a key, and you see exactly what's sent first.
 
 **Your data**
 - Export everything as JSON (tasks, points history, inbox, offers, templates, streaks, settings without secrets), or your tasks as CSV.
@@ -116,6 +117,30 @@ bounty settings set calendarUrl https://<machine>.<tailnet>.ts.net:8443
 - Funnel serves only public ports 443, 8443 and 10000, and needs MagicDNS, HTTPS certificates and the `funnel` node attribute in your tailnet policy file.
 - Proton doesn't publish how often it refreshes a subscribed calendar, and it can take hours. The feed asks for every 15 minutes, but the calendar app decides.
 - On a NAS, Tailscale has to run where it can reach port 8778 (on the NAS itself or in a container next to Bounty). This setup has not been verified on UGOS (UGREEN's NAS OS).
+
+## AI (optional)
+
+Off until you add a Claude API key (from the Anthropic Console) in Settings › AI, or with `bounty ai key set`. The model runs at Anthropic, not on your server. While AI is off, Bounty never contacts Anthropic and no AI buttons appear.
+
+- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep. Lines with points become tasks; the rest wait in your inbox. Claude never adds points you didn't say.
+- **Voice:** where the browser can transcribe speech, quick add shows a microphone. The browser does the transcription (Chrome uses Google's servers for it), then the text goes to Assist.
+- **Ask AI:** in search (Cmd/Ctrl+K), type "overdue work tasks" or "everything tagged errand this week" and choose **Ask AI**. Claude turns it into a task query and you see the matches.
+
+**What is sent:** only when you use one of these: the text you typed or said, the current date and time, your timezone, and the names of your projects and tags. Never your tasks, notes, points or history. Before each call you see the exact request ("This is what will be sent to Anthropic"); a checkbox skips that on the device from then on. Your key is stored on your server, is never shown again or included in any response, and is never logged.
+
+**Model:** Claude Haiku 5.5 by default (fast and cheap); Sonnet 5.5 and Opus 5.5 are options.
+
+**Turn it off:** Settings › AI › Remove key, or `bounty ai key clear`.
+
+```sh
+echo "$KEY" | bounty ai key set          # or run it and paste the key at the prompt
+bounty ai status
+bounty ai test                            # one free call that checks the key
+bounty ai assist "call mom sunday and gym 3x a week" --preview   # what would be sent; sends nothing
+bounty ai assist "call mom sunday and gym 3x a week" --add       # capture the proposals
+bounty ai filter "overdue work tasks"
+bounty ai key clear
+```
 
 ## Repository
 

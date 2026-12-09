@@ -1,7 +1,7 @@
 // Templates from the task lists: "Save as template" on a project, and "Apply template".
 
 import { get, post } from "../lib/api.js";
-import { changed, isOwner } from "../lib/store.js";
+import { changed, isMine } from "../lib/store.js";
 import { ask, h, run, toast } from "../lib/ui.js";
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
@@ -37,7 +37,7 @@ function pick(ts) {
 
 /** Buttons for a project's list. */
 export function templateBar(project) {
-  if (!isOwner()) return null;
+  if (!isMine()) return null;
   return h("div", { class: "row wrap end" },
     h("button", { type: "button", class: "ghost small", onclick: run(async () => {
       const name = await ask({ title: "Save as template", body: "Saves this project's open tasks, with due times kept relative to now.", input: "Template name", value: project, ok: "Save" });

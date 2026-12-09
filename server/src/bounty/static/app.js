@@ -9,6 +9,7 @@
 import { closeDetail, detailOpen, openDetail, refreshDetail } from "./components/detail.js";
 import { openPalette } from "./components/palette.js";
 import { openQuickAdd } from "./components/quickAdd.js";
+import { loadAi } from "./lib/ai.js";
 import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
 import { applyPrefs } from "./lib/prefs.js";
@@ -288,6 +289,7 @@ async function start() {
   api("GET", "/api/settings").then((s) => s.timezone || api("PATCH", "/api/settings", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }))
     .catch(() => {});
   sync().catch(() => {});
+  loadAi(); // AI buttons appear only once the server says a key is set
   takeShared().catch(() => {});
   const p = parse(location.hash);
   // Someone who only reviews (nothing of their own yet) starts where their decisions are.

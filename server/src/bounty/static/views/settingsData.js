@@ -1,11 +1,11 @@
 // Settings › Calendar (feed links) and Settings › Data (export, import, backups, templates).
 
 import { del, get, patch, post } from "../lib/api.js";
-import { isOwner } from "../lib/store.js";
+import { isAdmin, isMine } from "../lib/store.js";
 import { add, ask, fill, fmtPts, fmtWhen, h, run, showOnce, toast } from "../lib/ui.js";
 import { applyTemplate } from "../components/templates.js";
 
-const ownerOnly = (el) => fill(el, h("div", { class: "card" }, h("p", { class: "muted" }, "Only the owner manages this.")));
+const ownerOnly = (el) => fill(el, h("div", { class: "card" }, h("p", { class: "muted" }, "Switch back to your own lists to manage this. Each member has their own.")));
 
 // --- calendar -----------------------------------------------------------------------------------------
 
@@ -24,7 +24,7 @@ function feedUrl(f, base) {
 }
 
 export async function calendar(el) {
-  if (!isOwner()) { ownerOnly(el); return; }
+  if (!isMine()) { ownerOnly(el); return; }
   const draw = async () => {
     const { feeds, calendarUrl } = await get("/api/calendar/feeds");
     const address = h("input", { name: "calendarUrl", value: calendarUrl ?? "", placeholder: "https://nas.tailnet.ts.net:8443",
@@ -176,7 +176,7 @@ async function templatesCard() {
 }
 
 export async function data(el) {
-  if (!isOwner()) { ownerOnly(el); return; }
+  if (!isMine()) { ownerOnly(el); return; }
   fill(el,
     h("div", { class: "card" }, h("h3", {}, "Export"),
       h("p", { class: "muted" }, "Everything (tasks, points history, inbox, offers, templates, streaks and settings without secrets) as JSON, or your tasks as a spreadsheet."),
@@ -184,5 +184,5 @@ export async function data(el) {
         h("button", { type: "button", class: "ghost", onclick: () => download("/api/export?format=json") }, "Download JSON"),
         h("button", { type: "button", class: "ghost", onclick: () => download("/api/export?format=csv") }, "Download CSV"))),
     importCard());
-  add(el, await templatesCard(), await backupsCard());
+  add(el, await templatesCard(), isAdmin() ? await backupsCard() : null);
 }

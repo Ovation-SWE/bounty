@@ -4,7 +4,9 @@
 import { get } from "../lib/api.js";
 import { go } from "../lib/router.js";
 import { isMine, state } from "../lib/store.js";
-import { fill, fmtPts, fmtWhen, h, icon } from "../lib/ui.js";
+import { fill, fmtPts, fmtWhen, h, icon, run as runSafe } from "../lib/ui.js";
+import { aiOn } from "../lib/ai.js";
+import { runAiFilter } from "./assist.js";
 import { openDetail } from "./detail.js";
 import { openOffer, openQuickAdd } from "./quickAdd.js";
 
@@ -55,6 +57,10 @@ export function openPalette(initial = "") {
       .map(([label, ic, fn, key]) => ({ label, icon: ic, run: fn, hint: key }));
     const add = q ? [{ label: `${isMine() ? "Add" : "Offer"} “${input.value.trim()}”`, icon: "plus", run: () => openQuickAdd(input.value.trim()) }]
       : [{ label: isMine() ? "Add a task" : "Offer a task", icon: "plus", run: () => openQuickAdd(), hint: "q" }];
+    if (q && aiOn()) {
+      const t = input.value.trim();
+      add.push({ label: `Ask AI: “${t}”`, icon: "spark", run: () => runSafe(() => runAiFilter(t))() });
+    }
     items = q ? [...cmds.slice(0, 5), ...add] : [...add, ...cmds];
     sel = 0;
     draw();

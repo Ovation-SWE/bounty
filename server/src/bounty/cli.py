@@ -739,6 +739,106 @@ def cmd_calendar_revoke(args):
     out(args, f, f"Revoked calendar feed #{f['id']}. Calendars using it stop updating.")
 
 
+# --- AI (optional; off until the owner adds a Claude API key) ----------------------------------------
+
+def fmt_preview(r: dict) -> str:
+    req = r["request"]
+    text = f"This is what would be sent to Anthropic (nothing was sent):\n{req['method']} {req['url']}"
+    return text + ("\n" + json.dumps(req["body"], indent=2) if req["body"] is not None else "")
+
+
+def cmd_ai_status(args):
+    s = api(args)("GET", "/api/ai")
+    out(args, s, (f"AI is on, using {s['model']}." if s["enabled"] else
+                  "AI is off. Turn it on with `bounty ai key set` (needs a Claude API key).") + f"\n{s['sends']}")
+
+
+def cmd_ai_key_set(args):
+    if sys.stdin.isatty():
+        key = getpass.getpass("Claude API key (from console.anthropic.com): ").strip()
+    else:
+        key = sys.stdin.readline().strip()
+    if not key:
+        raise CliError("No key given.")
+    body = {"key": key, **({"model": args.model} if args.model else {})}
+    s = api(args)("PATCH", "/api/ai", json=body)
+    out(args, s, f"AI is on, using {s['model']}. Try `bounty ai test`.")
+
+
+def cmd_ai_key_clear(args):
+    s = api(args)("PATCH", "/api/ai", json={"key": None})
+    out(args, s, "Removed the key. AI is off; nothing is sent to Anthropic.")
+
+
+def cmd_ai_model(args):
+    s = api(args)("PATCH", "/api/ai", json={"model": args.model})
+    out(args, s, f"AI model: {s['model']}")
+
+
+def cmd_ai_test(args):
+    r = api(args)("POST", "/api/ai/test", json={"preview": args.preview})
+    out(args, r, fmt_preview(r) if r["preview"] else f"The key works with {r['name']}.")
+
+
+def fmt_proposal(p: dict) -> str:
+    r = p["parsed"]
+    bits = [f"title: {r['title']}"]
+    bits += [f"{k}: {fmt_due(r[k]) if k == 'due' else r[k]}" for k in ("points", "due", "repeat", "project") if r[k]]
+    if r["tags"]:
+        bits.append(" ".join("#" + t for t in r["tags"]))
+    return f"{p['line']}\n    " + "  ".join(bits) + ("" if p["becomes"] == "task" else "  (inbox: no points yet)")
+
+
+def cmd_ai_assist(args):
+    a = api(args)
+    r = a("POST", "/api/ai/assist", json={"text": " ".join(args.text), "preview": args.preview})
+    if r["preview"]:
+        return out(args, r, fmt_preview(r))
+    added = []
+    if args.add:
+        for p in r["proposals"]:
+            added.append(send_capture(a, {"text": p["line"], "key": str(uuid.uuid4()),
+                                          "at": datetime.now().astimezone().isoformat(timespec="seconds")}))
+        r = {**r, "added": added}
+    lines = [fmt_proposal(p) for p in r["proposals"]] or ["No tasks found in that."]
+    if r["note"]:
+        lines.append(f"Note: {r['note']}")
+    if args.add:
+        lines.append(f"Added {sum(1 for i in added if i['task'])} tasks, {sum(1 for i in added if not i['task'])} to your inbox.")
+    elif r["proposals"]:
+        lines.append("Nothing was added. Run again with --add to capture these.")
+    out(args, r, "\n".join(lines))
+
+
+def cmd_ai_filter(args):
+    r = api(args)("POST", "/api/ai/filter", json={"text": " ".join(args.text), "preview": args.preview})
+    if r["preview"]:
+        return out(args, r, fmt_preview(r))
+    q = " ".join(f"{k}={v}" for k, v in r["params"].items())
+    out(args, r, f"{r['explanation']}  ({q or 'everything'})\n" + ("\n".join(fmt_task(t) for t in r["tasks"]) or "No tasks."))
+
+
+def add_ai_commands(cmd, actions) -> None:
+    act = actions(cmd("ai", None, "optional Claude features: turn free text into tasks, ask for a list in English"),
+                  "action")
+    act("status", cmd_ai_status, "is AI on, which model, and what it sends")
+    k = act("key", None, "the Claude API key (owner only; never shown again)")
+    ks = k.add_subparsers(dest="keyaction", required=True, metavar="action")
+    a = ks.add_parser("set", help="set the key (typed, or piped on stdin)", description="set the key (typed, or piped on stdin)")
+    a.add_argument("--model", help="e.g. claude-haiku-5-5 (default), claude-opus-5-5")
+    a.set_defaults(fn=cmd_ai_key_set)
+    ks.add_parser("clear", help="remove the key: AI is off").set_defaults(fn=cmd_ai_key_clear)
+    act("model", cmd_ai_model, "choose the model").add_argument("model", help="claude-haiku-5-5, claude-sonnet-5-5 or claude-opus-5-5")
+    act("test", cmd_ai_test, "check the key with one free call").add_argument("--preview", action="store_true")
+    a = act("assist", cmd_ai_assist, "turn free text into proposed tasks (nothing is added without --add)")
+    a.add_argument("text", nargs="+")
+    a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
+    a.add_argument("--add", action="store_true", help="capture every proposal (with points: a task; without: the inbox)")
+    a = act("filter", cmd_ai_filter, "list tasks described in English, e.g. 'overdue work tasks'")
+    a.add_argument("text", nargs="+")
+    a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
+
+
 # --- parser ----------------------------------------------------------------------------------------
 
 def add_task_args(p, new: bool):
@@ -912,6 +1012,7 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--privacy", choices=["busy", "title", "full"], required=True)
     act("regenerate", cmd_calendar_regenerate, "replace a feed's link (the old one stops working)").add_argument("id", type=int)
     act("revoke", cmd_calendar_revoke, "turn a feed link off").add_argument("id", type=int)
+    add_ai_commands(cmd, actions)
     return p
 
 

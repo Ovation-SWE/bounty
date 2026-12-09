@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, changes, data_api, inbox, ledger, members, notify, offers, recur, scheduler, streaks, summary, tasks
+from . import ai, apps, auth, changes, data_api, inbox, ledger, members, notify, offers, recur, scheduler, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -475,6 +475,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     def push_unsubscribe(endpoint: str = Body(..., embed=True), user: dict = Depends(current_user)):
         notify.unsubscribe(store, endpoint, user["id"])
         return {"ok": True}
+
+    ai.mount(app, store, current_user)  # optional Claude API features: /api/ai*
 
     # --- paired apps (/api/v1) ---------------------------------------------------------------------
 
