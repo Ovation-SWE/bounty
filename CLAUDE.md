@@ -9,6 +9,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `db.py`: SQLite schema; points are stored as integer hundredths.
   - `ledger.py`: append-only entries; the balance is their sum.
   - `tasks.py`: the task lifecycle.
+  - `inbox.py`: quick capture, filed into tasks once the owner sets points.
   - `offers.py`: offers from the partner and invite links, accepted into tasks.
   - `recur.py`: repeat rules.
   - `scheduler.py`: penalties, reminders and the next round of repeating tasks, once a minute.

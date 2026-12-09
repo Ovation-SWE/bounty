@@ -54,7 +54,7 @@ def test_parse_due():
 
 def test_every_command_has_help():
     text = cli.parser().format_help()
-    for c in ("add", "done", "review", "apps", "offers", "invites", "balance", "serve"):
+    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "balance", "serve"):
         assert c in text
 
 
@@ -72,3 +72,17 @@ def test_cli_offers(run, app):
     code, err = run("offers", "send", "x", "-p", "5")
     assert code == 4  # the owner can't send offers; they add a task
     assert run("invites", "revoke", str(inv["id"]))[0] == 0
+
+
+def test_cli_inbox(run):
+    run("setup", "me")
+    code, i = run("inbox", "add", "call", "the", "dentist")
+    assert code == 0 and i["text"] == "call the dentist"
+    assert [x["id"] for x in run("inbox", "ls")[1]] == [i["id"]]
+    code, err = run("inbox", "file", str(i["id"]))
+    assert code == 2 and "point" in err["error"].lower()
+    code, r = run("inbox", "file", str(i["id"]), "-p", "10", "--due", "+2h")
+    assert r["task"]["points"] == 10 and r["task"]["due"] and r["item"]["status"] == "filed"
+    j = run("inbox", "add", "idea")[1]
+    assert run("inbox", "rm", str(j["id"]))[1]["status"] == "discarded"
+    assert run("inbox", "ls")[1] == []

@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, ledger, notify, offers, recur, scheduler, tasks
+from . import apps, auth, inbox, ledger, notify, offers, recur, scheduler, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -202,6 +202,24 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.post("/api/tasks/{task_id}/reject")
     def reject(task_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
         return {"task": tasks.review(store, user, task_id, False, note), "wallet": ledger.wallet(store)}
+
+    # --- inbox: quick capture, points later (owner only) ----------------------------------------
+
+    @app.get("/api/capture")
+    def list_capture(status: str = "open", _: dict = Depends(owner)):
+        return inbox.list_items(store, status)
+
+    @app.post("/api/capture")
+    def add_capture(_: dict = Depends(owner), text: str = Body(...), idem_key: str | None = Body(None)):
+        return inbox.add(store, text, idem_key)
+
+    @app.post("/api/capture/{item_id}/file")
+    def file_capture(item_id: int, user: dict = Depends(owner), data: dict[str, Any] = Body(default_factory=dict)):
+        return inbox.file(store, user, item_id, data)
+
+    @app.delete("/api/capture/{item_id}")
+    def discard_capture(item_id: int, _: dict = Depends(owner)):
+        return inbox.discard(store, item_id)
 
     # --- offers: other people propose tasks, the owner decides --------------------------------------
 

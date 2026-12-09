@@ -315,6 +315,30 @@ def cmd_invites_revoke(args):
     out(args, {"ok": True}, f"Revoked invite link #{args.id}.")
 
 
+def cmd_inbox_add(args):
+    body = {"text": " ".join(args.text)}
+    if args.idem_key:
+        body["idem_key"] = args.idem_key
+    i = api(args)("POST", "/api/capture", json=body)
+    out(args, i, f"Captured #{i['id']}: {i['text']}")
+
+
+def cmd_inbox_ls(args):
+    items = api(args)("GET", "/api/capture")
+    out(args, items, "\n".join(f"#{i['id']:<4} {i['text']}" for i in items) or "Inbox is empty.")
+
+
+def cmd_inbox_file(args):
+    d = task_fields(args)
+    r = api(args)("POST", f"/api/capture/{args.id}/file", json=d)
+    out(args, r, f"Filed: {fmt_task(r['task'])}")
+
+
+def cmd_inbox_rm(args):
+    i = api(args)("DELETE", f"/api/capture/{args.id}")
+    out(args, i, f"Discarded #{i['id']}: {i['text']}")
+
+
 def cmd_balance(args):
     w = api(args)("GET", "/api/wallet")
     out(args, w, _wallet_line(w))
@@ -465,6 +489,15 @@ def parser() -> argparse.ArgumentParser:
     act("ls", cmd_invites_ls, "list invite links")
     act("add", cmd_invites_add, "make a link to share").add_argument("label", help="who it's for")
     act("revoke", cmd_invites_revoke, "turn a link off").add_argument("id", type=int)
+    act = actions(cmd("inbox", None, "capture a thought now, set its points later"), "action")
+    a = act("add", cmd_inbox_add, "capture a line (no points needed)")
+    a.add_argument("text", nargs="+")
+    a.add_argument("--idem-key", help="makes a retried capture count once")
+    act("ls", cmd_inbox_ls, "what's waiting to be filed")
+    a = act("file", cmd_inbox_file, "turn an inbox item into a task")
+    add_task_args(a, new=False)
+    a.set_defaults(points=None)
+    act("rm", cmd_inbox_rm, "discard an inbox item").add_argument("id", type=int)
     cmd("balance", cmd_balance, "show your points")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
     c = cmd("adjust", cmd_adjust, "partner: give a bonus (+) or a fine (-)")

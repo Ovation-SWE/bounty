@@ -118,6 +118,15 @@ CREATE TABLE IF NOT EXISTS offers (
     decided_at TEXT
 );
 CREATE INDEX IF NOT EXISTS offers_status ON offers(status);
+CREATE TABLE IF NOT EXISTS inbox (
+    id INTEGER PRIMARY KEY,
+    text TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'filed', 'discarded')),
+    task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    idem_key TEXT UNIQUE,
+    created TEXT NOT NULL,
+    decided_at TEXT
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

@@ -42,6 +42,10 @@
 
   <main>
     <section id="view-tasks">
+      <form id="captureForm" class="card capture" hidden>
+        <input name="text" id="captureInput" placeholder="Capture a thought, press Enter. Set points later." autocomplete="off" maxlength="300" required>
+      </form>
+      <ul id="inboxList" class="tasks" hidden></ul>
       <form id="addForm" class="card add">
         <div class="row">
           <input name="title" placeholder="Add a task…" required autocomplete="off">

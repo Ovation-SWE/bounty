@@ -20,6 +20,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
+- An inbox: type a line, press Enter, and set its points later. Captures are retry-safe.
 
 **Points**
 - An append-only ledger: earn, revoke, penalty, spend and adjust. The balance is the sum, and mistakes are fixed with new entries.
@@ -81,6 +82,8 @@ bounty undo 12                  # while it's awaiting review
 bounty balance                  # Balance: 30 pts (30 awaiting review)
 bounty history
 bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # the partner
+bounty inbox add call the dentist                                             # capture now, no points yet
+bounty inbox ls | file 4 -p 10 --due "tomorrow 9:00" | rm 4                  # decide later
 bounty offers send "Walk the dog" -p 20 --penalty 8                          # the partner: offer a task
 bounty offers ls | accept 3 -p 25 | decline 3 --note "not this week"          # you answer
 bounty invites add Sam                                                        # a link anyone can use to offer you tasks

@@ -197,7 +197,45 @@ function taskItem(t, { review = false } = {}) {
   return li;
 }
 
+// --- inbox: capture now, points later ---------------------------------------------------------------
+
+async function loadInbox() {
+  const owner = state.me.role === "owner";
+  $("#captureForm").hidden = !owner;
+  const items = owner ? await api("GET", "/api/capture") : [];
+  const ul = $("#inboxList");
+  ul.hidden = !items.length;
+  ul.replaceChildren(...items.map((i) => {
+    const pts = h("input", { type: "number", min: "0.01", step: "any", placeholder: "pts", class: "pts", "aria-label": `Points for ${i.text}` });
+    const file = run(async () => {
+      if (!pts.value) { pts.focus(); throw new Error("Set the points first."); }
+      await api("POST", `/api/capture/${i.id}/file`, { points: Number(pts.value) });
+      await reload();
+    });
+    pts.addEventListener("keydown", (e) => { if (e.key === "Enter") file(e); });
+    return h("li", { class: "task inbox" }, h("span", {}),
+      h("div", { class: "body" }, h("div", { class: "title" }, i.text),
+        h("div", { class: "actions" }, pts, h("button", { class: "primary", onclick: file }, "Add"),
+          h("button", { class: "ghost", onclick: run(async () => { await api("DELETE", `/api/capture/${i.id}`); await loadInbox(); }) }, "Discard"))));
+  }));
+}
+
+$("#captureForm").addEventListener("submit", run(async (e) => {
+  const input = $("#captureInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  try {
+    await api("POST", "/api/capture", { text, idem_key: crypto.randomUUID() });
+  } catch (err) {
+    input.value = text; // keep what was typed
+    throw err;
+  }
+  await loadInbox();
+}));
+
 async function loadTasks() {
+  loadInbox().catch((e) => toast(e.message));
   const [active, finished, facets] = await Promise.all([
     api("GET", "/api/tasks?status=active"),
     api("GET", "/api/tasks?" + new URLSearchParams({ status: "approved" })),
