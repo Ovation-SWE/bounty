@@ -4,7 +4,7 @@
 
 import { get, post } from "../lib/api.js";
 import { canCheck, canUndo, complete, remove, save, undo } from "../lib/actions.js";
-import { changed, isOwner, state } from "../lib/store.js";
+import { changed, reviews, state } from "../lib/store.js";
 import { $, add, ask, fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
 import { repeatPicker } from "./repeat.js";
 
@@ -64,7 +64,7 @@ const field = (label, input, cls = "") => h("label", { class: `field ${cls}` }, 
 // --- task ---------------------------------------------------------------------------------------------
 
 function taskView(t, focus) {
-  const editable = isOwner() && t.status === "open";
+  const editable = t.userId === state.me.id && t.status === "open";
   const statusText = { open: t.overdue ? "Overdue" : "Open", done: "Awaiting review", approved: "Done", rejected: "Rejected", archived: "Archived" }[t.status];
   const wrap = h("div", { class: "detail-body" }, head(statusText,
     h("span", { class: "chip static" }, `${fmtPts(t.points)} pts`)));
@@ -119,7 +119,7 @@ function taskView(t, focus) {
         icon("check"), " Finish") : null,
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "danger", onclick: run(async () => { if (await remove(t)) closeDetail(); }) }, icon("trash"), " Delete")),
-    state.hasPartner ? h("p", { class: "muted small" }, "Easing a penalty, moving the due time later or deleting goes to your partner to approve.") : null);
+    state.account.hasPartner ? h("p", { class: "muted small" }, `Easing a penalty, moving the due time later or deleting goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null);
   if (focus === "title") title.focus();
   return wrap;
 }
@@ -129,7 +129,7 @@ function fact(label, value) {
 }
 
 function reviewActions(t) {
-  if (!(state.me.role === "partner" && t.status === "done")) return "";
+  if (!(reviews(t.userId) && t.status === "done")) return "";
   const note = h("textarea", { rows: 2, placeholder: "Note (optional)", "aria-label": "Note" });
   return h("div", { class: "decide" }, note, h("div", { class: "row" },
     h("button", { type: "button", class: "primary", onclick: run(async () => {
@@ -154,7 +154,7 @@ function offerView(o) {
       ...fact("Declined because", o.declineNote)),
     o.notes ? h("p", { class: "notes" }, o.notes) : null);
   if (o.status !== "pending") return wrap;
-  if (isOwner()) {
+  if (o.toUserId === state.me.id) {
     const pts = h("input", { type: "number", min: "0.01", step: "any", value: o.points, inputmode: "decimal" });
     const note = h("textarea", { rows: 2, placeholder: "Note, if you decline", "aria-label": "Note" });
     add(wrap, h("div", { class: "decide" }, field("Points if you accept", pts),
@@ -166,7 +166,7 @@ function offerView(o) {
         await post(`/api/offers/${o.id}/decline`, { note: note.value });
         toast("Declined"); closeDetail(); await changed();
       }) }, "Decline"))));
-  } else {
+  } else if (o.fromUserId === state.me.id) {
     add(wrap, h("div", { class: "row" }, h("button", { type: "button", class: "ghost", onclick: run(async () => {
       await post(`/api/offers/${o.id}/withdraw`); toast("Withdrawn"); closeDetail(); await changed();
     }) }, "Withdraw offer")));
@@ -181,7 +181,7 @@ function changeView(c) {
     h("h2", { class: "detail-title" }, c.title), h("p", {}, c.summary),
     c.note ? h("p", { class: "muted" }, `Note: ${c.note}`) : null);
   if (c.status !== "pending") return wrap;
-  if (state.me.role === "partner") {
+  if (reviews(c.userId)) {
     const note = h("textarea", { rows: 2, placeholder: "Note (optional)", "aria-label": "Note" });
     const decide = (how, msg) => run(async () => {
       await post(`/api/changes/${c.id}/${how}`, { note: note.value }); toast(msg); closeDetail(); await changed();
@@ -189,8 +189,8 @@ function changeView(c) {
     add(wrap, h("div", { class: "decide" }, note, h("div", { class: "row" },
       h("button", { type: "button", class: "primary", onclick: decide("approve", "Approved") }, "Approve"),
       h("button", { type: "button", class: "danger", onclick: decide("deny", "Denied") }, "Deny"))));
-  } else {
-    add(wrap, h("p", { class: "muted" }, "Waiting for your partner."), h("div", { class: "row" },
+  } else if (c.userId === state.me.id) {
+    add(wrap, h("p", { class: "muted" }, `Waiting for ${state.account.reviewer?.name || "your reviewer"}.`), h("div", { class: "row" },
       h("button", { type: "button", class: "ghost", onclick: run(async () => {
         await post(`/api/changes/${c.id}/cancel`); toast("Cancelled"); closeDetail(); await changed();
       }) }, "Cancel request")));

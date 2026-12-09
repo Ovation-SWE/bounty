@@ -9,18 +9,19 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `db.py`: the SQLite store; points are stored as integer hundredths.
   - `migrations.py`: schema changes as numbered steps (`PRAGMA user_version`). Add a step; never edit a shipped one or `db_schema.py`.
   - `summary.py`: `GET /api/summary`, the wallet and every count the app's chrome shows, in one call. Its `rev` moves on any write.
-  - `ledger.py`: append-only entries; the balance is their sum.
+  - `members.py`: members, the admin, reviewer links, and who may see whose data (`target`, `can_view`). Every owned row has a `user_id`; filter every query by it.
+  - `ledger.py`: append-only entries; a member's balance is the sum of their own entries.
   - `tasks.py`: the task lifecycle.
   - `quick.py`: the one-line task parser, the one place that reads "gym mon wed fri 6pm 40p".
   - `streaks.py`: streaks and history per repeating task, read from the tasks.
-  - `changes.py`: edits that ease a penalty wait for the partner. Route every owner edit and delete through it, not `tasks.update` / `tasks.delete` directly.
-  - `inbox.py`: quick capture, filed into tasks once the owner sets points.
-  - `offers.py`: offers from the partner and invite links, accepted into tasks.
+  - `changes.py`: edits that ease a penalty wait for the member's reviewer. Route every task edit and delete through it, not `tasks.update` / `tasks.delete` directly.
+  - `inbox.py`: quick capture, filed into tasks once the member sets points.
+  - `offers.py`: offers from other members and invite links, accepted into tasks.
   - `recur.py`: repeat rules.
-  - `scheduler.py`: penalties, reminders and the next round of repeating tasks, once a minute.
-  - `apps.py`: pairing and spends.
+  - `scheduler.py`: penalties, reminders and the next round of repeating tasks, once a minute, per member.
+  - `apps.py`: pairing and spends. An app belongs to the member who approved it.
   - `auth.py`: users, sessions, tokens.
-  - `notify.py`: ntfy, web push and stored notifications.
+  - `notify.py`: ntfy, web push and stored notifications, addressed to a member.
   - `cli.py`: the `bounty` CLI.
   - `static/`: the web app (plain ES modules, no build step). `app.js` is the shell; `lib/` holds the API client, state, router and helpers (`h()`, `fill()`); `components/` the task row, detail pane, quick add, command palette and repeat picker; `views/` one file per screen. Add every new module to `SHELL` in `sw.js` (`tests/test_static.py` checks). `capture-queue.js` is the offline capture queue; its tests are `tests/capture_queue.test.mjs` (run by pytest when node is installed).
 - `scripts/bench.py`: seeds ~20k tasks and times the app's calls. Run it on the NAS for real numbers.
@@ -35,7 +36,8 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 - **Spends are always accepted**, even when they push the balance below zero. Only apps gate usage. Offline usage has already happened.
 - **The `/api/v1` API stays additive.** Phones and apps lag behind, so add fields and endpoints rather than changing existing ones. Raise `API_VERSION` only for a change old SDKs can't read.
 - **App tokens (`bty_app_`) only reach `/api/v1`. User tokens (`bty_usr_`) only reach `/api/*`. Invite tokens (`bty_inv_`) only reach `/api/inbox/{token}`.**
-- **Only the partner can attach a penalty to an offer.** Offers never touch the ledger or the task list until the owner accepts.
+- **Wallets are separate.** A member sees their own data; a reviewer also sees (reads, reviews) the members they review; nobody sees anything else. Reads take an optional `member` (user id) for a reviewer; writes check access by the row's `user_id`.
+- **Only the recipient's reviewer can attach a penalty to an offer.** Offers never touch the ledger or the task list until the recipient accepts.
 - **CLI parity.** Every user-facing feature in the web app has a `bounty` command, with `--json` output (one document on stdout).
 - **User text goes through `textContent`** in the web app (the `h()` helper). Never use `innerHTML` with data.
 

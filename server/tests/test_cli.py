@@ -54,7 +54,7 @@ def test_parse_due():
 
 def test_every_command_has_help():
     text = cli.parser().format_help()
-    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "changes", "streaks", "balance", "serve"):
+    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "changes", "streaks", "balance", "serve", "members", "reviewer"):
         assert c in text
 
 
@@ -70,7 +70,7 @@ def test_cli_offers(run, app):
     assert r["task"]["points"] == 20 and r["task"]["offeredBy"] == "Sam"
     assert run("offers", "ls")[1] == []
     code, err = run("offers", "send", "x", "-p", "5")
-    assert code == 4  # the owner can't send offers; they add a task
+    assert code == 2 and "who the offer is for" in err["error"]  # nobody else here yet: they add a task
     assert run("invites", "revoke", str(inv["id"]))[0] == 0
 
 
@@ -169,3 +169,37 @@ def test_cli_summary(run):
     run("add", "Late", "-p", "4", "--due", "2020-01-01T09:00:00Z")
     code, s = run("summary")
     assert code == 0 and s["counts"]["overdue"] == 1 and "wallet" in s
+
+
+def test_cli_members_reviewers_and_member_flag(run, monkeypatch):
+    run("setup", "me")
+    monkeypatch.setenv("BOUNTY_PASSWORD", "bob-pass-1")
+    code, bob = run("members", "add", "bob")
+    assert code == 0 and bob["role"] == "member"
+    run("members", "add", "temp")
+    assert [m["name"] for m in run("members", "ls")[1]] == ["me", "bob", "temp"]
+    assert run("members", "rm", "temp")[1]["ok"] is True
+    code, t = run("add", "Gym", "-p", "20")
+    run("done", str(t["id"]))
+
+    # bob logs in, and once he's my reviewer reads, reviews and fines through --member
+    assert run("login", "bob")[0] == 0
+    assert run("reviewer", "show")[1]["reviewer"] is None
+    assert run("balance")[1]["balance"] == 0  # his own wallet
+    assert run("--member", "me", "ls")[0] == 4  # he doesn't review me yet
+    monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
+    run("login", "me")
+    assert run("reviewer", "set", "bob")[1]["reviewer"]["name"] == "bob"
+    code, t2 = run("add", "Taxes", "-p", "5")
+    run("done", str(t2["id"]))
+    monkeypatch.setenv("BOUNTY_PASSWORD", "bob-pass-1")
+    run("login", "bob")
+    assert [m["name"] for m in run("reviewer", "show")[1]["reviewees"]] == ["me"]
+    assert [x["title"] for x in run("--member", "me", "ls", "--all")[1]] == ["Taxes", "Gym"]
+    assert [x["title"] for x in run("review", "ls")[1]] == ["Taxes"]
+    assert run("review", "approve", str(t2["id"]))[1]["task"]["status"] == "approved"
+    assert run("--member", "me", "adjust", "--", "-5", "late")[1]["balance"] == 20
+    assert run("--member", "me", "balance")[1]["balance"] == 20 and run("balance")[1]["balance"] == 0
+    code, o = run("offers", "send", "Walk", "-p", "3", "--penalty", "1")  # to the one member he reviews
+    assert code == 0 and o["penalty"] == 1
+    assert run("--member", "nobody", "ls")[0] == 1

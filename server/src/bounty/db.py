@@ -98,3 +98,18 @@ class Store:
 
     def settings(self) -> dict:
         return {r["key"]: json.loads(r["value"]) for r in self.all("SELECT key, value FROM settings")}
+
+    # --- each person's own settings (timezone, reminderMinutes, ntfyTopic) ---------------------------
+
+    def user_setting(self, user_id: int | None, key: str, default=None):
+        if user_id is None:
+            return default
+        row = self.one("SELECT value FROM user_settings WHERE user_id = ? AND key = ?", user_id, key)
+        return json.loads(row["value"]) if row else default
+
+    def set_user_setting(self, user_id: int, key: str, value) -> None:
+        if value is None:
+            self.run("DELETE FROM user_settings WHERE user_id = ? AND key = ?", user_id, key)
+        else:
+            self.run("INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) "
+                     "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value", user_id, key, json.dumps(value))

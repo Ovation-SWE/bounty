@@ -2,6 +2,7 @@
 
 Talks to a Bounty server over HTTP. The server URL and your login live in ~/.config/bounty/cli.json
 (override with BOUNTY_URL and BOUNTY_TOKEN). With --json, stdout holds exactly one JSON document.
+A reviewer adds `--member NAME` to read (and review, adjust, add tasks to) the lists of a member they review.
 """
 
 import argparse
@@ -46,7 +47,11 @@ class Api:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.http = httpx.Client(base_url=self.url, headers=headers, timeout=30)
 
+    member: int | None = None  # with --member: whose lists to read (a member you review); the server checks
+
     def __call__(self, method: str, path: str, **kw):
+        if self.member is not None:
+            kw["params"] = {**(kw.get("params") or {}), "member": self.member}
         try:
             r = self.http.request(method, path, **kw)
         except httpx.HTTPError as e:
@@ -66,7 +71,19 @@ def api(args) -> Api:
     cfg = load_config()
     url = args.url or os.environ.get("BOUNTY_URL") or cfg.get("url") or DEFAULT_URL
     token = os.environ.get("BOUNTY_TOKEN") or cfg.get("token")
-    return Api(url, token)
+    a = Api(url, token)
+    a.member = None
+    if getattr(args, "member", None):
+        a.member = find_member(a, args.member)["id"]
+    return a
+
+
+def find_member(a: Api, who: str) -> dict:
+    """A member by name (or id), from the server's member list."""
+    for m in a("GET", "/api/members"):
+        if m["name"].lower() == who.strip().lower() or str(m["id"]) == who.strip():
+            return m
+    raise CliError(f"No member called {who}. `bounty members ls` lists them.")
 
 
 def out(args, value, text: str | None = None) -> None:
@@ -171,7 +188,7 @@ def cmd_setup(args):
     a = api(args)
     r = a("POST", "/api/setup", json={"name": args.name, "password": _password("Choose a password: ")})
     save_config({**load_config(), "url": a.url, "token": r["token"]})
-    out(args, r["user"], f"Bounty is set up. You're logged in as {r['user']['name']} (owner).")
+    out(args, r["user"], f"Bounty is set up. You're logged in as {r['user']['name']} (admin).")
 
 
 def cmd_login(args):
@@ -203,14 +220,14 @@ def cmd_edit(args):
     t = api(args)("PATCH", f"/api/tasks/{args.id}", json=task_fields(args))
     text = fmt_task(t)
     if t["change"]:
-        text += f"\nWaiting for your partner: {t['change']['summary']}  (change request #{t['change']['id']})"
+        text += f"\nWaiting for your reviewer: {t['change']['summary']}  (change request #{t['change']['id']})"
     out(args, t, text)
 
 
 def cmd_rm(args):
     r = api(args)("DELETE", f"/api/tasks/{args.id}")
     out(args, r, f"Removed #{args.id}." if r["deleted"]
-        else f"Asked your partner to delete #{args.id} (change request #{r['change']['id']}). It stays until they approve.")
+        else f"Asked your reviewer to delete #{args.id} (change request #{r['change']['id']}). It stays until they approve.")
 
 
 DOTS = {"hit": "●", "late": "◐", "miss": "○", "rejected": "✕"}
@@ -285,7 +302,11 @@ def cmd_undo(args):
 
 
 def cmd_review_ls(args):
-    ts = api(args)("GET", "/api/tasks", params={"status": "done"})
+    a = api(args)
+    if a.member is not None:  # one member's checked-off tasks
+        ts = a("GET", "/api/tasks", params={"status": "done"})
+    else:  # everything waiting for you, across the members you review
+        ts = a("GET", "/api/review")["tasks"]
     out(args, ts, "\n".join(fmt_task(t) for t in ts) or "Nothing to review.")
 
 
@@ -321,6 +342,8 @@ def cmd_offers_send(args):
     d.pop("repeat", None)
     if args.idem_key:
         d["idem_key"] = args.idem_key
+    if args.to:
+        d["to"] = args.to
     o = api(args)("POST", "/api/offers", json=d)
     out(args, o, f"Offered: {fmt_offer(o)}")
 
@@ -514,7 +537,52 @@ def cmd_apps_revoke(args):
 
 def cmd_partner_add(args):
     u = api(args)("POST", "/api/users", json={"name": args.name, "password": _password(f"Password for {args.name}: ")})
-    out(args, u, f"{u['name']} is now your accountability partner.")
+    out(args, u, f"{u['name']} is a member now, and your reviewer.")
+
+
+def fmt_member(m: dict) -> str:
+    return (f"#{m['id']:<3} {m['name']:<16} {m['role']:<7}"
+            + (f"  reviewed by {m['reviewer']['name']}" if m["reviewer"] else ""))
+
+
+def cmd_members_ls(args):
+    ms = api(args)("GET", "/api/members")
+    out(args, ms, "\n".join(fmt_member(m) for m in ms))
+
+
+def cmd_members_add(args):
+    m = api(args)("POST", "/api/members", json={"name": args.name, "password": _password(f"Password for {args.name}: ")})
+    out(args, m, f"Added {m['name']}. They log in with that name and password.")
+
+
+def cmd_members_rm(args):
+    a = api(args)
+    m = find_member(a, args.name)
+    a("DELETE", f"/api/members/{m['id']}")
+    out(args, {"ok": True, "id": m["id"]}, f"Removed {m['name']}.")
+
+
+def fmt_me(me: dict) -> str:
+    lines = [f"You are {me['user']['name']}" + (" (admin)." if me["isAdmin"] else "."),
+             f"Your reviewer: {me['reviewer']['name']}" if me["reviewer"] else "You have no reviewer."]
+    if me["reviewees"]:
+        lines.append("You review: " + ", ".join(m["name"] for m in me["reviewees"]))
+    return "\n".join(lines)
+
+
+def cmd_reviewer_show(args):
+    me = api(args)("GET", "/api/me")
+    out(args, me, fmt_me(me))
+
+
+def cmd_reviewer_set(args):
+    me = api(args)("PUT", "/api/reviewer", json={"reviewer": args.name})
+    out(args, me, fmt_me(me))
+
+
+def cmd_reviewer_clear(args):
+    me = api(args)("DELETE", "/api/reviewer")
+    out(args, me, fmt_me(me))
 
 
 def cmd_settings_get(args):
@@ -556,6 +624,7 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bounty", description="Finish tasks to earn points; spend them in your apps.")
     p.add_argument("--json", action="store_true", help="print one JSON document")
     p.add_argument("--url", help=f"Bounty server (default: saved, $BOUNTY_URL or {DEFAULT_URL})")
+    p.add_argument("--member", metavar="NAME", help="reviewers: act on the lists of a member you review")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
 
     def cmd(name, fn, help_):
@@ -576,7 +645,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to reach it over Tailscale")
     c.add_argument("--port", type=int, default=8777)
     c.add_argument("--data", help="data folder (default $BOUNTY_DATA or ~/.bounty)")
-    cmd("setup", cmd_setup, "create the owner account on a new server").add_argument("name")
+    cmd("setup", cmd_setup, "create the first account (the admin) on a new server").add_argument("name")
     cmd("login", cmd_login, "log in and save the session").add_argument("name")
     cmd("logout", cmd_logout, "end this session")
     add_task_args(cmd("add", cmd_add, "add a task"), new=True)
@@ -591,18 +660,19 @@ def parser() -> argparse.ArgumentParser:
     cmd("show", cmd_show, "show one task").add_argument("id", type=int)
     cmd("done", cmd_done, "check a task off and get its points").add_argument("id", type=int)
     cmd("undo", cmd_undo, "undo a check-off awaiting review").add_argument("id", type=int)
-    act = actions(cmd("review", None, "partner: review checked-off tasks"), "action")
-    act("ls", cmd_review_ls, "tasks waiting for review")
+    act = actions(cmd("review", None, "reviewer: review checked-off tasks of the members you review"), "action")
+    act("ls", cmd_review_ls, "tasks waiting for your review (all your members, or --member's)")
     for n, fn, h in (("approve", cmd_review_approve, "approve a task"),
                      ("reject", cmd_review_reject, "reject a task and take its points back")):
         a = act(n, fn, h)
         a.add_argument("id", type=int)
         a.add_argument("--note")
     act = actions(cmd("offers", None, "tasks other people offer you; you accept or decline"), "action")
-    act("ls", cmd_offers_ls, "offers waiting for you (or, for a partner, the ones you sent)")\
+    act("ls", cmd_offers_ls, "offers to you, and the ones you sent")\
         .add_argument("--all", action="store_true", help="every status")
-    a = act("send", cmd_offers_send, "partner: offer a task, optionally with a penalty")
+    a = act("send", cmd_offers_send, "offer another member a task (their reviewer may attach a penalty)")
     add_task_args(a, new=True)
+    a.add_argument("--to", help="who it's for (default: the one member you review)")
     a.add_argument("--idem-key", help="makes a retried send count once")
     a = act("accept", cmd_offers_accept, "accept an offer: it becomes a task")
     a.add_argument("id", type=int)
@@ -611,7 +681,7 @@ def parser() -> argparse.ArgumentParser:
     a = act("decline", cmd_offers_decline, "decline an offer")
     a.add_argument("id", type=int)
     a.add_argument("--note")
-    act("withdraw", cmd_offers_withdraw, "partner: take back an offer you sent").add_argument("id", type=int)
+    act("withdraw", cmd_offers_withdraw, "take back an offer you sent").add_argument("id", type=int)
     act = actions(cmd("invites", None, "links that let anyone offer you tasks"), "action")
     act("ls", cmd_invites_ls, "list invite links")
     act("add", cmd_invites_add, "make a link to share").add_argument("label", help="who it's for")
@@ -632,7 +702,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("balance", cmd_balance, "show your points")
     cmd("summary", cmd_summary, "points, what's due today and what needs you, in one line")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
-    c = cmd("adjust", cmd_adjust, "partner: give a bonus (+) or a fine (-)")
+    c = cmd("adjust", cmd_adjust, "reviewer (with --member): give a bonus (+) or a fine (-)")
     c.add_argument("points", type=float)
     c.add_argument("note")
     act = actions(cmd("apps", None, "paired apps that spend your points"), "action")
@@ -642,21 +712,29 @@ def parser() -> argparse.ArgumentParser:
     act("revoke", cmd_apps_revoke, "stop an app from spending").add_argument("id", type=int)
     cmd("streaks", cmd_streaks, "how well each repeating task is going")\
         .add_argument("--all", action="store_true", help="include repeats that have ended")
-    act = actions(cmd("changes", None, "edits to a penalised task that your partner has to approve"), "action")
+    act = actions(cmd("changes", None, "edits to a penalised task that your reviewer has to approve"), "action")
     act("ls", cmd_changes_ls, "requests waiting for a decision").add_argument("--all", action="store_true")
-    for n, fn, h in (("approve", cmd_changes_approve, "partner: allow the change"),
-                     ("deny", cmd_changes_deny, "partner: refuse the change")):
+    for n, fn, h in (("approve", cmd_changes_approve, "reviewer: allow the change"),
+                     ("deny", cmd_changes_deny, "reviewer: refuse the change")):
         a = act(n, fn, h)
         a.add_argument("id", type=int)
         a.add_argument("--note")
-    act("cancel", cmd_changes_cancel, "owner: withdraw your request").add_argument("id", type=int)
-    act = actions(cmd("partner", None, "your accountability partner"), "action")
-    act("add", cmd_partner_add, "create the partner's account").add_argument("name")
-    act = actions(cmd("settings", None, "server settings (ntfy, reminders, push)"), "action")
+    act("cancel", cmd_changes_cancel, "withdraw your own request").add_argument("id", type=int)
+    act = actions(cmd("members", None, "the people on this Bounty, each with their own wallet"), "action")
+    act("ls", cmd_members_ls, "list members and who reviews whom")
+    act("add", cmd_members_add, "admin: create a member's account").add_argument("name")
+    act("rm", cmd_members_rm, "admin: remove a member who has no data of their own").add_argument("name")
+    act = actions(cmd("reviewer", None, "who reviews what you check off"), "action")
+    act("show", cmd_reviewer_show, "your reviewer, and the members you review")
+    act("set", cmd_reviewer_set, "make another member your reviewer").add_argument("name")
+    act("clear", cmd_reviewer_clear, "have no reviewer (not while they still have something of yours to decide)")
+    act = actions(cmd("partner", None, "older name for a reviewer"), "action")
+    act("add", cmd_partner_add, "admin: create a member's account and make them your reviewer").add_argument("name")
+    act = actions(cmd("settings", None, "your settings (timezone, reminders, ntfy topic) and the server's"), "action")
     act("get", cmd_settings_get, "show settings")
-    a = act("set", cmd_settings_set, "change a setting ('' clears it)")
-    a.add_argument("key", choices=["ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken", "publicUrl",
-                                   "reminderMinutes", "vapidSubject", "timezone"])
+    a = act("set", cmd_settings_set, "change a setting ('' clears it); server-wide ones are the admin's")
+    a.add_argument("key", choices=["timezone", "reminderMinutes", "ntfyTopic", "ntfyServer", "ntfyToken", "publicUrl",
+                                   "vapidSubject", "ntfyOwnerTopic", "ntfyPartnerTopic"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
     act("test", cmd_notify_test, "send yourself a test notification")

@@ -6,7 +6,7 @@ A rule is one short string:
     weekly:MO,WE,FR  on these weekdays
     monthly:15       on this day of the month (the last day in shorter months)
 
-The next occurrence keeps the wall-clock time of the previous one in the owner's timezone, so "Monday 6pm"
+The next occurrence keeps the wall-clock time of the previous one in the member's timezone, so "Monday 6pm"
 stays Monday 6pm across midnight UTC and clock changes. Without a timezone it keeps the offset it was given in.
 """
 

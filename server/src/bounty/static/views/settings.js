@@ -1,14 +1,14 @@
 // Settings as sub-pages: a list on a phone (tap in, back out), list and page side by side on a wide screen.
 
-import { del, get, patch, post } from "../lib/api.js";
+import { api, del, get, patch, post } from "../lib/api.js";
 import { go, link } from "../lib/router.js";
 import { prefs, setPref } from "../lib/prefs.js";
-import { isOwner, state } from "../lib/store.js";
+import { isAdmin, state } from "../lib/store.js";
 import { add, ask, fill, h, icon, run, showOnce, toast } from "../lib/ui.js";
 
 const PAGES = [
   ["account", "Account", "user"],
-  ["members", "Partner and invites", "user"],
+  ["members", "Members", "user"],
   ["notifications", "Notifications", "bell"],
   ["appearance", "Appearance", "sidebar"],
   ["apps", "Apps", "apps"],
@@ -40,17 +40,20 @@ export default {
 // --- account ------------------------------------------------------------------------------------------
 
 async function account(el) {
-  const owner = isOwner();
+  const a = state.account;
   fill(el, h("div", { class: "card" },
     h("h3", {}, state.me.name),
-    h("p", { class: "muted" }, owner ? "Owner: you earn and spend the points." : "Accountability partner: you review tasks and can offer new ones."),
+    h("p", { class: "muted" }, (isAdmin() ? "Admin: you add and remove members. " : "") + "You earn and spend your own points."
+      + (a.reviewer ? ` ${a.reviewer.name} reviews what you check off.` : "")
+      + (a.reviewees.length ? ` You review ${a.reviewees.map((m) => m.name).join(", ")}.` : "")),
     h("button", { type: "button", class: "ghost", onclick: run(hooks.logout) }, "Log out")));
-  if (owner) add(el, await serverSettings(["timezone", "publicUrl"], "Server"));
+  add(el, await serverSettings(["timezone"], "You"));
+  if (isAdmin()) add(el, await serverSettings(["publicUrl"], "Server"));
 }
 
 const LABELS = {
-  ntfyServer: ["ntfy server", "https://ntfy.sh"], ntfyOwnerTopic: ["Your ntfy topic", "a long random name"],
-  ntfyPartnerTopic: ["Partner's ntfy topic", ""], ntfyToken: ["ntfy access token", ""],
+  ntfyServer: ["ntfy server", "https://ntfy.sh"], ntfyTopic: ["Your ntfy topic", "a long random name"],
+  ntfyToken: ["ntfy access token", ""],
   reminderMinutes: ["Remind me before due (minutes)", "60"], timezone: ["Timezone", "America/Denver"],
   publicUrl: ["Bounty's address for links", "http://nas.tailnet.ts.net:8777"],
 };
@@ -71,42 +74,66 @@ async function serverSettings(keys, title) {
   return f;
 }
 
-// --- partner and invites ------------------------------------------------------------------------------
+// --- members, your reviewer, invites ------------------------------------------------------------------
 
 async function members(el) {
-  const owner = isOwner();
-  const users = await get("/api/users");
-  const partner = users.find((u) => u.role === "partner");
-  const card = h("div", { class: "card" }, h("h3", {}, "Accountability partner"));
-  if (partner) {
-    add(card, h("p", {}, `${partner.name} reviews your finished tasks.`),
-      owner ? h("button", { type: "button", class: "danger", onclick: run(async () => {
-        if (!(await ask({ title: `Remove ${partner.name} as your partner?`, ok: "Remove", danger: true }))) return;
-        await del(`/api/users/${partner.id}`); await hooks.restart();
-      }) }, "Remove partner") : null);
-  } else {
-    add(card, h("p", { class: "muted" }, "Nobody yet. A partner approves or rejects what you check off; rejected tasks lose their points."));
-    if (owner) {
-      const f = h("form", { class: "fields" },
-        h("label", { class: "field" }, h("span", {}, "Name"), h("input", { name: "name", required: true })),
-        h("label", { class: "field" }, h("span", {}, "Password"), h("input", { name: "password", type: "password", minlength: "8", required: true, autocomplete: "new-password" })),
-        h("div", { class: "row wide" }, h("button", { class: "primary" }, "Add partner")));
-      f.addEventListener("submit", run(async () => {
-        const d = new FormData(f);
-        await post("/api/users", { name: d.get("name"), password: d.get("password") });
-        toast("Partner added. They can log in here with that name and password.");
-        await hooks.restart();
-      }));
-      add(card, f);
-    }
+  const self = { member: null };
+  const all = await get("/api/members", self);
+  const a = state.account;
+  const others = all.filter((m) => m.id !== state.me.id);
+
+  // your reviewer: anyone else; they approve or reject what you check off
+  const pick = h("select", { name: "reviewer", "aria-label": "Your reviewer" },
+    h("option", { value: "" }, "Nobody"), ...others.map((m) => h("option", { value: String(m.id) }, m.name)));
+  pick.value = a.reviewer ? String(a.reviewer.id) : "";
+  const save = h("button", { type: "button", class: "primary", onclick: run(async () => {
+    if (pick.value) await api_put(Number(pick.value));
+    else await del("/api/reviewer");
+    toast(pick.value ? "Saved" : "You have no reviewer now");
+    await hooks.restart();
+  }) }, "Save");
+  const reviewerCard = h("div", { class: "card" }, h("h3", {}, "Your reviewer"),
+    h("p", { class: "muted" }, a.reviewer
+      ? `${a.reviewer.name} approves or rejects what you check off (a rejection takes the points back), decides your change requests, and gives bonuses and fines.`
+      : "Nobody yet. A reviewer approves or rejects what you check off; rejected tasks lose their points."),
+    others.length ? h("div", { class: "row" }, pick, save)
+      : h("p", { class: "muted small" }, isAdmin() ? "Add a member below first." : "There's nobody else here yet."));
+  fill(el, reviewerCard);
+  if (a.reviewees.length) {
+    add(el, h("div", { class: "card" }, h("h3", {}, "You review"),
+      h("ul", { class: "plain" }, a.reviewees.map((m) => h("li", {}, m.name))),
+      h("p", { class: "muted small" }, "Switch to their lists with the picker at the top. What they check off shows in Needs you.")));
   }
-  fill(el, card);
-  if (owner) add(el, await invites());
+
+  if (isAdmin()) {
+    const list = h("ul", { class: "plain" }, all.map((m) => h("li", {},
+      h("span", { class: "grow" }, m.name, h("span", { class: "muted small" },
+        (m.isAdmin ? " · admin" : "") + (m.reviewer ? ` · reviewed by ${m.reviewer.name}` : ""))),
+      m.isAdmin ? null : h("button", { type: "button", class: "danger", onclick: run(async () => {
+        if (!(await ask({ title: `Remove ${m.name}?`, body: "Only a member with no tasks, points or apps of their own can be removed.", ok: "Remove", danger: true }))) return;
+        await del(`/api/members/${m.id}`); toast(`Removed ${m.name}`); await hooks.restart();
+      }) }, "Remove"))));
+    const f = h("form", { class: "fields" },
+      h("label", { class: "field" }, h("span", {}, "Name"), h("input", { name: "name", required: true, autocomplete: "off" })),
+      h("label", { class: "field" }, h("span", {}, "Password"), h("input", { name: "password", type: "password", minlength: "8", required: true, autocomplete: "new-password" })),
+      h("div", { class: "row wide" }, h("button", { class: "primary" }, "Add member")));
+    f.addEventListener("submit", run(async () => {
+      const d = new FormData(f);
+      await post("/api/members", { name: d.get("name"), password: d.get("password") });
+      toast("Added. They can log in here with that name and password.");
+      await hooks.restart();
+    }));
+    add(el, h("div", { class: "card" }, h("h3", {}, "Members"),
+      h("p", { class: "muted" }, "Everyone here has their own tasks, wallet and apps."), list, f));
+  }
+  add(el, await invites());
 }
+
+const api_put = (reviewer) => api("PUT", "/api/reviewer", { reviewer });
 
 async function invites() {
   const card = h("div", { class: "card" }, h("h3", {}, "Invite links"),
-    h("p", { class: "muted" }, "Anyone with a link can offer you tasks, no account needed. Nothing reaches your list until you accept it, and only your partner can attach a penalty."));
+    h("p", { class: "muted" }, "Anyone with a link can offer you tasks, no account needed. Nothing reaches your list until you accept it, and only your reviewer can attach a penalty."));
   const list = h("ul", { class: "plain" });
   const draw = async () => {
     const ivs = (await get("/api/invites")).filter((i) => !i.revoked);
@@ -177,7 +204,8 @@ async function notifications(el) {
   }));
   fill(el, card);
   update().catch(() => {});
-  if (isOwner()) add(el, await serverSettings(["reminderMinutes", "ntfyServer", "ntfyOwnerTopic", "ntfyPartnerTopic", "ntfyToken"], "Reminders and ntfy"));
+  add(el, await serverSettings(["reminderMinutes", "ntfyTopic"], "Your reminders and ntfy"));
+  if (isAdmin()) add(el, await serverSettings(["ntfyServer", "ntfyToken"], "ntfy server (for everyone)"));
 }
 
 // --- appearance ---------------------------------------------------------------------------------------

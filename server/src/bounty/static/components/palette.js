@@ -3,10 +3,10 @@
 
 import { get } from "../lib/api.js";
 import { go } from "../lib/router.js";
-import { isOwner, state } from "../lib/store.js";
+import { isMine, state } from "../lib/store.js";
 import { fill, fmtPts, fmtWhen, h, icon } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
-import { openQuickAdd } from "./quickAdd.js";
+import { openOffer, openQuickAdd } from "./quickAdd.js";
 
 let dlg = null;
 
@@ -20,8 +20,9 @@ function commands() {
     ["Habits", "flame", () => go("habits")],
     ["Finished", "check", () => go("finished")],
     ["Settings", "gear", () => go("settings"), "g s"],
+    ["Offer a task to a member", "plus", () => openOffer()],
   ];
-  if (isOwner()) c.splice(2, 0, ["Inbox", "inbox", () => go("inbox"), "g i"]);
+  if (isMine()) c.splice(2, 0, ["Inbox", "inbox", () => go("inbox"), "g i"]);
   for (const p of state.facets.projects) c.push([`Project: ${p}`, "folder", () => go("project", p)]);
   for (const t of state.facets.tags) c.push([`Tag: #${t}`, "hash", () => go("tag", t)]);
   return c;
@@ -52,8 +53,8 @@ export function openPalette(initial = "") {
     const q = input.value.trim().toLowerCase();
     const cmds = commands().filter(([l]) => !q || l.toLowerCase().includes(q))
       .map(([label, ic, fn, key]) => ({ label, icon: ic, run: fn, hint: key }));
-    const add = q ? [{ label: `${isOwner() ? "Add" : "Offer"} “${input.value.trim()}”`, icon: "plus", run: () => openQuickAdd(input.value.trim()) }]
-      : [{ label: isOwner() ? "Add a task" : "Offer a task", icon: "plus", run: () => openQuickAdd(), hint: "q" }];
+    const add = q ? [{ label: `${isMine() ? "Add" : "Offer"} “${input.value.trim()}”`, icon: "plus", run: () => openQuickAdd(input.value.trim()) }]
+      : [{ label: isMine() ? "Add a task" : "Offer a task", icon: "plus", run: () => openQuickAdd(), hint: "q" }];
     items = q ? [...cmds.slice(0, 5), ...add] : [...add, ...cmds];
     sel = 0;
     draw();

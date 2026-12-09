@@ -12,7 +12,7 @@ Plain rules, no guessing. A word is taken only when it matches one of these exac
     daily  weekly  monthly  every day  every 2 days  every mon  every:2  weekly:MO,WE  monthly:15
     mon wed fri           two or more weekdays repeat weekly on those days
 
-Whatever is left is the title. Everything is read in the owner's timezone and returned as UTC.
+Whatever is left is the title. Everything is read in the member's timezone and returned as UTC.
 `parse_line` never raises on odd input: unknown words stay in the title.
 """
 

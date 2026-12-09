@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from bounty import scheduler
 from bounty.db import iso, now
+from conftest import uid
 
 
 def habit(owner, **kw):
@@ -44,7 +45,8 @@ def test_a_rejection_is_not_a_hit(owner, partner):
     owner.post(f"/api/tasks/{t['id']}/done")
     partner.post(f"/api/tasks/{t['id']}/reject", json={"note": "no"})
     owner.post(f"/api/tasks/{open_one(owner)['id']}/done")
-    s = partner.get("/api/streaks").json()[0]  # the partner sees the same
+    assert partner.get("/api/streaks").json() == []  # the partner's own: none
+    s = partner.get("/api/streaks", params={"member": uid(owner)}).json()[0]  # the owner's, as their reviewer
     assert s["outcomes"] == ["rejected", "hit"] and s["current"] == 1 and s["recent"] == {"hits": 1, "of": 2}
 
 

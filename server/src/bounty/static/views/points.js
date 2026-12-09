@@ -1,8 +1,9 @@
-// Points: the balance, a bonus or fine (the partner's, or yours with no partner), history, and paired apps.
+// Points: the balance, a bonus or fine (the reviewer's, or yours with no reviewer), history, and paired apps.
+// Each member has their own wallet; a reviewer looking at a member's lists sees (and adjusts) that member's.
 
-import { del, get, post } from "../lib/api.js";
+import { del, get, post, scoped } from "../lib/api.js";
 import { go } from "../lib/router.js";
-import { changed, isOwner, state } from "../lib/store.js";
+import { changed, isMine, reviewing, state } from "../lib/store.js";
 import { ask, fill, fmtPts, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { empty } from "./common.js";
 
@@ -17,7 +18,8 @@ export default {
     fill(main, 
       h("div", { class: "card balance-card" },
         h("div", { class: `big ${w.balance <= 0 ? "neg" : ""}` }, fmtPts(w.balance), h("span", { class: "unit" }, " pts")),
-        h("p", { class: "muted" }, w.canSpend ? "Spendable in your paired apps." : "Your apps are locked until you earn more."),
+        h("p", { class: "muted" }, reviewing() ? `${reviewing().name}'s points.` + (w.canSpend ? "" : " Their apps are locked.")
+          : w.canSpend ? "Spendable in your paired apps." : "Your apps are locked until you earn more."),
         w.pending ? h("p", { class: "pending" }, `${fmtPts(w.pending)} awaiting review`) : null),
       adjustForm(),
       h("div", { class: "seg", role: "tablist" },
@@ -30,14 +32,15 @@ export default {
 };
 
 function adjustForm() {
-  const allowed = state.me.role === "partner" || !state.hasPartner;
+  const who = reviewing();
+  const allowed = who || !state.account.hasPartner;
   if (!allowed) return null;
   const pts = h("input", { name: "points", type: "number", step: "any", placeholder: "+10 or −5", required: true, class: "pts", inputmode: "decimal", "aria-label": "Points" });
   const note = h("input", { name: "note", placeholder: "Why", required: true, "aria-label": "Why" });
-  const f = h("form", { class: "card" }, h("h3", {}, state.me.role === "partner" ? "Give a bonus or a fine" : "Adjust your points"),
+  const f = h("form", { class: "card" }, h("h3", {}, who ? `Give ${who.name} a bonus or a fine` : "Adjust your points"),
     h("div", { class: "row" }, pts, note, h("button", { class: "primary" }, "Apply")));
   f.addEventListener("submit", run(async () => {
-    await post("/api/ledger/adjust", { points: Number(pts.value), note: note.value });
+    await post(scoped("/api/ledger/adjust"), { points: Number(pts.value), note: note.value });
     f.reset();
     toast("Applied");
     await changed();
@@ -69,7 +72,7 @@ async function history(pane) {
 
 async function apps(pane) {
   const r = await get("/api/apps");
-  const owner = isOwner();
+  const owner = isMine();
   const redraw = async () => { await changed(); await apps(pane); };
   const code = h("input", { name: "code", inputmode: "numeric", pattern: "[0-9 ]{6,7}", placeholder: "123456", required: true, "aria-label": "Pairing code" });
   const pairForm = h("form", { class: "row" }, code, h("button", { class: "primary" }, "Approve"));

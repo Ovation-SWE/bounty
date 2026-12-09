@@ -1,3 +1,6 @@
+from conftest import uid
+
+
 def test_capture_then_file_as_a_task(owner):
     a = owner.post("/api/capture", json={"text": "  call   the dentist "}).json()
     assert a["text"] == "call the dentist" and a["status"] == "open"
@@ -37,10 +40,17 @@ def test_discard_and_validation(owner):
     assert owner.post("/api/capture/999/file", json={"points": 1}).status_code == 404
 
 
-def test_the_inbox_is_the_owners_alone(owner, partner, client):
+def test_each_member_has_their_own_inbox(owner, partner, client):
     assert client.post("/api/capture", json={"text": "x"}).status_code == 401
-    assert partner.post("/api/capture", json={"text": "x"}).status_code == 403
-    assert partner.get("/api/capture").status_code == 403
+    mine = owner.post("/api/capture", json={"text": "mine", "idem_key": "k-1"}).json()
+    theirs = partner.post("/api/capture", json={"text": "theirs 5p"}).json()
+    assert theirs["task"]["userId"] == uid(partner) and [i["text"] for i in owner.get("/api/capture").json()] == ["mine"]
+    assert partner.get("/api/capture").json() == []  # the 5p line became a task on the partner's own list
+    assert [t["title"] for t in partner.get("/api/tasks").json()] == ["theirs"] and owner.get("/api/tasks").json() == []
+    # nobody files, discards or replays someone else's item
+    assert partner.post(f"/api/capture/{mine['id']}/file", json={"points": 1}).status_code == 404
+    assert partner.delete(f"/api/capture/{mine['id']}").status_code == 404
+    assert partner.post("/api/capture", json={"text": "other", "idem_key": "k-1"}).status_code == 409
 
 
 def test_a_line_with_points_becomes_a_task_at_once(owner):
@@ -76,7 +86,7 @@ def test_preview_changes_nothing(owner, partner):
     r = owner.post("/api/parse", json={"text": "gym mon wed fri 6pm 40p"}).json()
     assert r["points"] == 40 and r["repeat"] == "weekly:MO,WE,FR" and r["title"] == "gym"
     assert owner.get("/api/tasks").json() == [] and owner.get("/api/capture").json() == []
-    assert partner.post("/api/parse", json={"text": "x"}).status_code == 403
+    assert partner.post("/api/parse", json={"text": "x 5p"}).json()["points"] == 5  # every member can preview
 
 
 def test_a_line_that_is_only_points_has_no_title_so_it_waits(owner):

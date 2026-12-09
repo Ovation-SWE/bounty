@@ -1,7 +1,7 @@
 // Today: what's overdue (with a one-tap "move to today"), what's due today by time, and what needs you.
 
 import { reschedule } from "../lib/actions.js";
-import { byDue, isOwner, openTasks, state } from "../lib/store.js";
+import { byDue, isMine, openTasks, state } from "../lib/store.js";
 import { ask, dayDiff, fill, h, run } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 
@@ -14,10 +14,10 @@ export default {
     const c = state.summary?.counts || {};
     const undated = open.filter((t) => !t.due).length;
 
-    const moveAll = overdue.length > 1 && isOwner()
+    const moveAll = overdue.length > 1 && isMine()
       ? h("button", { type: "button", class: "ghost small", onclick: run(async () => {
         if (!(await ask({ title: `Move ${overdue.length} overdue tasks to today?`,
-          body: state.hasPartner ? "Moving a penalised task later goes to your partner to approve." : "",
+          body: state.hasPartner ? "Moving a penalised task later goes to your reviewer to approve." : "",
           ok: "Move" }))) return;
         await reschedule(overdue, new Date());
       }) }, "Move all to today") : null;
@@ -30,7 +30,7 @@ export default {
       section("Overdue", overdue, { actions: moveAll, cls: "overdue" }),
       section(overdue.length ? "Today" : null, today, { when: "time" }),
       !overdue.length && !today.length
-        ? empty(isOwner() ? "Nothing due today. Press + to add a task." : "Nothing due today.") : null,
+        ? empty(isMine() ? "Nothing due today. Press + to add a task." : "Nothing due today.") : null,
       h("div", { class: "links" },
         undated ? linkRow("#anytime", "No date", { ico: "browse", count: undated }) : null,
         linkRow("#finished", "Finished", { ico: "check", count: c.doneToday ? `${c.doneToday} today` : null })));

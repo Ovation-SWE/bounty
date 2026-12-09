@@ -1,11 +1,13 @@
 // App state and the one refresh loop. The server's summary carries a revision that moves on any write;
 // the open-task list and facets are refetched only when it moved. Views re-render on "change".
 
-import { get } from "./api.js";
+import { get, setMember } from "./api.js";
 
 export const state = {
-  me: null,          // {id, name, role}
-  hasPartner: false,
+  me: null,          // {id, name, role}: role is "admin" or "member"
+  account: null,     // GET /api/me: {reviewer, reviewees, isAdmin, hasPartner}
+  viewing: null,     // whose lists are showing: your own id, or a member you review
+  hasPartner: false, // does the member whose lists these are have a reviewer?
   summary: null,     // GET /api/summary
   tasks: [],         // open and awaiting-review tasks (status=active)
   facets: { projects: [], tags: [] },
@@ -16,7 +18,30 @@ const listeners = new Set();
 export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = (what) => { for (const fn of listeners) fn(what); };
 
-export const isOwner = () => state.me?.role === "owner";
+/** Are these lists mine (not a member I'm reviewing)? */
+export const isMine = () => !state.viewing || state.viewing === state.me?.id;
+/** The member whose lists I'm looking at as their reviewer, or null. */
+export const reviewing = () => (isMine() ? null : state.account?.reviewees.find((m) => m.id === state.viewing) || null);
+/** Do I review this member? */
+export const reviews = (userId) => Boolean(state.account?.reviewees.some((m) => m.id === userId));
+export const isAdmin = () => state.me?.role === "admin";
+
+/** Take in GET /api/me and go back to the member I was viewing, if I still review them. */
+export function setAccount(me) {
+  state.me = me.user;
+  state.account = { reviewer: null, reviewees: [], isAdmin: me.user.role === "admin", ...me };
+  let v = null;
+  try { v = Number(localStorage.getItem("bountyViewing")) || null; } catch { /* fine */ }
+  view(reviews(v) ? v : me.user.id);
+}
+
+/** Show my own lists, or those of a member I review. */
+export function view(id) {
+  state.viewing = id;
+  setMember(id === state.me.id ? null : id);
+  state.hasPartner = id === state.me.id ? Boolean(state.account.hasPartner) : true;
+  try { localStorage.setItem("bountyViewing", id === state.me.id ? "" : String(id)); } catch { /* fine */ }
+}
 
 let inflight = null, lastData = 0;
 const STALE = 5 * 60000; // "overdue" moves with the clock, not with writes: refetch now and then anyway

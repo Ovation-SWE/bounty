@@ -3,7 +3,7 @@
 import { del, get, post } from "../lib/api.js";
 import { queued } from "../lib/capture.js";
 import { link } from "../lib/router.js";
-import { byDue, changed, isOwner, openTasks, state } from "../lib/store.js";
+import { byDue, changed, isMine, openTasks, state } from "../lib/store.js";
 import { fill, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 
@@ -15,7 +15,7 @@ export const browse = {
     const count = (fn) => open.filter(fn).length || null;
     fill(main, 
       h("nav", { class: "browse", "aria-label": "Lists" },
-        isOwner() ? linkRow("#inbox", "Inbox", { ico: "inbox", count: c.inbox || null }) : null,
+        isMine() ? linkRow("#inbox", "Inbox", { ico: "inbox", count: c.inbox || null }) : null,
         linkRow("#needs", "Needs you", { ico: "bell", count: c.needsYou || null }),
         linkRow("#anytime", "No date", { ico: "browse", count: c.undated || null }),
         linkRow("#habits", "Habits", { ico: "flame" }),
@@ -51,7 +51,7 @@ export const tag = filtered((t) => `#${t || ""}`, (t, tg) => t.tags.includes(tg)
 export const inbox = {
   title: () => "Inbox",
   async render(main) {
-    if (!isOwner()) { fill(main, empty("The inbox is the owner's.")); return; }
+    if (!isMine()) { fill(main, empty("The inbox is each member's own. Switch back to your lists to see yours.")); return; }
     const items = await get("/api/capture");
     const n = queued();
     fill(main, 

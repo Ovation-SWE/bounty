@@ -1,8 +1,8 @@
-"""Notifications to the owner or the partner.
+"""Notifications to a member.
 
-Every notification is stored (the Android app polls GET /api/notifications), then pushed to:
-  - ntfy: settings 'ntfyServer' (default https://ntfy.sh) + 'ntfyOwnerTopic' / 'ntfyPartnerTopic'
-  - web push: every browser subscription of a user with that role (VAPID keys made on first use)
+Every notification is stored for its member (the Android app polls GET /api/notifications), then pushed to:
+  - ntfy: the server's 'ntfyServer' (default https://ntfy.sh) + the member's own 'ntfyTopic'
+  - web push: every browser subscription of that member (VAPID keys made on first use)
 Delivery runs on a background thread and never fails the request that caused it.
 """
 
@@ -21,35 +21,38 @@ BACKGROUND = True  # tests set this to False to deliver inline
 transport: httpx.BaseTransport | None = None  # tests swap in a mock transport for ntfy
 
 
-def send(store: Store, role: str, title: str, body: str = "", url: str = "") -> int:
-    cur = store.run("INSERT INTO notifications (role, title, body, url, at) VALUES (?, ?, ?, ?, ?)",
-                    role, title, body, url, iso())
+def send(store: Store, user_id: int | None, title: str, body: str = "", url: str = "") -> int | None:
+    """Notify one member. With no one to tell (None), nothing happens."""
+    if user_id is None:
+        return None
+    cur = store.run("INSERT INTO notifications (user_id, title, body, url, at) VALUES (?, ?, ?, ?, ?)",
+                    user_id, title, body, url, iso())
     if BACKGROUND:
-        threading.Thread(target=_deliver, args=(store, role, title, body, url), daemon=True).start()
+        threading.Thread(target=_deliver, args=(store, user_id, title, body, url), daemon=True).start()
     else:
-        _deliver(store, role, title, body, url)
+        _deliver(store, user_id, title, body, url)
     return cur.lastrowid
 
 
-def since(store: Store, role: str, after: int = 0, limit: int = 50) -> list[dict]:
+def since(store: Store, user_id: int, after: int = 0, limit: int = 50) -> list[dict]:
     return [dict(r) for r in store.all(
-        "SELECT id, title, body, url, at FROM notifications WHERE role = ? AND id > ? ORDER BY id DESC LIMIT ?",
-        role, after, limit)]
+        "SELECT id, title, body, url, at FROM notifications WHERE user_id = ? AND id > ? ORDER BY id DESC LIMIT ?",
+        user_id, after, limit)]
 
 
-def _deliver(store: Store, role: str, title: str, body: str, url: str) -> None:
+def _deliver(store: Store, user_id: int, title: str, body: str, url: str) -> None:
     try:
-        _ntfy(store, role, title, body, url)
+        _ntfy(store, user_id, title, body, url)
     except Exception as e:  # noqa: BLE001 - delivery is best effort
         log.warning("ntfy delivery failed: %s", e)
     try:
-        _webpush(store, role, title, body, url)
+        _webpush(store, user_id, title, body, url)
     except Exception as e:  # noqa: BLE001
         log.warning("web push delivery failed: %s", e)
 
 
-def _ntfy(store: Store, role: str, title: str, body: str, url: str) -> None:
-    topic = store.setting("ntfyOwnerTopic" if role == "owner" else "ntfyPartnerTopic")
+def _ntfy(store: Store, user_id: int, title: str, body: str, url: str) -> None:
+    topic = store.user_setting(user_id, "ntfyTopic")
     if not topic:
         return
     server = (store.setting("ntfyServer") or "https://ntfy.sh").rstrip("/")
@@ -96,13 +99,16 @@ def subscribe(store: Store, user_id: int, sub: dict) -> None:
               endpoint, user_id, json.dumps(sub), iso())
 
 
-def unsubscribe(store: Store, endpoint: str) -> None:
-    store.run("DELETE FROM push_subs WHERE endpoint = ?", endpoint)
+def unsubscribe(store: Store, endpoint: str, user_id: int | None = None) -> None:
+    """Forget a subscription: a member's own (user_id), or any that the push service says is gone."""
+    if user_id is None:
+        store.run("DELETE FROM push_subs WHERE endpoint = ?", endpoint)
+    else:
+        store.run("DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?", endpoint, user_id)
 
 
-def _webpush(store: Store, role: str, title: str, body: str, url: str) -> None:
-    rows = store.all("SELECT p.endpoint, p.sub FROM push_subs p JOIN users u ON u.id = p.user_id WHERE u.role = ?",
-                     role)
+def _webpush(store: Store, user_id: int, title: str, body: str, url: str) -> None:
+    rows = store.all("SELECT endpoint, sub FROM push_subs WHERE user_id = ?", user_id)
     if not rows:
         return
     from pywebpush import WebPushException, webpush

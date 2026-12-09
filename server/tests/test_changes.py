@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from bounty import scheduler
 from bounty.db import iso, now
+from conftest import topic, uid
 
 
 def mk(owner, store, aged=True, **kw):
@@ -14,7 +15,7 @@ def mk(owner, store, aged=True, **kw):
 
 
 def test_lowering_the_penalty_waits_for_the_partner(owner, partner, store, ntfy_log):
-    store.set_setting("ntfyPartnerTopic", "pal-topic")
+    topic(partner, "pal-topic")
     t = mk(owner, store)
     r = owner.patch(f"/api/tasks/{t['id']}", json={"penalty": 0, "title": "Gym session"}).json()
     assert r["title"] == "Gym session" and r["penalty"] == 10  # the safe part applied, the penalty didn't
@@ -83,8 +84,10 @@ def test_no_gate_without_a_partner_or_an_exposure_or_in_the_grace_window(owner, 
 
 
 def test_partner_made_tasks_and_spawned_repeats_get_no_grace(owner, partner, store):
-    t = partner.post("/api/tasks", json={"title": "Dishes", "points": 10, "penalty": 8,
-                                         "due": iso(now() + timedelta(days=1)), "repeat": "daily"}).json()
+    t = partner.post("/api/tasks", params={"member": uid(owner)},  # the reviewer adds it to the owner's list
+                     json={"title": "Dishes", "points": 10, "penalty": 8,
+                           "due": iso(now() + timedelta(days=1)), "repeat": "daily"}).json()
+    assert t["userId"] == uid(owner)
     assert owner.patch(f"/api/tasks/{t['id']}", json={"penalty": 0}).json()["change"]  # brand new, but the partner's
     # the partner's own edits are never held
     assert partner.patch(f"/api/tasks/{t['id']}", json={"penalty": 0}).json()["change"] is None

@@ -25,7 +25,12 @@ def test_summary_counts_and_badges(owner, partner, store):
     assert s["wallet"]["balance"] == 5 and s["wallet"]["pending"] == 5
 
     p = partner.get("/api/summary").json()["counts"]
-    assert p["needsYou"] == 1 and p["inbox"] == 0 and p["offers"] == 1
+    assert p["needsYou"] == 1 and p["inbox"] == 0 and p["offersSent"] == 1 and p["toReview"] == 1
+    assert p["review"] == 0 and p["open"] == 0  # the partner's own lists are empty
+    # a reviewer can look at the member they review: their lists, their wallet; needsYou stays the reviewer's
+    me = owner.get("/api/me").json()["user"]["id"]
+    o = partner.get("/api/summary", params={"member": me}).json()
+    assert o["counts"]["open"] == 3 and o["wallet"]["balance"] == 5 and o["counts"]["needsYou"] == 1
 
 
 def test_rev_moves_on_writes_only(owner):
@@ -35,9 +40,10 @@ def test_rev_moves_on_writes_only(owner):
     assert owner.get("/api/summary").json()["rev"] != a
 
 
-def test_day_follows_the_owner_timezone(store):
-    store.set_setting("timezone", "America/Denver")
-    start, end = summary.day_bounds(store, datetime(2026, 12, 9, 3, 0, tzinfo=UTC))  # 8pm on the 8th in Denver
+def test_day_follows_the_members_timezone(owner, store):
+    owner.patch("/api/settings", json={"timezone": "America/Denver"})
+    me = owner.get("/api/me").json()["user"]["id"]
+    start, end = summary.day_bounds(store, me, datetime(2026, 12, 9, 3, 0, tzinfo=UTC))  # 8pm on the 8th in Denver
     assert start == "2026-12-08T07:00:00+00:00" and end == "2026-12-09T07:00:00+00:00"
 
 

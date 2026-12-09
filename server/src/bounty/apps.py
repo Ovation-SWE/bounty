@@ -2,7 +2,7 @@
 
 Pairing:
   1. the app calls POST /api/v1/pair {name} and shows the 6-digit code it gets back
-  2. you approve that code in Bounty (web, CLI)
+  2. a member approves that code in Bounty (web, CLI); the app then belongs to them and spends their points
   3. the app polls POST /api/v1/pair/{id}/claim and receives its token, once
 A pairing request expires after PAIR_TTL seconds.
 """
@@ -44,7 +44,7 @@ def pending_pairs(store: Store) -> list[dict]:
             if _live(r)]
 
 
-def approve(store: Store, code: str, approve: bool = True) -> dict:
+def approve(store: Store, user: dict, code: str, approve: bool = True) -> dict:
     code = code.strip().replace(" ", "")
     rows = [r for r in store.all("SELECT * FROM pairs WHERE code = ? AND status = 'pending'", code) if _live(r)]
     if not rows:
@@ -52,10 +52,11 @@ def approve(store: Store, code: str, approve: bool = True) -> dict:
     row = rows[0]
     with store.tx():
         if not approve:
-            store.run("UPDATE pairs SET status = 'denied' WHERE id = ?", row["id"])
+            store.run("UPDATE pairs SET status = 'denied', user_id = ? WHERE id = ?", user["id"], row["id"])
             return {"name": row["name"], "status": "denied"}
-        cur = store.run("INSERT INTO apps (name, created) VALUES (?, ?)", row["name"], iso())
-        store.run("UPDATE pairs SET status = 'approved', app_id = ? WHERE id = ?", cur.lastrowid, row["id"])
+        cur = store.run("INSERT INTO apps (user_id, name, created) VALUES (?, ?, ?)", user["id"], row["name"], iso())
+        store.run("UPDATE pairs SET status = 'approved', app_id = ?, user_id = ? WHERE id = ?", cur.lastrowid, user["id"],
+                  row["id"])
     return {"name": row["name"], "status": "approved", "appId": cur.lastrowid}
 
 
@@ -80,18 +81,19 @@ def claim(store: Store, pair_id: str) -> dict:
 
 
 def app_for(store: Store, token: str | None) -> dict | None:
+    """The app a token belongs to: {id, name, userId}. It reaches only that member's wallet."""
     if not token or not token.startswith(APP_PREFIX):
         return None
     row = store.one("SELECT * FROM apps WHERE token_hash = ? AND revoked = 0", token_hash(token))
     if not row:
         return None
     store.run("UPDATE apps SET last_seen = ? WHERE id = ?", iso(), row["id"])
-    return {"id": row["id"], "name": row["name"]}
+    return {"id": row["id"], "name": row["name"], "userId": row["user_id"]}
 
 
-def list_apps(store: Store) -> list[dict]:
+def list_apps(store: Store, user_id: int) -> list[dict]:
     out = []
-    for r in store.all("SELECT * FROM apps WHERE token_hash IS NOT NULL ORDER BY created"):
+    for r in store.all("SELECT * FROM apps WHERE user_id = ? AND token_hash IS NOT NULL ORDER BY created", user_id):
         spent = store.one("SELECT COALESCE(-SUM(points), 0) AS s FROM entries WHERE app_id = ? AND kind = 'spend'",
                           r["id"])["s"]
         out.append({"id": r["id"], "name": r["name"], "created": r["created"], "lastSeen": r["last_seen"],
@@ -99,8 +101,8 @@ def list_apps(store: Store) -> list[dict]:
     return out
 
 
-def revoke(store: Store, app_id: int) -> None:
-    if not store.run("UPDATE apps SET revoked = 1 WHERE id = ?", app_id).rowcount:
+def revoke(store: Store, user: dict, app_id: int) -> None:
+    if not store.run("UPDATE apps SET revoked = 1 WHERE id = ? AND user_id = ?", app_id, user["id"]).rowcount:
         raise AppError("No such app.", 404)
 
 
@@ -124,7 +126,7 @@ def spend(store: Store, app: dict, spends: list[dict]) -> dict:
                     at = iso(parse_time(at))
                 except ValueError:
                     raise AppError(f"Bad time {at!r}; use ISO 8601.") from None
-            if ledger.record(store, "spend", pts, app_id=app["id"], item=str(s.get("item") or ""),
+            if ledger.record(store, app["userId"], "spend", pts, app_id=app["id"], item=str(s.get("item") or ""),
                              device=str(s.get("device") or ""), idem_key=f"app{app['id']}:{key}", at=at):
                 recorded += 1
-    return {**ledger.wallet(store), "recorded": recorded}
+    return {**ledger.wallet(store, app["userId"]), "recorded": recorded}

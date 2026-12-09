@@ -1,10 +1,11 @@
 // Quick add: one line, read by the server as you type ("gym mon wed fri 6pm 40p #health").
 // What it understood shows as chips; tap one to adjust it in the full form ("More options").
-// A line without points waits in the inbox. A partner gets "Offer a task" here instead.
+// A line without points waits in the inbox. Looking at a member you review, you get "Offer a task" here instead;
+// any member can offer another one a task (openOffer).
 
-import { post } from "../lib/api.js";
+import { get, post } from "../lib/api.js";
 import { capture } from "../lib/capture.js";
-import { changed, isOwner, state } from "../lib/store.js";
+import { changed, isMine, reviews, state } from "../lib/store.js";
 import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
 import { repeatPicker } from "./repeat.js";
 
@@ -13,7 +14,17 @@ let dlg = null;
 export function openQuickAdd(prefill = "") {
   if (!state.me) return;
   dlg?.remove();
-  dlg = isOwner() ? ownerDialog(prefill) : offerDialog();
+  dlg = isMine() ? ownerDialog(prefill) : offerDialog(state.viewing, prefill);
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector("input, textarea").focus();
+}
+
+/** Offer a task to another member (to: a user id, or let them pick). */
+export function openOffer(to = null) {
+  if (!state.me) return;
+  dlg?.remove();
+  dlg = offerDialog(to);
   document.body.append(dlg);
   dlg.showModal();
   dlg.querySelector("input, textarea").focus();
@@ -143,25 +154,43 @@ function fullForm(p, line) {
   };
 }
 
-// --- partner: offer a task ------------------------------------------------------------------------------
+// --- offer a task to another member --------------------------------------------------------------------
 
-function offerDialog() {
+function offerDialog(to = null, prefill = "") {
   const lab = (l, i, cls = "") => h("label", { class: `field ${cls}` }, h("span", {}, l), i);
-  const title = h("input", { name: "title", required: true, autocomplete: "off" });
+  const who = h("select", { name: "to", required: true });
+  const title = h("input", { name: "title", required: true, autocomplete: "off", value: prefill });
   const points = h("input", { name: "points", type: "number", min: "0.01", step: "any", required: true, inputmode: "decimal" });
   const penalty = h("input", { name: "penalty", type: "number", min: "0", step: "any", placeholder: "none", inputmode: "decimal" });
+  const penaltyField = lab("Penalty if missed", penalty);
   const due = h("input", { name: "due", type: "datetime-local" });
   const notes = h("textarea", { name: "notes", rows: 2 });
+  const hint = h("p", { class: "muted small" });
+  // Only the recipient's reviewer can attach a penalty.
+  const sync = () => {
+    const mine = reviews(Number(who.value));
+    penaltyField.hidden = !mine;
+    if (!mine) penalty.value = "";
+    hint.textContent = "It joins their list only if they accept." + (mine ? " As their reviewer, you can attach a penalty." : "");
+  };
+  who.addEventListener("change", sync);
+  get("/api/members", { member: null }).then((ms) => {
+    const others = ms.filter((m) => m.id !== state.me.id);
+    who.replaceChildren(...others.map((m) => h("option", { value: String(m.id) }, m.name)));
+    if (!others.length) hint.textContent = "There's nobody else here yet. The admin adds members in Settings › Members.";
+    else { if (to) who.value = String(to); sync(); }
+  }).catch((e) => toast(e.message));
   const form = h("form", { method: "dialog", class: "quick-form" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, "Offer a task"),
       h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"))),
-    h("p", { class: "muted small" }, "It joins their list only if they accept. You can attach a penalty."),
-    h("div", { class: "fields" }, lab("Title", title, "wide"), lab("Points", points), lab("Penalty if missed", penalty),
+    hint,
+    h("div", { class: "fields" }, lab("To", who, "wide"), lab("Title", title, "wide"), lab("Points", points), penaltyField,
       lab("Due", due), lab("Notes", notes, "wide")),
     h("div", { class: "row end" }, h("button", { class: "primary", value: "send" }, "Send offer")));
   form.addEventListener("submit", run(async (e) => {
     e.preventDefault();
-    const body = { title: title.value, points: Number(points.value), notes: notes.value, due: fromLocalInput(due.value) };
+    if (!who.value) throw new Error("Pick who it's for.");
+    const body = { to: Number(who.value), title: title.value, points: Number(points.value), notes: notes.value, due: fromLocalInput(due.value) };
     if (penalty.value !== "") body.penalty = Number(penalty.value);
     await post("/api/offers", body);
     dlg.close();

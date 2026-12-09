@@ -13,7 +13,7 @@ import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
 import { applyPrefs } from "./lib/prefs.js";
 import { go, link, parse, register, route, setHashHandler, setRouteHandler, show } from "./lib/router.js";
-import { isOwner, onChange, refresh, startPolling, state } from "./lib/store.js";
+import { isMine, onChange, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
 import { $, fill, fmtPts, h, icon, toast } from "./lib/ui.js";
 import { anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import needs from "./views/needs.js";
@@ -35,7 +35,7 @@ async function showAuth() {
   const hello = await fetch("/api/hello").then((r) => r.json()).catch(() => ({}));
   authMode = hello.needsSetup ? "setup" : "login";
   $("#authHint").textContent = hello.needsSetup
-    ? "Welcome. Create the owner account: you'll earn and spend the points."
+    ? "Welcome. Create the first account: you'll be the admin, and can add other members later."
     : "Log in to your Bounty.";
   $("#authBtn").textContent = hello.needsSetup ? "Create account" : "Log in";
   $("#authForm [name=password]").autocomplete = hello.needsSetup ? "new-password" : "current-password";
@@ -66,9 +66,8 @@ setSettingsHooks({
 // --- navigation chrome --------------------------------------------------------------------------------
 
 function navItems() {
-  const owner = isOwner();
   return [
-    ...(owner ? [["inbox", "Inbox", "inbox", "inbox"]] : []),
+    ...(isMine() ? [["inbox", "Inbox", "inbox", "inbox"]] : []),
     ["today", "Today", "today", "today"],
     ["upcoming", "Upcoming", "upcoming", "upcoming"],
     ["needs", "Needs you", "bell", "needsYou"],
@@ -103,20 +102,46 @@ function drawChrome() {
     "aria-current": cur === name ? "page" : null }, icon(ic), h("span", {}, label), badge(key));
   $("#tabbar").replaceChildren(
     tab("today", "Today", "today", "overdue"), tab("upcoming", "Upcoming", "upcoming"),
-    h("button", { type: "button", class: "tab add", "aria-label": isOwner() ? "Add a task" : "Offer a task", onclick: () => openQuickAdd() }, icon("plus")),
-    tab("browse", "Browse", "browse", isOwner() ? "inbox" : null), tab("points", "Points", "points"));
+    h("button", { type: "button", class: "tab add", "aria-label": isMine() ? "Add a task" : "Offer a task", onclick: () => openQuickAdd() }, icon("plus")),
+    tab("browse", "Browse", "browse", isMine() ? "inbox" : null), tab("points", "Points", "points"));
 
   const w = state.summary?.wallet;
+  const who = reviewing();
   if (w) {
     $("#balance").textContent = fmtPts(w.balance);
     $("#balance").classList.toggle("neg", w.balance <= 0);
-    $("#wallet").title = w.canSpend ? `Your points${w.pending ? ` (${fmtPts(w.pending)} awaiting review)` : ""}` : "Out of points: your apps are locked until you earn more";
+    $("#wallet").title = (who ? `${who.name}'s points` : "Your points") + (!w.canSpend ? ": out of points, apps are locked"
+      : w.pending ? ` (${fmtPts(w.pending)} awaiting review)` : "");
   }
+  drawSwitcher();
   $("#bellCount").hidden = !c.needsYou;
   $("#bellCount").textContent = c.needsYou || "";
   $("#bell").setAttribute("aria-label", c.needsYou ? `Needs you: ${c.needsYou}` : "Needs you");
   $("#projectList").replaceChildren(...state.facets.projects.map((p) => h("option", { value: p })));
 }
+
+// A reviewer can switch to the lists of a member they review: the same screens, read and reviewed as theirs.
+function drawSwitcher() {
+  const sel = $("#viewing");
+  const rs = state.account?.reviewees || [];
+  sel.hidden = !rs.length;
+  document.body.classList.toggle("reviewing", !isMine());
+  if (!rs.length) return;
+  const opts = [[state.me.id, "My lists"], ...rs.map((m) => [m.id, `${m.name}'s lists`])];
+  if (sel.options.length !== opts.length || [...sel.options].some((o, i) => Number(o.value) !== opts[i][0])) {
+    sel.replaceChildren(...opts.map(([id, label]) => h("option", { value: String(id) }, label)));
+  }
+  sel.value = String(state.viewing);
+}
+$("#viewing").addEventListener("change", async (e) => {
+  closeDetail();
+  view(Number(e.target.value));
+  drawChrome();
+  await refresh(true).catch((err) => toast(err.message));
+  const r = route();
+  if (!isMine() && r.name === "inbox") go("today", null, { replace: true });
+  else render(VIEWS[r.name], r.name, r.arg);
+});
 
 $("#sideAdd").append(icon("plus"), h("span", { class: "label" }, "Add task"));
 $("#sideAdd").addEventListener("click", () => openQuickAdd());
@@ -246,30 +271,28 @@ async function takeShared() {
 async function start() {
   try {
     const me = await api("GET", "/api/me");
-    state.me = me.user;
-    state.hasPartner = me.hasPartner;
+    setAccount(me);
     localStorage.setItem("bountyMe", JSON.stringify(me));
   } catch (e) {
     // Can't reach the server (not logged out): carry on as the last known user so capture still works.
     const cached = e instanceof TypeError ? JSON.parse(localStorage.getItem("bountyMe") || "null") : null;
     if (!cached) return;
-    state.me = cached.user;
-    state.hasPartner = cached.hasPartner;
+    setAccount(cached);
   }
   $("#auth").hidden = true;
   $("#app").hidden = false;
   document.body.dataset.role = state.me.role;
   await refresh(true).catch(() => {});
   startPolling();
-  // Repeats are worked out in the owner's timezone; save this device's the first time.
-  if (isOwner()) {
-    api("GET", "/api/settings").then((s) => s.timezone || api("PATCH", "/api/settings", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }))
-      .catch(() => {});
-  }
+  // Repeats and reminders follow each member's own timezone; save this device's the first time.
+  api("GET", "/api/settings").then((s) => s.timezone || api("PATCH", "/api/settings", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }))
+    .catch(() => {});
   sync().catch(() => {});
   takeShared().catch(() => {});
   const p = parse(location.hash);
-  const name = p.name || (state.me.role === "partner" ? "needs" : "today");
+  // Someone who only reviews (nothing of their own yet) starts where their decisions are.
+  const reviewerOnly = state.account.reviewees.length && !state.summary?.counts.open;
+  const name = p.name || (reviewerOnly ? "needs" : "today");
   go(name, p.arg, { replace: true });
   if (p.open?.add) openQuickAdd();
   if (p.open?.task) openDetail({ taskId: p.open.task }).catch(() => {});

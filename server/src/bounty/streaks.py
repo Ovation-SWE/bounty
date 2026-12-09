@@ -1,11 +1,11 @@
-"""Streaks and history for repeating tasks, worked out from the tasks themselves (nothing extra is stored).
+"""Streaks and history for each member's repeating tasks, worked out from the tasks themselves (nothing extra is stored).
 
 Every occurrence of a repeating task shares a series: the first task's id, which later ones carry in `series`.
 An occurrence that has been settled is one of:
     hit       done on time (and not rejected)
     late      done after its penalty was charged
     miss      its penalty was charged and it was never done
-    rejected  the partner rejected it
+    rejected  the reviewer rejected it
 An open occurrence that isn't overdue yet is 'upcoming' and counts for nothing. Deleted occurrences with no
 penalty are left out. The current streak is the run of hits ending at the newest settled occurrence;
 "N of the last 10" counts hits among the newest ten settled ones. Late, missed and rejected all end a streak.
@@ -56,9 +56,10 @@ def _stats(rows: list) -> dict:
     }
 
 
-def list_streaks(store: Store, include_ended: bool = False) -> list[dict]:
+def list_streaks(store: Store, user_id: int, include_ended: bool = False) -> list[dict]:
     groups: dict[int, list] = {}
-    for r in store.all("SELECT * FROM tasks WHERE series IS NOT NULL OR rrule IS NOT NULL ORDER BY id"):
+    for r in store.all("SELECT * FROM tasks WHERE user_id = ? AND (series IS NOT NULL OR rrule IS NOT NULL) ORDER BY id",
+                       user_id):
         groups.setdefault(r["series"] or r["id"], []).append(r)
     stats = [_stats(rows) for rows in groups.values()]
     if not include_ended:

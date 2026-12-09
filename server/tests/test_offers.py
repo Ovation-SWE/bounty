@@ -1,5 +1,7 @@
 from fastapi.testclient import TestClient
 
+from conftest import topic, uid
+
 OFFER = {"title": "Walk the dog", "points": 20}
 
 
@@ -10,7 +12,7 @@ def invite(owner, label="Sam"):
 
 
 def test_partner_offer_with_penalty_is_accepted_into_a_task(owner, partner, ntfy_log, store):
-    store.set_setting("ntfyOwnerTopic", "me-topic")
+    topic(owner, "me-topic")
     o = partner.post("/api/offers", json={**OFFER, "penalty": 8, "tags": "pets"}).json()
     assert o["status"] == "pending" and o["penalty"] == 8 and o["fromPartner"] and o["from"] == "pal"
     assert any(n["url"].endswith("/me-topic") and "Offer from pal" in n["title"] for n in ntfy_log)
@@ -71,17 +73,24 @@ def test_revoked_or_made_up_links_stop_working(client, owner):
     assert "token" not in owner.get("/api/invites").json()[0]
 
 
-def test_only_the_owner_manages_invites_and_decides(owner, partner):
-    assert partner.post("/api/invites", json={"label": "x"}).status_code == 403
-    assert partner.get("/api/invites").status_code == 403
+def test_only_the_recipient_decides_and_invites_are_each_members_own(owner, partner):
+    # every member has their own invite links; the owner doesn't see the partner's
+    assert partner.post("/api/invites", json={"label": "x"}).status_code == 200
+    assert [i["label"] for i in partner.get("/api/invites").json()] == ["x"]
+    assert owner.get("/api/invites").json() == []
     o = partner.post("/api/offers", json=OFFER).json()
     assert partner.post(f"/api/offers/{o['id']}/accept").status_code == 403
     assert partner.post(f"/api/offers/{o['id']}/decline").status_code == 403
-    assert owner.post("/api/offers", json=OFFER).status_code == 403  # the owner just adds a task
+    assert owner.post("/api/offers", json={**OFFER, "to": "me"}).status_code == 403  # yourself: just add a task
+    # the owner can offer the partner a task (assign), but can't attach a penalty: they don't review the partner
+    assert owner.post("/api/offers", json={**OFFER, "to": "pal", "penalty": 3}).status_code == 403
+    back = owner.post("/api/offers", json={**OFFER, "to": uid(partner)}).json()
+    assert back["toUserId"] == uid(partner) and back["fromUserId"] == uid(owner)
+    assert partner.post(f"/api/offers/{back['id']}/accept").json()["task"]["userId"] == uid(partner)
 
 
 def test_decline_and_withdraw(owner, partner, ntfy_log, store):
-    store.set_setting("ntfyPartnerTopic", "pal-topic")
+    topic(partner, "pal-topic")
     a = partner.post("/api/offers", json=OFFER).json()
     b = partner.post("/api/offers", json=OFFER).json()
     r = owner.post(f"/api/offers/{a['id']}/decline", json={"note": "not this week"}).json()
@@ -126,12 +135,11 @@ def test_an_older_database_gains_the_offered_by_column(tmp_path):
     import sqlite3
 
     from bounty.db import Store
+    from bounty.db_schema import BASE_SCHEMA
 
     path = tmp_path / "old.db"
-    Store(path).conn.close()
     c = sqlite3.connect(path)
-    c.execute("ALTER TABLE tasks DROP COLUMN offered_by")
-    c.execute("PRAGMA user_version = 0")  # as every database from before versioned migrations
+    c.executescript(BASE_SCHEMA)  # as every database from before versioned migrations: no offered_by, version 0
     c.commit()
     c.close()
     s = Store(path)
