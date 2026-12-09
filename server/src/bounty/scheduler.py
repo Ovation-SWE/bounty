@@ -7,7 +7,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from . import ledger, notify, tasks
+from . import changes, ledger, notify, tasks
 from .db import Store, now as utcnow, parse_time, points
 
 log = logging.getLogger("bounty.scheduler")
@@ -24,6 +24,7 @@ def tick(store: Store, now: datetime | None = None) -> dict:
                 ledger.record(store, "penalty", r["penalty"], raw=True, task_id=r["id"], item=r["title"],
                               note="overdue", idem_key=f"penalty:{r['id']}")
             store.run("UPDATE tasks SET penalized = 1 WHERE id = ?", r["id"])
+            changes.expire_for_task(store, r["id"])
             tasks.spawn_next(store, r)
         charged += 1
         if r["penalty"] > 0:

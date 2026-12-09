@@ -29,6 +29,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 **People**
 - An optional accountability partner who approves or rejects finished tasks (a rejection takes the points back) and gives bonuses or fines.
+- Loophole-proof penalties: with a partner, easing a task's penalty (a lower penalty, a later due time, a changed or removed repeat, or deleting it) becomes a change request the partner approves. Making a task stricter is free, and so are the first 10 minutes after you create it.
 - Offers: the partner, or anyone with an invite link, can propose a task. You accept or decline each one, and only the partner can attach a penalty.
 
 **Apps**
@@ -98,6 +99,8 @@ bounty undo 12                  # while it's awaiting review
 bounty balance                  # Balance: 30 pts (30 awaiting review)
 bounty history
 bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # the partner
+bounty edit 7 --penalty 0 | rm 7      # with a partner these become requests; the task stays as it was
+bounty changes ls | approve 3 | deny 3 --note "no" | cancel 3                # the partner decides
 bounty inbox add gym mon wed fri 6pm 40p #health                              # one line: a repeating task
 bounty inbox add call the dentist                                             # capture now, no points yet
 bounty inbox ls | file 4 -p 10 --due "tomorrow 9:00" | rm 4                  # decide later

@@ -54,7 +54,7 @@ def test_parse_due():
 
 def test_every_command_has_help():
     text = cli.parser().format_help()
-    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "balance", "serve"):
+    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "changes", "balance", "serve"):
         assert c in text
 
 
@@ -96,3 +96,26 @@ def test_cli_one_line_capture_and_parse(run):
     assert r["task"] is None
     code, r = run("parse", "walk", "tomorrow", "9am", "5p")
     assert r["points"] == 5 and r["title"] == "walk" and r["due"]
+
+
+def test_cli_changes(run, app, store):
+    from datetime import timedelta
+
+    from bounty.db import iso, now
+
+    run("setup", "me")
+    code, t = run("add", "Gym", "-p", "20", "--penalty", "10", "--due", "+1d")
+    assert code == 0
+    assert run("edit", str(t["id"]), "--penalty", "0")[1]["change"] is None  # no partner yet
+    run("edit", str(t["id"]), "--penalty", "10")
+    TestClient(app).post("/api/login", json={"name": "me", "password": "owner-pass"})
+    assert run("partner", "add", "pal")[0] == 0
+    store.run("UPDATE tasks SET created = ? WHERE id = ?", iso(now() - timedelta(hours=1)), t["id"])
+    code, r = run("edit", str(t["id"]), "--penalty", "0")
+    assert r["change"]["summary"] == "penalty 10 → 0"
+    code, d = run("rm", str(t["id"]))
+    assert d["deleted"] is False
+    assert [c["kind"] for c in run("changes", "ls")[1]] == ["delete"]  # it replaced the edit request
+    assert run("changes", "cancel", str(d["change"]["id"]))[1]["status"] == "cancelled"
+    code, err = run("changes", "approve", str(r["change"]["id"]))
+    assert code == 4  # only the partner approves

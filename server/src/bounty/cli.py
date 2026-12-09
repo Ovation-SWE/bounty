@@ -192,14 +192,43 @@ def cmd_add(args):
     out(args, t, fmt_task(t))
 
 
+def fmt_change(c: dict) -> str:
+    mark = {"pending": "[?]", "approved": "[x]", "denied": "[!]", "cancelled": "[-]", "expired": "[-]"}[c["status"]]
+    return f"#{c['id']:<4} {mark} {c['title']}: {c['summary']}" + (f"  ({c['status']})" if c["status"] != "pending" else "")
+
+
 def cmd_edit(args):
     t = api(args)("PATCH", f"/api/tasks/{args.id}", json=task_fields(args))
-    out(args, t, fmt_task(t))
+    text = fmt_task(t)
+    if t["change"]:
+        text += f"\nWaiting for your partner: {t['change']['summary']}  (change request #{t['change']['id']})"
+    out(args, t, text)
 
 
 def cmd_rm(args):
-    api(args)("DELETE", f"/api/tasks/{args.id}")
-    out(args, {"ok": True}, f"Removed #{args.id}.")
+    r = api(args)("DELETE", f"/api/tasks/{args.id}")
+    out(args, r, f"Removed #{args.id}." if r["deleted"]
+        else f"Asked your partner to delete #{args.id} (change request #{r['change']['id']}). It stays until they approve.")
+
+
+def cmd_changes_ls(args):
+    cs = api(args)("GET", "/api/changes", params={"status": "" if args.all else "pending"})
+    out(args, cs, "\n".join(fmt_change(c) for c in cs) or "No change requests.")
+
+
+def cmd_changes_approve(args):
+    c = api(args)("POST", f"/api/changes/{args.id}/approve", json={"note": args.note or ""})
+    out(args, c, f"Approved: {c['title']}: {c['summary']}")
+
+
+def cmd_changes_deny(args):
+    c = api(args)("POST", f"/api/changes/{args.id}/deny", json={"note": args.note or ""})
+    out(args, c, f"Denied: {c['title']}: {c['summary']}")
+
+
+def cmd_changes_cancel(args):
+    c = api(args)("POST", f"/api/changes/{args.id}/cancel")
+    out(args, c, f"Cancelled request #{c['id']}.")
 
 
 def cmd_ls(args):
@@ -521,6 +550,14 @@ def parser() -> argparse.ArgumentParser:
     act("approve", cmd_apps_approve, "approve an app's pairing code").add_argument("code")
     act("deny", cmd_apps_deny, "decline an app's pairing code").add_argument("code")
     act("revoke", cmd_apps_revoke, "stop an app from spending").add_argument("id", type=int)
+    act = actions(cmd("changes", None, "edits to a penalised task that your partner has to approve"), "action")
+    act("ls", cmd_changes_ls, "requests waiting for a decision").add_argument("--all", action="store_true")
+    for n, fn, h in (("approve", cmd_changes_approve, "partner: allow the change"),
+                     ("deny", cmd_changes_deny, "partner: refuse the change")):
+        a = act(n, fn, h)
+        a.add_argument("id", type=int)
+        a.add_argument("--note")
+    act("cancel", cmd_changes_cancel, "owner: withdraw your request").add_argument("id", type=int)
     act = actions(cmd("partner", None, "your accountability partner"), "action")
     act("add", cmd_partner_add, "create the partner's account").add_argument("name")
     act = actions(cmd("settings", None, "server settings (ntfy, reminders, push)"), "action")

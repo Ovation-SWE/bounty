@@ -127,6 +127,20 @@ CREATE TABLE IF NOT EXISTS inbox (
     created TEXT NOT NULL,
     decided_at TEXT
 );
+CREATE TABLE IF NOT EXISTS changes (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('edit', 'delete')),
+    payload TEXT NOT NULL DEFAULT '{}',
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'denied', 'cancelled', 'expired')),
+    note TEXT,
+    created TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS changes_status ON changes(status);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

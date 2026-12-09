@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, inbox, ledger, notify, offers, recur, scheduler, tasks
+from . import apps, auth, changes, inbox, ledger, notify, offers, recur, scheduler, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -138,6 +138,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
             raise HTTPException(404, "No such partner.")
         if store.one("SELECT 1 FROM tasks WHERE status = 'done'"):
             raise HTTPException(409, "Tasks are still waiting for this partner's review.")
+        if store.one("SELECT 1 FROM changes WHERE status = 'pending'"):
+            raise HTTPException(409, "Change requests are still waiting for this partner's decision.")
         store.run("DELETE FROM users WHERE id = ?", user_id)
         return {"ok": True}
 
@@ -179,13 +181,31 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return tasks.get(store, task_id)
 
     @app.patch("/api/tasks/{task_id}")
-    def edit_task(task_id: int, data: dict[str, Any] = Body(...), _: dict = Depends(current_user)):
-        return tasks.update(store, task_id, data)
+    def edit_task(task_id: int, data: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
+        """The task as saved, plus `change`: a request to the partner for any part that needed approval."""
+        task, change = changes.edit(store, user, task_id, data)
+        return {**task, "change": change}
 
     @app.delete("/api/tasks/{task_id}")
-    def delete_task(task_id: int, _: dict = Depends(current_user)):
-        tasks.delete(store, task_id)
-        return {"ok": True}
+    def delete_task(task_id: int, user: dict = Depends(current_user)):
+        change = changes.delete(store, user, task_id)
+        return {"ok": True, "deleted": change is None, "change": change}
+
+    @app.get("/api/changes")
+    def list_changes(status: str | None = "pending", _: dict = Depends(current_user)):
+        return changes.list_changes(store, status or None)
+
+    @app.post("/api/changes/{change_id}/approve")
+    def approve_change(change_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
+        return changes.approve(store, user, change_id, note)
+
+    @app.post("/api/changes/{change_id}/deny")
+    def deny_change(change_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
+        return changes.deny(store, user, change_id, note)
+
+    @app.post("/api/changes/{change_id}/cancel")
+    def cancel_change(change_id: int, user: dict = Depends(current_user)):
+        return changes.cancel(store, user, change_id)
 
     @app.post("/api/tasks/{task_id}/done")
     def done(task_id: int, user: dict = Depends(current_user)):

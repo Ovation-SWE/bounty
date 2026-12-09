@@ -10,6 +10,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `ledger.py`: append-only entries; the balance is their sum.
   - `tasks.py`: the task lifecycle.
   - `quick.py`: the one-line task parser, the one place that reads "gym mon wed fri 6pm 40p".
+  - `changes.py`: edits that ease a penalty wait for the partner. Route every owner edit and delete through it, not `tasks.update` / `tasks.delete` directly.
   - `inbox.py`: quick capture, filed into tasks once the owner sets points.
   - `offers.py`: offers from the partner and invite links, accepted into tasks.
   - `recur.py`: repeat rules.

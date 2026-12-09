@@ -368,14 +368,16 @@ $("#editDialog").addEventListener("close", run(async () => {
   editing = null;
   if (action === "delete") {
     if (!confirm(`Delete "${t.title}"?`)) return;
-    await api("DELETE", `/api/tasks/${t.id}`);
+    const r = await api("DELETE", `/api/tasks/${t.id}`);
+    if (!r.deleted) toast("Sent to your partner. The task stays until they approve.");
   } else if (action === "save") {
-    await api("PATCH", `/api/tasks/${t.id}`, {
+    const saved = await api("PATCH", `/api/tasks/${t.id}`, {
       title: f.title.value, points: Number(f.points.value),
       penalty: f.penalty.value === "" ? null : Number(f.penalty.value),
       due: fromLocalInput(f.due.value), repeat: f.repeat.value || null,
       project: f.project.value, tags: f.tags.value, notes: f.notes.value,
     });
+    if (saved.change) toast(`Your partner has to approve: ${saved.change.summary}`);
   } else return;
   await reload();
 }));
@@ -438,8 +440,25 @@ $("#offerForm").addEventListener("submit", run(async (e) => {
 
 // --- review ----------------------------------------------------------------------------------------
 
+function changeItem(c) {
+  const partner = state.me.role === "partner";
+  const note = h("input", { placeholder: "Note (optional)" });
+  const after = async (msg) => { toast(msg); await loadReview(); await refreshBadges(); };
+  return h("li", { class: "task change" }, h("span", {}),
+    h("div", { class: "body" }, h("div", { class: "title" }, c.title),
+      h("div", { class: "notes" }, c.summary),
+      h("div", { class: "actions" },
+        ...(partner ? [note,
+          h("button", { class: "primary", onclick: run(async () => { await api("POST", `/api/changes/${c.id}/approve`, { note: note.value }); await after("Approved"); }) }, "Approve"),
+          h("button", { class: "danger", onclick: run(async () => { await api("POST", `/api/changes/${c.id}/deny`, { note: note.value }); await after("Denied"); }) }, "Deny")]
+          : [h("span", { class: "muted" }, "Waiting for your partner. "),
+            h("button", { class: "ghost", onclick: run(async () => { await api("POST", `/api/changes/${c.id}/cancel`); await after("Cancelled"); }) }, "Cancel request")]))));
+}
+
 async function loadReview() {
-  const ts = await api("GET", "/api/tasks?status=done");
+  const [ts, cs] = await Promise.all([api("GET", "/api/tasks?status=done"), api("GET", "/api/changes")]);
+  $("#changeSection").hidden = !cs.length;
+  $("#changeList").replaceChildren(...cs.map(changeItem));
   const partner = state.me.role === "partner";
   $("#reviewHint").textContent = !state.hasPartner
     ? "Add an accountability partner in Settings to have finished tasks reviewed."
@@ -451,14 +470,16 @@ async function loadReview() {
 }
 
 async function refreshBadges() {
-  const [rev, apps, offers] = await Promise.all([
-    api("GET", "/api/tasks?status=done"), api("GET", "/api/apps"), api("GET", "/api/offers?status=pending")]);
+  const [rev, apps, offers, changes] = await Promise.all([
+    api("GET", "/api/tasks?status=done"), api("GET", "/api/apps"), api("GET", "/api/offers?status=pending"),
+    api("GET", "/api/changes")]);
   const oc = $("#offerCount");
   oc.hidden = state.me.role !== "owner" || !offers.length;
   oc.textContent = offers.length;
   const rc = $("#reviewCount");
-  rc.hidden = !rev.length;
-  rc.textContent = rev.length;
+  const waiting = rev.length + changes.length;
+  rc.hidden = !waiting;
+  rc.textContent = waiting;
   const pc = $("#pairCount");
   pc.hidden = !apps.pending.length;
   pc.textContent = apps.pending.length;

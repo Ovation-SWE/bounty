@@ -16,6 +16,9 @@
 **One-line capture**
 : Typing a task as one line (`quick.py`). Points make it a task at once; otherwise it waits in the inbox.
 
+**Change request**
+: With a partner, an owner's edit that eases a penalty (lower penalty, later or cleared due time, changed or removed repeat, delete) waits as a request: `pending` → `approved`, `denied`, `cancelled`, or `expired` (the penalty was charged first). The rest of the edit applies at once. The first 10 minutes of a task you made yourself are exempt.
+
 **Offer**
 : A task someone proposes to the owner. Status runs `pending` → `accepted` (a normal open task now exists), `declined` or `withdrawn`.
 : The partner offers from their account and is the only one who can attach a penalty. Anyone else uses an **invite link** and can't.
