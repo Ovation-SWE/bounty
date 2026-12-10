@@ -32,17 +32,17 @@ export const browse = {
         linkRow("#finished", "Finished", { ico: "check" })),
       h("div", { class: "group-head" }, h("h2", { class: "label" }, "Projects"), h("span", { class: "spacer" }),
         h("button", { type: "button", class: "ghost small", onclick: run(() => newProject()) }, icon("plus", "ico sm"), " Project")),
-      h("nav", { class: "browse" }, tree.map(({ project: p, depth }) =>
+      h("nav", { class: "browse", "aria-label": "Projects" }, tree.map(({ project: p, depth }) =>
         h("div", { class: depth ? "tree" : "", style: depth ? `padding-left: ${depth * 1.25}rem` : null },
           linkRow(link("project", p.name), p.favorite ? `${p.name} ★` : p.name,
             { lead: colorDot(p.color), count: count((t) => t.projectId === p.id) })))),
       labels.length ? h("h2", { class: "label" }, "Labels") : null,
-      h("nav", { class: "browse" }, labels.map((l) =>
+      h("nav", { class: "browse", "aria-label": "Labels" }, labels.map((l) =>
         linkRow(link("tag", l.name), `#${l.name}`, { lead: l.color ? colorDot(l.color) : icon("hash"),
           count: count((x) => x.tags.includes(l.name)) }))),
       ...filterLinks(),
       h("h2", { class: "label" }, "More"),
-      h("nav", { class: "browse" },
+      h("nav", { class: "browse", "aria-label": "More" },
         linkRow("#points", "Points and history", { ico: "points" }),
         linkRow("#activity", "Activity", { ico: "history" }),
         linkRow("#points/apps", "Apps", { ico: "apps", count: c.pairs || null }),
@@ -116,7 +116,7 @@ export const project = {
     const sectionBlock = (s) => section(s.name, ts.filter((t) => t.sectionId === s.id), {
       project: false, order: byPosition, empty: "Nothing here yet.", drop: `section:${p.id}:${s.id}`, actions: sectionMenu(s) });
     fill(main, bar,
-      subs.length ? h("nav", { class: "browse" }, subs.map((x) => linkRow(link("project", x.name), x.name, { lead: colorDot(x.color),
+      subs.length ? h("nav", { class: "browse", "aria-label": "Sub-projects" }, subs.map((x) => linkRow(link("project", x.name), x.name, { lead: colorDot(x.color),
         count: openTasks().filter((t) => t.projectId === x.id).length || null }))) : null,
       section(null, loose, { project: false, order: byPosition, drop: `section:${p.id}:0`, empty: secs.length ? "Drop tasks here to take them out of a section." : null }),
       ...secs.map(sectionBlock),

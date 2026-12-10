@@ -17,8 +17,9 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     t.repeat ? h("span", {}, icon("repeat", "ico sm"), repeatText(t.repeat)) : null,
     t.scheduledAt ? h("span", { class: "plan", title: "Planned" }, "▸ ", fmtWhen(t.scheduledAt),
       t.durationMin ? ` · ${fmtDuration(t.durationMin)}` : "") : null,
-    t.due && t.penalty && t.status === "open" && !t.penalized ? h("span", { class: "pen" }, `−${fmtPts(t.penalty)}`) : null,
-    project && t.project ? h("span", { class: "proj" }, t.project) : null,
+    t.due && t.penalty && t.status === "open" && !t.penalized ? h("span", { class: "pen", title: "Penalty if missed" },
+      sr("penalty "), `−${fmtPts(t.penalty)}`) : null,
+    project && t.project ? h("span", { class: "proj" }, sr("project "), t.project) : null,
     ...t.tags.map((x) => h("span", { class: "tag" }, `#${x}`)),
     t.offeredBy ? h("span", {}, `from ${t.offeredBy}`) : null,
     t.status === "done" ? h("span", { class: "status done" }, "awaiting review") : null,
@@ -34,10 +35,13 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     onclick: run(() => (checkable ? complete(t) : undo(t))),
   }, icon("check", "ico tick"));
 
+  // Screen readers hear the meta bits as a list ("Go to the gym, 6:00 PM, penalty −20, project Health"), not run together.
+  for (const el of [...meta.children].slice(1)) el.before(sr(", "));
   const body = h("button", { type: "button", class: "body", onclick: () => openDetail({ task: t }) },
-    h("span", { class: "title" }, t.title), meta.childElementCount ? meta : null);
+    h("span", { class: "title" }, t.title), meta.childElementCount ? [sr(", "), meta] : null,
+    isSelected(t.id) ? h("span", { class: "sr-only sel-note" }, ", selected") : null);
   const li = h("li", { class: `task ${t.status}${t.overdue ? " overdue" : ""}${isSelected(t.id) ? " selected" : ""}`, id: `task-${t.id}`, dataset: { id: t.id } },
-    fold, check, body, h("span", { class: "reward", "aria-label": `${fmtPts(t.points)} points` }, fmtPts(t.points)));
+    fold, check, body, h("span", { class: "reward" }, fmtPts(t.points), sr(" points")));
   if (checkable) swipe(li, t);
   return li;
 }
@@ -75,15 +79,27 @@ function swipe(li, t) {
   li.addEventListener("touchcancel", end);
 }
 
-/** A small menu of reschedule targets, anchored under a row. */
+const sr = (text) => h("span", { class: "sr-only" }, text);
+
+/** A small menu of reschedule targets, anchored under a row. Arrow keys move, Escape closes (focus goes back to the
+ *  row), and Tab away closes it too. */
 export function laterMenu(anchor, t) {
   document.querySelector(".later-menu")?.remove();
-  const close = () => menu.remove();
-  const menu = h("div", { class: "later-menu", role: "menu" },
+  const back = anchor.querySelector?.(".body") || anchor;
+  const close = (refocus = true) => { menu.remove(); if (refocus && back.isConnected) back.focus(); };
+  const menu = h("div", { class: "later-menu", role: "menu", "aria-label": `Reschedule ${t.title}` },
     ...RESCHEDULE.map(([label, day]) => h("button", { type: "button", role: "menuitem",
       onclick: run(async () => { close(); await reschedule([t], day()); }) }, label)),
-    h("button", { type: "button", role: "menuitem", onclick: () => { close(); openDetail({ task: t, focus: "due" }); } }, "Pick a date…"),
-    h("button", { type: "button", role: "menuitem", class: "ghost", onclick: close }, "Cancel"));
+    h("button", { type: "button", role: "menuitem", onclick: () => { close(false); openDetail({ task: t, focus: "due" }); } }, "Pick a date…"),
+    h("button", { type: "button", role: "menuitem", class: "ghost", onclick: () => close() }, "Cancel"));
+  const items = () => [...menu.querySelectorAll("button")];
+  menu.addEventListener("keydown", (e) => {
+    const i = items().indexOf(document.activeElement);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: items().length - 1 }[e.key];
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (to != null) { e.preventDefault(); e.stopPropagation(); items()[(to + items().length) % items().length].focus(); }
+  });
+  menu.addEventListener("focusout", (e) => { if (!menu.contains(e.relatedTarget) && e.relatedTarget) close(false); });
   anchor.after(menu);
   menu.querySelector("button").focus();
 }

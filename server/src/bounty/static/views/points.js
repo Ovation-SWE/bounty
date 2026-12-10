@@ -22,9 +22,9 @@ export default {
           : w.canSpend ? "Spendable in your paired apps." : "Your apps are locked until you earn more."),
         w.pending ? h("p", { class: "pending" }, `${fmtPts(w.pending)} awaiting review`) : null),
       adjustForm(),
-      h("div", { class: "seg", role: "tablist" },
+      h("div", { class: "seg", role: "group", "aria-label": "Show" },
         ...[["history", "History"], ["apps", `Apps${state.summary?.counts.pairs ? ` (${state.summary.counts.pairs})` : ""}`]].map(([k, l]) =>
-          h("button", { type: "button", role: "tab", "aria-selected": String(tab === k), class: tab === k ? "on" : "",
+          h("button", { type: "button", "aria-pressed": String(tab === k), class: tab === k ? "on" : "",
             onclick: () => go("points", k === "apps" ? "apps" : null, { replace: true }) }, l))),
       pane);
     await (tab === "apps" ? apps(pane) : history(pane));

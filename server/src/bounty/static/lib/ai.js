@@ -3,7 +3,7 @@
 // Anthropic") unless this device chose to skip the preview.
 
 import { get, post } from "./api.js";
-import { h, toast } from "./ui.js";
+import { h, showModal, toast } from "./ui.js";
 
 let status = null;
 export const aiStatus = () => status;
@@ -55,8 +55,7 @@ function confirmPreview(pv) {
       dlg.remove();
       resolve(yes);
     });
-    document.body.append(dlg);
-    dlg.showModal();
+    showModal(dlg);
     dlg.querySelector("button[value=ok]").focus();
   });
 }
