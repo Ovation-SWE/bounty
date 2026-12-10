@@ -28,6 +28,21 @@
 **Priority**
 : 1 (P1, highest) to 4 (P4, none, the default).
 
+**Filter** (query)
+: A line in the filter language (`filters.py`) that picks a member's tasks, e.g. `@Work & (p1 | overdue)`. A comma splits it into **groups**, each its own list. Open tasks only, unless it names a `status:`. API: `GET /api/filter?query=`.
+
+**Saved filter**
+: A filter with a name, colour, favourite flag, order and layout. Each member's own. API: `/api/filters`, CLI: `bounty filter`.
+
+**Search**
+: Full-text search over a member's task titles, notes and comments (the FTS5 index `task_fts`). API: `GET /api/search`, filter term `search:`.
+
+**Layout**
+: How a project or saved filter is shown: `list`, `board` or `calendar`. Stored on the project / filter.
+
+**Bulk action**
+: One action (complete, reschedule, move, priority, label, delete) on many tasks, each through its normal path, with a result per task. API: `POST /api/tasks/bulk`, CLI: `bounty bulk`.
+
 **Due / planned**
 : `due` is the deadline: passing it can charge the penalty. `scheduledAt` (planned) and `durationMin` say when the member means to do it; they cost nothing. The calendar feed shows the planned time when there is one.
 

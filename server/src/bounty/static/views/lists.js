@@ -8,6 +8,8 @@ import { ask, fill, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { templateBar } from "../components/templates.js";
 import { goalCard } from "./insights.js";
+import { board, calendar, layoutSwitch } from "../components/layouts.js";
+import { filterLinks } from "./filter.js";
 
 const colorDot = (c) => h("span", { class: `dot-color${c ? ` c-${c}` : ""}`, "aria-hidden": "true" });
 
@@ -38,6 +40,7 @@ export const browse = {
       h("nav", { class: "browse" }, labels.map((l) =>
         linkRow(link("tag", l.name), `#${l.name}`, { lead: l.color ? colorDot(l.color) : icon("hash"),
           count: count((x) => x.tags.includes(l.name)) }))),
+      ...filterLinks(),
       h("h2", { class: "label" }, "More"),
       h("nav", { class: "browse" },
         linkRow("#points", "Points and history", { ico: "points" }),
@@ -90,20 +93,32 @@ export const project = {
         await patch(`/api/projects/${p.id}`, { favorite: !p.favorite }); await changed();
       }) }, p.favorite ? "★ Favorite" : "☆ Favorite"),
       h("button", { type: "button", class: "ghost small", onclick: run(() => editProject(p)) }, "Edit"),
-      h("button", { type: "button", class: "ghost small", onclick: () => go("insights", p.name) }, icon("chart", "ico sm"), " Insights"));
+      h("button", { type: "button", class: "ghost small", onclick: () => go("insights", p.name) }, icon("chart", "ico sm"), " Insights"),
+      h("span", { class: "spacer" }),
+      layoutSwitch(p.layout || "list", run(async (v) => { await patch(`/api/projects/${p.id}`, { layout: v }); await changed(); })));
+    const sectionMenu = (s) => h("button", { type: "button", class: "ghost small", "aria-label": `Rename or delete ${s.name}`, onclick: run(async () => {
+      const n = await ask({ title: `Section “${s.name}”`, body: "Rename it, or clear the name to delete it (its tasks stay in the project).", input: "Name", value: s.name, ok: "Save" });
+      if (n === false) return;
+      if (n.trim()) await patch(`/api/sections/${s.id}`, { name: n.trim() });
+      else await del(`/api/sections/${s.id}`);
+      await changed();
+    }) }, "…");
+    if (p.layout === "board") {
+      fill(main, bar, board([{ title: "(No section)", tasks: loose, drop: `section:${p.id}:0`, project: false },
+        ...secs.map((s) => ({ title: s.name, tasks: ts.filter((t) => t.sectionId === s.id), drop: `section:${p.id}:${s.id}`,
+          actions: sectionMenu(s), project: false }))], { order: byPosition }));
+      return;
+    }
+    if (p.layout === "calendar") {
+      fill(main, bar, calendar(ts, `project:${p.id}`));
+      return;
+    }
     const sectionBlock = (s) => section(s.name, ts.filter((t) => t.sectionId === s.id), {
-      project: false, order: byPosition, empty: "Nothing here yet.",
-      actions: h("button", { type: "button", class: "ghost small", "aria-label": `Rename or delete ${s.name}`, onclick: run(async () => {
-        const n = await ask({ title: `Section “${s.name}”`, body: "Rename it, or clear the name to delete it (its tasks stay in the project).", input: "Name", value: s.name, ok: "Save" });
-        if (n === false) return;
-        if (n.trim()) await patch(`/api/sections/${s.id}`, { name: n.trim() });
-        else await del(`/api/sections/${s.id}`);
-        await changed();
-      }) }, "…") });
+      project: false, order: byPosition, empty: "Nothing here yet.", drop: `section:${p.id}:${s.id}`, actions: sectionMenu(s) });
     fill(main, bar,
       subs.length ? h("nav", { class: "browse" }, subs.map((x) => linkRow(link("project", x.name), x.name, { lead: colorDot(x.color),
         count: openTasks().filter((t) => t.projectId === x.id).length || null }))) : null,
-      section(null, loose, { project: false, order: byPosition }),
+      section(null, loose, { project: false, order: byPosition, drop: `section:${p.id}:0`, empty: secs.length ? "Drop tasks here to take them out of a section." : null }),
       ...secs.map(sectionBlock),
       !ts.length && !secs.length ? empty("Nothing open in this project.") : null);
     const tbar = templateBar(p.name);

@@ -320,10 +320,54 @@ def _goals_days_off(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX entries_user_at ON entries(user_id, at, kind, points)")
 
 
+def _filters_search(conn: sqlite3.Connection) -> None:
+    """Phase 4: saved filters, a layout per project, retry-safe bulk actions, and full-text search (filters.py).
+    task_fts holds each task's title, notes and comments (rowid = the task's id), kept in step by triggers.
+    Without FTS5 in this SQLite there is no index, and search falls back to LIKE."""
+    conn.execute("""CREATE TABLE filters (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        query TEXT NOT NULL,
+        color TEXT NOT NULL DEFAULT '',
+        favorite INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        layout TEXT NOT NULL DEFAULT 'list',
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE UNIQUE INDEX filters_name ON filters(user_id, name COLLATE NOCASE)")
+    conn.execute("ALTER TABLE projects ADD COLUMN layout TEXT NOT NULL DEFAULT 'list'")
+    conn.execute("""CREATE TABLE bulk_ops (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        idem_key TEXT NOT NULL,
+        result TEXT NOT NULL,
+        created TEXT NOT NULL,
+        PRIMARY KEY (user_id, idem_key))""")
+    conn.execute("CREATE INDEX tasks_user_scheduled ON tasks(user_id, scheduled_at) WHERE scheduled_at IS NOT NULL")
+    try:
+        conn.execute("CREATE VIRTUAL TABLE task_fts USING fts5(title, notes, comments,"
+                     " tokenize = 'unicode61 remove_diacritics 2')")
+    except sqlite3.OperationalError:
+        return  # no FTS5 here
+    conn.execute("""INSERT INTO task_fts (rowid, title, notes, comments)
+        SELECT t.id, t.title, t.notes, COALESCE((SELECT group_concat(body, ' ') FROM comments c WHERE c.task_id = t.id), '')
+        FROM tasks t""")
+    conn.execute("""CREATE TRIGGER task_fts_insert AFTER INSERT ON tasks BEGIN
+        INSERT INTO task_fts (rowid, title, notes, comments) VALUES (new.id, new.title, new.notes, ''); END""")
+    conn.execute("""CREATE TRIGGER task_fts_update AFTER UPDATE OF title, notes ON tasks BEGIN
+        UPDATE task_fts SET title = new.title, notes = new.notes WHERE rowid = new.id; END""")
+    conn.execute("CREATE TRIGGER task_fts_delete AFTER DELETE ON tasks BEGIN DELETE FROM task_fts WHERE rowid = old.id; END")
+    comments = ("UPDATE task_fts SET comments = COALESCE((SELECT group_concat(body, ' ') FROM comments"
+                " WHERE task_id = {t}.task_id), '') WHERE rowid = {t}.task_id;")
+    conn.execute(f"CREATE TRIGGER task_fts_comment_insert AFTER INSERT ON comments BEGIN {comments.format(t='new')} END")
+    conn.execute(f"CREATE TRIGGER task_fts_comment_update AFTER UPDATE OF body ON comments BEGIN {comments.format(t='new')} END")
+    conn.execute(f"CREATE TRIGGER task_fts_comment_delete AFTER DELETE ON comments BEGIN {comments.format(t='old')} END")
+
+
 
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
-                                                     _reminders, _goals_days_off]
+                                                     _reminders, _goals_days_off,
+                                                     _filters_search]
 LATEST = len(STEPS)
 
 

@@ -145,7 +145,7 @@ def test_members_cannot_see_or_use_each_others_projects_and_labels(app, owner):
     my_task = add(owner, title="Mine")
     assert bob.get("/api/projects").json() == [] and bob.get("/api/labels").json() == []
     assert bob.get("/api/sections").json() == []
-    assert bob.get("/api/structure").json() == {"projects": [], "sections": [], "labels": []}
+    assert bob.get("/api/structure").json() == {"projects": [], "sections": [], "labels": [], "filters": []}
     assert bob.get("/api/projects", params={"member": uid(owner)}).status_code == 403
     for method, path, body in (("PATCH", f"/api/projects/{mine['id']}", {"name": "x"}),
                                ("DELETE", f"/api/projects/{mine['id']}", None),

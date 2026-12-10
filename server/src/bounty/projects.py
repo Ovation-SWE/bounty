@@ -31,7 +31,8 @@ class ProjectError(ValueError):
 def to_dict(r) -> dict:
     return {"id": r["id"], "name": r["name"], "parentId": r["parent_id"], "color": r["color"],
             "favorite": bool(r["favorite"]), "archived": bool(r["archived"]), "position": r["position"],
-            "userId": r["user_id"], "created": r["created"]}
+            "userId": r["user_id"], "created": r["created"],
+            "layout": r["layout"] if "layout" in r.keys() else "list"}
 
 
 def section_dict(r) -> dict:
@@ -206,6 +207,9 @@ def update(store: Store, user: dict, project_id: int, data: dict) -> dict:
         if "parentId" in data:
             cols["parent_id"] = _id(data["parentId"], "parentId")
             _check_parent(store, owner, project_id, cols["parent_id"])
+        if "layout" in data:
+            from .filters import layout
+            cols["layout"] = layout(data["layout"])
         if "archived" in data:
             cols["archived"] = int(bool(data["archived"]))
             if cols["archived"] and store.one(
@@ -284,7 +288,7 @@ def delete_section(store: Store, user: dict, section_id: int) -> dict:
 # --- routes -------------------------------------------------------------------------------------------
 
 def router(store: Store, current_user: Callable) -> APIRouter:
-    from . import changes, labels, tasks  # tasks.py imports this module
+    from . import changes, filters, labels, tasks  # tasks.py imports this module
 
     r = APIRouter()
 
@@ -296,7 +300,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
         """Projects (archived too), sections and labels in one call: what the web app draws its lists from."""
         uid = target(user, member)
         return {"projects": list_projects(store, uid, archived=True), "sections": list_sections(store, uid),
-                "labels": labels.list_labels(store, uid)}
+                "labels": labels.list_labels(store, uid), "filters": filters.list_filters(store, uid)}
 
     @r.get("/api/projects")
     def get_projects(archived: bool = False, member: int | None = None, user: dict = Depends(current_user)):
