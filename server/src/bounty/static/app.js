@@ -9,6 +9,9 @@
 import { closeDetail, detailOpen, openDetail, refreshDetail } from "./components/detail.js";
 import { openPalette } from "./components/palette.js";
 import { openQuickAdd } from "./components/quickAdd.js";
+import { laterMenu } from "./components/taskRow.js";
+import { initDrag, place } from "./lib/dnd.js";
+import { actions as bulkActions, clearSelection, initSelect, selecting, selectedIds, siblings, toggle } from "./lib/select.js";
 import { loadAi } from "./lib/ai.js";
 import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
@@ -18,6 +21,7 @@ import { isMine, onChange, projectTree, refresh, reviewing, setAccount, startPol
 import { $, fill, fmtPts, h, icon, toast } from "./lib/ui.js";
 import activity from "./views/activity.js";
 import { anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
+import { filter, query, search } from "./views/filter.js";
 import needs from "./views/needs.js";
 import points from "./views/points.js";
 import settings, { setSettingsHooks } from "./views/settings.js";
@@ -25,7 +29,9 @@ import today from "./views/today.js";
 import upcoming from "./views/upcoming.js";
 
 applyPrefs();
-const VIEWS = { today, upcoming, browse, inbox, anytime, project, tag, finished, habits, needs, points, settings, activity };
+initSelect();
+initDrag();
+const VIEWS = { today, upcoming, browse, inbox, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -90,6 +96,7 @@ function drawChrome() {
   }, icon(ic), h("span", { class: "label" }, label), typeof key === "number" ? h("span", { class: "count" }, String(key)) : badge(key));
   const projCount = (p) => state.tasks.filter((t) => t.status === "open" && t.projectId === p.id).length || null;
   const tree = projectTree();
+  const favFilters = (state.structure.filters || []).filter((f) => f.favorite);
   fill($("#sideNav"),
     ...navItems().filter(([n]) => n !== "browse").map(([n, l, ic, k]) => sideLink(n, l, ic, k)),
     sideLink("habits", "Habits", "flame"), sideLink("finished", "Finished", "check"),
@@ -97,8 +104,11 @@ function drawChrome() {
     ...tree.map(({ project: p, depth }) => {
       const a = sideLink("project", p.name, "folder", projCount(p), p.name);
       if (depth) a.style.paddingLeft = `${0.75 + depth}rem`;
+      a.dataset.drop = `project:${p.id}`; // drag a task here to move it
       return a;
     }),
+    favFilters.length ? h("h2", { class: "side-head label" }, "Filters") : null,
+    ...favFilters.map((f) => sideLink("filter", f.name, "filter", null, String(f.id))),
     state.facets.tags.length ? h("h2", { class: "side-head label" }, "Labels") : null,
     ...state.facets.tags.slice(0, 30).map((t) => sideLink("tag", `#${t}`, "hash", null, t)),
     h("span", { class: "spacer" }),
@@ -197,6 +207,7 @@ async function render(view, name, arg, { keepScroll = false } = {}) {
 setRouteHandler((view, name, arg) => {
   if (!view) return go("today", null, { replace: true });
   if (!matchMedia("(min-width: 1024px)").matches) closeDetail();
+  clearSelection();
   render(view, name, arg);
 });
 setHashHandler((p) => {
@@ -228,7 +239,9 @@ document.addEventListener("keydown", (e) => {
   if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); return; }
   if (document.querySelector("dialog[open]")) return;
   if (e.key === "Escape" && detailOpen()) { closeDetail(); return; }
-  if (typing || mod || e.altKey) return;
+  if (e.key === "Escape" && selecting()) { clearSelection(); return; }
+  if (typing || mod) return;
+  if (e.altKey) { taskKeys(e); return; }
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
     const dest = { t: "today", u: "upcoming", n: "needs", b: "browse", p: "points", s: "settings", i: "inbox", h: "habits", f: "finished" }[e.key];
@@ -236,6 +249,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "g") { gPending = Date.now(); return; }
+  if (taskKeys(e)) return;
   if (e.key === "q" || e.key === "c") { e.preventDefault(); openQuickAdd(); }
   else if (e.key === "/") { e.preventDefault(); openPalette(); }
   else if (e.key === "[") toggleRail();
@@ -247,6 +261,31 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// Keys on the focused task (or on the selection): x select, m move, d date, 1-4 priority, Alt+Up/Down reorder,
+// Delete delete. The same actions as the bulk bar and drag and drop, for the keyboard.
+function taskKeys(e) {
+  const li = document.activeElement?.closest?.("#view .task[data-id]");
+  const id = li ? Number(li.dataset.id) : null;
+  const ids = selecting() ? selectedIds() : id ? [id] : [];
+  const go_ = (fn) => { e.preventDefault(); fn().catch((err) => toast(err.message)); return true; };
+  if (e.key === "x" && id) { e.preventDefault(); toggle(id); return true; }
+  if (!ids.length) return false;
+  if (e.key === "m") return go_(() => bulkActions.move(ids).then(() => selecting() && clearSelection()));
+  if (e.key === "d" && !selecting() && id) { e.preventDefault(); const t = state.tasks.find((x) => x.id === id); if (t) laterMenu(li, t); return true; }
+  if (e.key === "d") return go_(() => bulkActions.reschedule(ids).then(clearSelection));
+  if (["1", "2", "3", "4"].includes(e.key)) return go_(() => place("priority", e.key, null, ids));
+  if (e.key === "Delete" || e.key === "Backspace") return go_(() => bulkActions.delete(ids).then(clearSelection));
+  if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && id) {
+    const sib = siblings(li), drop = li.closest("[data-drop^='section:']");
+    if (!drop) return false;
+    const i = sib.indexOf(li) + (e.key === "ArrowUp" ? -1 : 1);
+    if (i < 0 || i >= sib.length) return true;
+    const [, a, b] = drop.dataset.drop.split(":");
+    return go_(async () => { await place("section", a, b, [id], i); document.querySelector(`#task-${id} .body`)?.focus(); });
+  }
+  return false;
+}
+
 function moveSelection(step) {
   const rows = [...document.querySelectorAll("#view .task .body")];
   if (!rows.length) return;
@@ -256,7 +295,9 @@ function moveSelection(step) {
 
 function showKeys() {
   const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox"],
-    ["j / k", "Move between tasks"], ["e or Enter", "Open the task"], ["Esc", "Close"], ["[", "Collapse the sidebar"]];
+    ["j / k", "Move between tasks"], ["e or Enter", "Open the task"], ["x", "Select the task (shift-click: a range)"],
+    ["m / d", "Move / reschedule the task or the selection"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
+    ["Delete", "Delete the task or the selection"], ["Esc", "Close, or clear the selection"], ["[", "Collapse the sidebar"]];
   const d = h("dialog", { class: "ask" }, h("form", { method: "dialog" }, h("h3", {}, "Keyboard shortcuts"),
     h("dl", { class: "facts keys" }, rows.flatMap(([k, v]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, v)])),
     h("div", { class: "row end" }, h("button", { class: "primary" }, "Done"))));

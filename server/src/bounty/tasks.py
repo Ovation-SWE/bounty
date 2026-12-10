@@ -109,9 +109,12 @@ def list_tasks(store: Store, user_id: int, status: str | None = None, project: s
         sql += (" AND id IN (SELECT tl.task_id FROM labels l JOIN task_labels tl ON tl.label_id = l.id"
                 " WHERE l.user_id = ? AND l.name = ?)")
         args += [user_id, tag.lstrip("#@")]
-    if q:
-        sql += " AND (title LIKE ? OR notes LIKE ?)"
-        args += [f"%{q}%", f"%{q}%"]
+    if q:  # a substring of the title or notes, as before; with the search index, whole words in comments too
+        from . import filters
+        words = filters.fts_query(q) if filters.has_fts(store) else None
+        sql += " AND (title LIKE ? OR notes LIKE ?" + (" OR id IN (SELECT rowid FROM task_fts WHERE task_fts MATCH ?))"
+                                                     if words else ")")
+        args += [f"%{q}%", f"%{q}%", *([words] if words else [])]
     order = {"position": "position, id", "priority": "priority, due IS NULL, due, id"}.get(sort or "",
                                                                                          "due IS NULL, due, id DESC")
     sql += f" ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'done' THEN 1 ELSE 2 END, {order} LIMIT ? OFFSET ?"

@@ -2,6 +2,7 @@
 // On touch: swipe right to finish, swipe left to reschedule.
 
 import { RESCHEDULE, canCheck, canUndo, complete, reschedule, undo } from "../lib/actions.js";
+import { isSelected } from "../lib/select.js";
 import { state } from "../lib/store.js";
 import { dayDiff, fmtDuration, fmtPts, fmtTime, fmtWhen, h, icon, repeatText, run } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
@@ -21,6 +22,7 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     ...t.tags.map((x) => h("span", { class: "tag" }, `#${x}`)),
     t.offeredBy ? h("span", {}, `from ${t.offeredBy}`) : null,
     t.status === "done" ? h("span", { class: "status done" }, "awaiting review") : null,
+    state.pending?.has(t.id) ? h("span", { class: "status done", title: state.pending.get(t.id).summary }, "change waiting for reviewer") : null,
     t.status === "rejected" ? h("span", { class: "status rejected" }, "rejected") : null,
     t.status === "approved" && t.reviewedAt && state.hasPartner ? h("span", { class: "status" }, "approved") : null);
 
@@ -34,7 +36,7 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
 
   const body = h("button", { type: "button", class: "body", onclick: () => openDetail({ task: t }) },
     h("span", { class: "title" }, t.title), meta.childElementCount ? meta : null);
-  const li = h("li", { class: `task ${t.status}${t.overdue ? " overdue" : ""}`, id: `task-${t.id}`, dataset: { id: t.id } },
+  const li = h("li", { class: `task ${t.status}${t.overdue ? " overdue" : ""}${isSelected(t.id) ? " selected" : ""}`, id: `task-${t.id}`, dataset: { id: t.id } },
     fold, check, body, h("span", { class: "reward", "aria-label": `${fmtPts(t.points)} points` }, fmtPts(t.points)));
   if (checkable) swipe(li, t);
   return li;

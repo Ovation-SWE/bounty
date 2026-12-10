@@ -3,9 +3,9 @@
 import { taskRow } from "../components/taskRow.js";
 import { h, icon } from "../lib/ui.js";
 
-export function section(title, tasks, { when = "full", actions = null, empty = null, cls = "", project = true, order = null } = {}) {
+export function section(title, tasks, { when = "full", actions = null, empty = null, cls = "", project = true, order = null, drop = null } = {}) {
   if (!tasks.length && !empty) return null;
-  return h("section", { class: `group ${cls}` },
+  return h("section", { class: `group ${cls}`, "data-drop": drop },
     title ? h("div", { class: "group-head" }, h("h2", {}, title), h("span", { class: "count" }, tasks.length || ""),
       h("span", { class: "spacer" }), actions) : null,
     tasks.length ? h("ul", { class: "tasks" }, taskTree(tasks, { when, project, order }))
