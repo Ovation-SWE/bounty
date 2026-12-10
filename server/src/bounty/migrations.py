@@ -151,7 +151,54 @@ def _data_and_calendar(conn: sqlite3.Connection) -> None:
     )""")
 
 
-STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar]
+def _comments_attachments_activity(conn: sqlite3.Connection) -> None:
+    """Phase 3b: comments and attachments on a task, and the append-only activity log.
+
+    `user_id` is always the task's member (whose data it is); `author_id` / `actor_id` is who did it (the member
+    or their reviewer). Deleting a task takes its comments and attachment rows with it (the files are swept by
+    attachments.sweep); the activity log keeps its rows, with no foreign keys, and refuses UPDATE and DELETE."""
+    conn.execute("""CREATE TABLE comments (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        body TEXT NOT NULL,
+        created TEXT NOT NULL,
+        edited TEXT)""")
+    conn.execute("CREATE INDEX comments_task ON comments(task_id, id)")
+    conn.execute("CREATE INDEX comments_user ON comments(user_id)")
+    conn.execute("""CREATE TABLE attachments (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+        author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        mime TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        path TEXT NOT NULL,
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX attachments_task ON attachments(task_id, id)")
+    conn.execute("CREATE INDEX attachments_user ON attachments(user_id)")
+    conn.execute("CREATE INDEX attachments_path ON attachments(path)")
+    conn.execute("""CREATE TABLE activity (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        actor_id INTEGER,
+        task_id INTEGER,
+        kind TEXT NOT NULL,
+        data TEXT NOT NULL DEFAULT '{}',
+        at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX activity_user ON activity(user_id, id)")
+    conn.execute("CREATE INDEX activity_task ON activity(task_id) WHERE task_id IS NOT NULL")
+    for op in ("UPDATE", "DELETE"):
+        conn.execute(f"CREATE TRIGGER activity_no_{op.lower()} BEFORE {op} ON activity"
+                     " BEGIN SELECT RAISE(ABORT, 'The activity log is append-only.'); END")
+
+
+STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
+                                                     _comments_attachments_activity]
 LATEST = len(STEPS)
 
 

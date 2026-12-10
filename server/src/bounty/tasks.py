@@ -13,7 +13,7 @@ A task is visible to its member and their reviewer, and to nobody else (`visible
 
 import json
 
-from . import ledger, members, notify, recur
+from . import activity, ledger, members, notify, recur
 from .db import Store, cents, iso, now, parse_time, points
 
 EDITABLE = ("title", "notes", "points", "penalty", "project", "tags", "due", "repeat")
@@ -171,6 +171,7 @@ def insert(store: Store, user_id: int, d: dict, penalty: int, created_by: int | 
         " offered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         user_id, d["title"], d.get("notes", ""), d["points"], penalty, d.get("project", ""), d.get("tags", "[]"),
         d.get("due"), d.get("rrule"), iso(), created_by, offered_by)
+    activity.record(store, user_id, created_by, "created", cur.lastrowid, title=d["title"], offeredBy=offered_by)
     return cur.lastrowid
 
 
@@ -218,6 +219,7 @@ def complete(store: Store, user: dict, task_id: int) -> dict:
         store.run("UPDATE tasks SET status = ?, done_at = ?, reviewed_at = ? WHERE id = ?",
                   status, iso(), None if reviewer else iso(), task_id)
         ledger.record(store, r["user_id"], "earn", r["points"], raw=True, task_id=task_id, item=r["title"])
+        activity.record(store, r["user_id"], user["id"], "completed", task_id, points=points(r["points"]))
         spawn_next(store, r)
     if reviewer:
         notify.send(store, reviewer, f"Review: {r['title']}",
@@ -237,6 +239,7 @@ def undo(store: Store, user: dict, task_id: int) -> dict:
         store.run("UPDATE tasks SET status = 'open', done_at = NULL, reviewed_at = NULL WHERE id = ?", task_id)
         ledger.record(store, r["user_id"], "revoke", r["points"], raw=True, task_id=task_id, item=r["title"],
                       note="undone")
+        activity.record(store, r["user_id"], user["id"], "reopened", task_id)
     return get(store, task_id)
 
 
@@ -249,6 +252,7 @@ def review(store: Store, user: dict, task_id: int, approve: bool, note: str = ""
             raise TaskError("This task isn't waiting for review.", 409)
         store.run("UPDATE tasks SET status = ?, reviewed_at = ?, review_note = ? WHERE id = ?",
                   "approved" if approve else "rejected", iso(), note[:1000], task_id)
+        activity.record(store, r["user_id"], user["id"], "approved" if approve else "rejected", task_id, note=note[:1000])
         if not approve:
             ledger.record(store, r["user_id"], "revoke", r["points"], raw=True, task_id=task_id, item=r["title"],
                           note=note or f"rejected by {user['name']}")

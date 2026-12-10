@@ -21,6 +21,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
+- Comments and files on a task: a thread between you and your reviewer, with attachments (photos, receipts, PDFs) up to 100 MB each. An activity log records who created, changed, finished, reviewed, commented on or deleted each task.
 - Streaks for repeating tasks, visible to you and your reviewer: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
 - Capture from anywhere: press `q` or `c` in the web app (Ctrl/Cmd+K opens search and commands), use the installed app's "Capture" shortcut, or on Android share text to Bounty or use the launcher shortcut. Offline captures queue on the device and sync later without duplicates.
 - One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
@@ -97,7 +98,9 @@ A global shortcut that works outside the browser isn't something a web page can 
 
 **Templates.** On a project's list, "Save as template" keeps its open tasks with their due times as offsets from now. "Apply template" (on a project, or in Settings › Data) creates them again, due relative to the moment you apply it. A task that was overdue when saved keeps its time of day and lands in the next 24 hours. CLI: `bounty templates ls | save NAME --project P | apply NAME | rm NAME`.
 
-**Backups.** Once a day Bounty writes `backups/bounty-YYYYMMDD.db` next to its database using SQLite's online backup, and keeps the newest 14. "Back up now" (or `bounty backup now`) makes an extra one; `bounty backup ls` lists them. To restore, stop Bounty, copy a backup over `bounty.db` and delete any `bounty.db-wal` beside it.
+**Files.** Attachments live in `files/` next to the database (or `BOUNTY_FILES_DIR`), stored once per content under their SHA-256, never under the name they were uploaded with. Uploads stream to disk, so a big file doesn't need the RAM; the limit is 100 MB each, and the admin changes it with `bounty attach limit MB`. They download only for a member who can see the task, and always as a download (never shown in the app's origin), so an uploaded HTML or SVG file can't run. Deleting a task, a comment or the last attachment pointing at a file deletes the file. The JSON export lists attachments (names, sizes, SHA-256) but doesn't contain the files.
+
+**Backups.** Once a day Bounty writes `backups/bounty-YYYYMMDD.db` next to its database using SQLite's online backup, and keeps the newest 14. "Back up now" (or `bounty backup now`) makes an extra one; `bounty backup ls` lists them. To restore, stop Bounty, copy a backup over `bounty.db` and delete any `bounty.db-wal` beside it. The backups hold the database only: back up the `files/` folder (attachments) with the rest of the data folder.
 
 ## Calendar feed
 
@@ -205,6 +208,9 @@ bounty import Home.csv --points 5 --dry-run                                   # 
 bounty templates save "Weekly reset" --project Home | apply "Weekly reset" | ls | rm "Weekly reset"
 bounty backup now | ls
 bounty calendar add --privacy title | ls | set 1 --privacy busy | regenerate 1 | revoke 1
+bounty comment add 12 "oven too, please" | list 12 | edit 3 "oven too" | rm 3            # yours, or a member's you review
+bounty attach add 12 receipt.pdf | list 12 | get 5 -o receipt.pdf | rm 5 | limit 200      # limit: the admin's, in MB
+bounty activity [--task 12] [--limit 30] [--before ID]                                      # who did what, newest first
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.

@@ -13,6 +13,15 @@
 : Something to do, with a **bounty**: the points it pays.
 : Status runs `open` → `done` (paid, awaiting review) → `approved` or `rejected`. `archived` hides a task that has ledger history.
 
+**Comment**
+: A note on a task, written by its member or their reviewer: a thread between the two. It belongs to the task's member (`user_id`); only its author edits or deletes it. API: `/api/tasks/{id}/comments`, `/api/comments/{id}`.
+
+**Attachment**
+: A file on a task (or on one of its comments). Stored once per content in the files folder (`<data>/files`, or `BOUNTY_FILES_DIR`), never under the name it was uploaded with, and served only as a download to someone who can see the task. The upload limit is the server setting `attachmentMaxMB` (default 100). Not in the database backups. API: `/api/tasks/{id}/attachments`, `/api/attachments/{id}`.
+
+**Activity**
+: The append-only log of what happened to a member's tasks and who did it: created, updated (which fields), completed, reopened, approved, rejected, deleted, change requested, commented, attached. Kept after a task is deleted. API: `/api/activity`, `/api/tasks/{id}/activity`.
+
 **Inbox**
 : Lines a member captured without points. An item is `open`, then `filed` (a normal task now exists) or `discarded`. It is not a task: it never penalizes or touches the ledger. API: `/api/capture`.
 

@@ -15,6 +15,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `quick.py`: the one-line task parser, the one place that reads "gym mon wed fri 6pm 40p".
   - `streaks.py`: streaks and history per repeating task, read from the tasks.
   - `changes.py`: edits that ease a penalty wait for the member's reviewer. Route every task edit and delete through it, not `tasks.update` / `tasks.delete` directly.
+  - `comments.py`, `attachments.py`, `activity.py`: what hangs off a task, mounted by `extras_api.py` (CLI: `cli_extras.py`). Access follows the task (its member and their reviewer). Attachments are files under `$BOUNTY_FILES_DIR` or `<data>/files`, named by SHA-256 (never by the uploaded name), streamed to disk, always served as a download with `nosniff`; they aren't in the SQLite backups. The activity log is append-only (triggers refuse UPDATE/DELETE); hook new lifecycle events with one `activity.record(...)` line.
   - `inbox.py`: quick capture, filed into tasks once the member sets points.
   - `offers.py`: offers from other members and invite links, accepted into tasks.
   - `recur.py`: repeat rules.
