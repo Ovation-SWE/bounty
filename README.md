@@ -121,7 +121,7 @@ Open a task and add reminders under **Reminders** (or `bounty remind add`). A ta
 
 A task without time reminders of its own still gets your **default reminder** (Settings › Notifications: minutes before due, 60 unless you change it), exactly as before. Adding a time reminder replaces the default for that task; a place reminder doesn't.
 
-Reminders go wherever your notifications do. A web push reminder has **Complete** and **Snooze** buttons (10 minutes, and 1 hour where the browser shows a third button); they act with the browser's login. An ntfy reminder has an **Open task** button: an ntfy action that changes something would need a login token inside the message, and a public ntfy topic is readable by anyone who knows its name, so Bounty doesn't send one. When the next round of a repeating task is made, it gets the same reminders (a reminder at a time moves with the due time).
+Reminders go wherever your notifications do. A web push reminder has **Complete** and **Snooze** buttons (10 minutes, and 1 hour where the browser shows a third button); they act with the browser's login. An Android reminder has **Complete**, **Snooze 10 min** and **Snooze 1 h** buttons (a place reminder only **Complete**); they act with the app's login, and wait for a connection if there's none. An ntfy reminder has an **Open task** button: an ntfy action that changes something would need a login token inside the message, and a public ntfy topic is readable by anyone who knows its name, so Bounty doesn't send one. When the next round of a repeating task is made, it gets the same reminders (a reminder at a time moves with the due time).
 
 ```sh
 bounty remind add 12 --before 30m            # 30 minutes before task 12 is due
@@ -201,7 +201,7 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 **Notifications.**
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
-- **Android app:** checks every 15 minutes, using your login. It also fires place reminders (see [Reminders](#reminders)).
+- **Android app:** checks every 15 minutes, using your login. Reminders have Complete and Snooze buttons. It also fires place reminders (see [Reminders](#reminders)).
 
 **Android.** `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`), then install `app/build/outputs/apk/release/app-release.apk`. It asks for your server's address once.
 

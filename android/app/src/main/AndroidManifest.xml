@@ -44,7 +44,8 @@
         </activity>
 
         <receiver android:name=".GeofenceReceiver" android:exported="false" />
-        <receiver android:name=".ReminderActionReceiver" android:exported="false" />
+        <!-- Complete / Snooze buttons on reminder notifications (Actions.kt) -->
+        <receiver android:name=".ActionReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

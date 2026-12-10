@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit
  * Each time the Notifier polls (every 15 minutes, or on demand), [sync] reads the member's location reminders
  * of open tasks from GET /api/reminders?kind=location and, when they changed, registers them as geofences
  * with Play Services (at most 100, Android's limit). On arriving at or leaving a place, [GeofenceReceiver]
- * shows a notification (with a Complete button) and reports POST /api/reminders/{id}/fired.
+ * shows a notification (with a Complete button, Actions.kt) and reports POST /api/reminders/{id}/fired.
  *
  * Geofences need fine location and, to fire with the app closed, background location ("Allow all the time").
  * MainActivity asks for them, with a reason, only once you have a location reminder.
@@ -155,19 +155,16 @@ object Places {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val openPi = PendingIntent.getActivity(c, taskId.toInt(), open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val done = Intent(c, ReminderActionReceiver::class.java).putExtra("task", taskId)
-        val donePi = PendingIntent.getBroadcast(c, taskId.toInt(), done,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(c, CHANNEL)
+        val b = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(openPi)
-            .addAction(0, "Complete", donePi)
             .setAutoCancel(true)
-            .build()
+        // Complete only: the server refuses to snooze a place reminder.
+        Actions.addButtons(c, b, NOTE_BASE + taskId.toInt(), taskId, null, listOf(Actions.DONE), "/#task-$taskId")
         try {
-            NotificationManagerCompat.from(c).notify(NOTE_BASE + taskId.toInt(), n)
+            NotificationManagerCompat.from(c).notify(NOTE_BASE + taskId.toInt(), b.build())
         } catch (e: SecurityException) {
             // notifications turned off for Bounty
         }
@@ -195,16 +192,6 @@ class BootReceiver : BroadcastReceiver() {
             Places.register(c)
             Notifier.schedule(c)
         }
-    }
-}
-
-/** The Complete button on a place reminder: checks the task off (queued until there's a connection). */
-class ReminderActionReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, intent: Intent) {
-        val task = intent.getLongExtra("task", -1)
-        if (task < 0) return
-        NotificationManagerCompat.from(c).cancel(Places.NOTE_BASE + task.toInt())
-        Api.post(c, "/api/tasks/$task/done", JSONObject(), "done-$task")
     }
 }
 
