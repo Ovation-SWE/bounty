@@ -11,7 +11,9 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `summary.py`: `GET /api/summary`, the wallet and every count the app's chrome shows, in one call. Its `rev` moves on any write.
   - `members.py`: members, the admin, reviewer links, and who may see whose data (`target`, `can_view`). Every owned row has a `user_id`; filter every query by it.
   - `ledger.py`: append-only entries; a member's balance is the sum of their own entries.
-  - `tasks.py`: the task lifecycle.
+  - `tasks.py`: the task lifecycle, and where a task sits (project, section, parent; `_place`). `project` and `tags` columns keep the names of its project and labels in step, for older readers.
+  - `projects.py`: projects (nested), sections, `GET /api/structure` and `POST /api/tasks/{id}/move` (a `router(store, current_user)`, like `data_api.py`).
+  - `labels.py`: labels and `task_labels`; keeps `tasks.tags` in step.
   - `quick.py`: the one-line task parser, the one place that reads "gym mon wed fri 6pm 40p".
   - `streaks.py`: streaks and history per repeating task, read from the tasks.
   - `changes.py`: edits that ease a penalty wait for the member's reviewer. Route every task edit and delete through it, not `tasks.update` / `tasks.delete` directly.

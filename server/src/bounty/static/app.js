@@ -14,7 +14,7 @@ import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
 import { applyPrefs } from "./lib/prefs.js";
 import { go, link, parse, register, route, setHashHandler, setRouteHandler, show } from "./lib/router.js";
-import { isMine, onChange, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
+import { isMine, onChange, projectTree, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
 import { $, fill, fmtPts, h, icon, toast } from "./lib/ui.js";
 import { anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import needs from "./views/needs.js";
@@ -87,13 +87,18 @@ function drawChrome() {
     href: link(name, arg), class: `side-link${cur === name && (route().arg || null) === arg ? " on" : ""}`, title: label,
     "aria-current": cur === name && (route().arg || null) === arg ? "page" : null,
   }, icon(ic), h("span", { class: "label" }, label), typeof key === "number" ? h("span", { class: "count" }, String(key)) : badge(key));
-  const projCount = (p) => state.tasks.filter((t) => t.status === "open" && t.project === p).length || null;
+  const projCount = (p) => state.tasks.filter((t) => t.status === "open" && t.projectId === p.id).length || null;
+  const tree = projectTree();
   fill($("#sideNav"),
     ...navItems().filter(([n]) => n !== "browse").map(([n, l, ic, k]) => sideLink(n, l, ic, k)),
     sideLink("habits", "Habits", "flame"), sideLink("finished", "Finished", "check"),
-    state.facets.projects.length ? h("h2", { class: "side-head label" }, "Projects") : null,
-    ...state.facets.projects.map((p) => sideLink("project", p, "folder", projCount(p), p)),
-    state.facets.tags.length ? h("h2", { class: "side-head label" }, "Tags") : null,
+    tree.length ? h("h2", { class: "side-head label" }, "Projects") : null,
+    ...tree.map(({ project: p, depth }) => {
+      const a = sideLink("project", p.name, "folder", projCount(p), p.name);
+      if (depth) a.style.paddingLeft = `${0.75 + depth}rem`;
+      return a;
+    }),
+    state.facets.tags.length ? h("h2", { class: "side-head label" }, "Labels") : null,
     ...state.facets.tags.slice(0, 30).map((t) => sideLink("tag", `#${t}`, "hash", null, t)),
     h("span", { class: "spacer" }),
     sideLink("settings", "Settings", "gear"));

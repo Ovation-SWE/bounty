@@ -13,6 +13,24 @@
 : Something to do, with a **bounty**: the points it pays.
 : Status runs `open` → `done` (paid, awaiting review) → `approved` or `rejected`. `archived` hides a task that has ledger history.
 
+**Project**
+: A member's own list of tasks, maybe inside another project (up to 4 levels), with a color and a favorite flag. A task has one project or none ("No project" in the web app; not to be confused with the **Inbox**). Archived once nothing in it is open. API: `/api/projects`, task `projectId` (and its name in `project`).
+
+**Section**
+: An ordered group inside one project. API: `/api/sections`, task `sectionId`.
+
+**Label** (formerly tag)
+: A member's own name for a kind of task; any number per task. API: `/api/labels`, task `labels` (and the same names in `tags`), the `tag` filter.
+
+**Sub-task**
+: A task under another (`parentId`), up to 4 levels. It sits in its parent's project and section and moves with it, and pays its own points: finishing the parent leaves it open.
+
+**Priority**
+: 1 (P1, highest) to 4 (P4, none, the default).
+
+**Due / planned**
+: `due` is the deadline: passing it can charge the penalty. `scheduledAt` (planned) and `durationMin` say when the member means to do it; they cost nothing. The calendar feed shows the planned time when there is one.
+
 **Inbox**
 : Lines a member captured without points. An item is `open`, then `filed` (a normal task now exists) or `discarded`. It is not a task: it never penalizes or touches the ledger. API: `/api/capture`.
 

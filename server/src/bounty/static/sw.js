@@ -1,5 +1,5 @@
 // Bounty service worker: offline app shell and push notifications. The API is never cached.
-const CACHE = "bounty-v6";
+const CACHE = "bounty-v7";
 // The app shell, precached so a repeat visit (or no network) starts instantly. Keep in step with the modules.
 const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capture-queue.js", "/style.css", "/icon.svg",
   "/manifest.webmanifest",

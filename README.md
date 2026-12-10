@@ -4,7 +4,7 @@ A todo app where finishing tasks earns points, and your other apps cost points t
 
 Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the points are yours. Apps you pair with Bounty spend them: with [Narrate](../narrate), 30 points buy 90 minutes of audiobooks. When the points run out, the apps stop until you earn more.
 
-- **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects and tags.
+- **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects with sections, sub-tasks, labels and priorities.
 - **Members, separate wallets:** a household or team shares one server; everyone has their own tasks, apps and points.
 - **Reviewers:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back. One person can review several members.
 - **Offers:** another member, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your reviewer can attach a penalty.
@@ -16,7 +16,10 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 ## Features
 
 **Tasks**
-- A custom point value per task, with notes, a project and tags.
+- A custom point value per task, with notes, a priority (P1 to P4) and any number of labels.
+- Projects, nested up to 4 levels, with sections, colors and favorites (listed first). Archive a project once nothing in it is open; deleting one leaves its tasks with no project.
+- Sub-tasks up to 4 levels deep. Each pays its own points: finishing a parent leaves its sub-tasks open, and deleting one moves its sub-tasks up a level. They move with their parent.
+- A planned time and a duration (when you mean to do it) apart from the due time (the deadline that can cost a penalty). Order tasks by hand within a project.
 - Due times, with a reminder before they pass (default 60 minutes).
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
@@ -61,7 +64,8 @@ Press + (or `q`) and type a line (or `bounty inbox add ...`). A word counts only
 |---|---|
 | `40p`, `40pts` | points. A line with points becomes a task right away; without them it waits in the inbox. |
 | `!8` | penalty if missed |
-| `#tag`, `@project` | tags and a project |
+| `#label`, `@project`, `/section` | labels, a project and a section of it (made if new; names match ignoring case) |
+| `p1`, `p2`, `p3`, `p4` | priority (p1 highest; p4, the default, is none) |
 | `6pm`, `6:30pm`, `18:00`, `noon` | time of day (default 23:59) |
 | `today`, `tomorrow`, `fri`, `2026-12-24`, `12/24`, `+2h` | when. A weekday means the next one. |
 | `daily`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
@@ -178,7 +182,13 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 bounty login me --url http://nas:8777
 bounty add "Clean the kitchen" -p 30 --due "today 20:00" --project Home -t chore
 bounty add "Gym" -p 40 --due "tomorrow 18:00" --repeat weekly:MO,WE,FR --penalty 20
-bounty ls                       # open and awaiting-review tasks (--all, --project, --tag, --search)
+bounty ls                       # open and awaiting-review tasks (--all, --project, --inbox, --label, --priority, --sort, --search)
+bounty add "Weed" -p 5 --project Home --section Garden --label outside --priority 2 --scheduled "tomorrow 9:00" --duration 45
+bounty add "Pull roots" -p 1 --parent 12   # a sub-task of #12
+bounty move 12 --project Work --index 0      # sub-tasks follow; --inbox, --section, --parent, --top
+bounty projects ls | add NAME [--parent P] | edit NAME [--name --color --favorite --archive --position] | rm NAME
+bounty sections ls [--project P] | add PROJECT NAME | edit ID [--name --position] | rm ID
+bounty labels ls | add NAME | edit NAME [--name --color --favorite] | rm NAME
 bounty done 12                  # check it off: +30 points
 bounty undo 12                  # while it's awaiting review
 bounty balance                  # Balance: 30 pts (30 awaiting review)

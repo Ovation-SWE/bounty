@@ -164,6 +164,8 @@ export const toLocalInput = (iso) => {
 };
 export const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
 
+export const fmtDuration = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`);
+
 export const DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 export function repeatText(r) {
   if (!r) return "";

@@ -7,8 +7,11 @@ still pays its points.
 Todoist CSV (a project exported as a template): columns TYPE, CONTENT, DESCRIPTION, PRIORITY, INDENT,
 AUTHOR, RESPONSIBLE, DATE, DATE_LANG, TIMEZONE, DURATION, DURATION_UNIT, DEADLINE, DEADLINE_LANG, and maybe
 more. Only TYPE and CONTENT are required; unknown columns are listed and ignored.
-    task      a task. "@label" in CONTENT becomes a tag, "40p" becomes its points.
-    section   the rows below it get the section as a tag
+    task      a task. "@label" in CONTENT becomes a label, "40p" becomes its points. PRIORITY 1 (highest) to
+              4 (none) is kept, and DURATION (minutes or days). A task indented under another (INDENT) becomes
+              its sub-task, up to tasks.MAX_DEPTH levels and when the parent became a task too; otherwise its
+              notes say "Subtask of: ...".
+    section   the rows below it go in that section of the project (with no project: they get it as a label)
     note      a comment on the task above; added to its notes
     meta      layout (view_style=board); ignored
 Bounty tasks need points. A task without them gets `defaultPoints`, or goes to the inbox when there is
@@ -39,7 +42,8 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 5000
 KNOWN = {"TYPE", "CONTENT", "DESCRIPTION", "PRIORITY", "INDENT", "AUTHOR", "RESPONSIBLE", "DATE", "DATE_LANG",
          "TIMEZONE", "DURATION", "DURATION_UNIT", "DEADLINE", "DEADLINE_LANG", "IS_COLLAPSED"}
-USED = {"TYPE", "CONTENT", "DESCRIPTION", "INDENT", "DATE", "TIMEZONE", "DEADLINE"}
+USED = {"TYPE", "CONTENT", "DESCRIPTION", "INDENT", "DATE", "TIMEZONE", "DEADLINE", "PRIORITY", "DURATION",
+        "DURATION_UNIT"}
 LABEL = re.compile(r"(?<!\S)@([\w-]+)")
 POINTS = re.compile(r"(?<!\S)(\d+(?:\.\d+)?)(?:p|pt|pts)(?!\S)", re.I)
 MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
@@ -129,7 +133,7 @@ def _plan_todoist(store: Store, user: dict, text: str, default_points, penalty, 
     plan: list[dict] = []
     warnings: list[str] = []
     section = ""
-    parents: dict[int, str] = {}
+    parents: dict[int, dict] = {}
     seen: dict[str, int] = {}
     last_task: dict | None = None
     for n, row in enumerate(reader, start=2):  # row 1 is the header
@@ -172,12 +176,13 @@ def _plan_todoist(store: Store, user: dict, text: str, default_points, penalty, 
         if not title:
             plan.append({**item, "action": "skip", "reason": "no title"})
             continue
-        parents[indent] = title
+        parent = parents.get(indent - 1) if indent > 1 else None
+        parents[indent] = item
+        for deeper in [i for i in parents if i > indent]:
+            del parents[deeper]
 
         notes = row.get("DESCRIPTION", "")
-        if indent > 1 and parents.get(indent - 1):
-            notes = (f"Subtask of: {parents[indent - 1]}\n\n" + notes).strip()
-        if section:
+        if section and not project:
             tags.append(_slug(section))
         tz = home
         if row.get("TIMEZONE"):
@@ -194,13 +199,30 @@ def _plan_todoist(store: Store, user: dict, text: str, default_points, penalty, 
         points_ = pts if pts is not None else default_points
         fields = {"title": title, "notes": notes, "project": project, "tags": [t for t in tags if t],
                   "due": due, "repeat": repeat}
+        if section and project:
+            fields["section"] = section
+        if (prio := row.get("PRIORITY", "")) in ("1", "2", "3", "4"):
+            fields["priority"] = int(prio)
+        try:
+            amount = float(row.get("DURATION") or 0)
+        except ValueError:
+            amount = 0
+        if amount > 0:
+            fields["durationMin"] = min(10080, round(amount * (1440 if row.get("DURATION_UNIT", "").lower() == "day" else 1)))
+        if parent is not None:
+            if indent <= tasks.MAX_DEPTH and parent.get("action") == "create" and points_ is not None:
+                item["parentKey"] = parent["key"]
+            else:
+                fields["notes"] = (f"Subtask of: {parent['title']}\n\n" + notes).strip()
         if points_ is None:
             plan.append({**item, "action": "inbox", "text": _inbox_line(fields, tz)})
+            parents[indent] = plan[-1]
             continue
         fields["points"] = points_
         fields["penalty"] = penalty if penalty is not None else 0
         last_task = {**item, "action": "create", "fields": fields}
         plan.append(last_task)
+        parents[indent] = last_task
     ignored = [c for c in cols if c not in KNOWN]
     if ignored:
         warnings.append("Ignored columns: " + ", ".join(ignored) + ".")
@@ -212,6 +234,10 @@ def _inbox_line(f: dict, tz) -> str:
     bits = [f["title"], *("#" + t for t in f["tags"])]
     if f["project"] and re.fullmatch(r"[\w-]+", f["project"]):
         bits.append("@" + f["project"])
+        if f.get("section") and re.fullmatch(r"[\w-]+", f["section"]):
+            bits.append("/" + f["section"])
+    if f.get("priority", 4) < 4:
+        bits.append(f"p{f['priority']}")
     if f["due"]:
         t = parse_time(f["due"]).astimezone(tz) if tz else parse_time(f["due"])
         bits.append(t.strftime("%Y-%m-%d %H:%M"))
@@ -242,6 +268,7 @@ def _plan_bounty(store: Store, user: dict, text: str) -> dict:
             plan.append({**item, "action": "skip", "reason": "already in Bounty"})
             continue
         fields = {k: t.get(k) for k in ("title", "notes", "points", "penalty", "project", "tags", "due", "repeat")}
+        fields |= {k: t[k] for k in ("priority", "scheduledAt", "durationMin") if t.get(k) is not None}
         plan.append({**item, "action": "create", "fields": fields})
     for i in doc.get("inbox") or []:
         if not isinstance(i, dict):
@@ -317,7 +344,12 @@ def _apply(store: Store, user: dict, p: dict, at: datetime) -> None:
     if p["action"] == "skip" or store.one("SELECT 1 FROM import_keys WHERE key = ?", p["key"]):
         return
     if p["action"] == "create":
-        t = tasks.create(store, user, p["fields"])
+        fields = p["fields"]
+        if p.get("parentKey"):
+            ref = store.one("SELECT ref FROM import_keys WHERE key = ? AND kind = 'task'", p["parentKey"])
+            if ref:
+                fields = {**fields, "parentId": int(ref["ref"])}
+        t = tasks.create(store, user, fields)
         if t["due"] and parse_time(t["due"]) <= at:
             # Already overdue on arrival: never charge it. The scheduler only looks at penalized = 0.
             store.run("UPDATE tasks SET penalized = 1, reminded = 1 WHERE id = ?", t["id"])
