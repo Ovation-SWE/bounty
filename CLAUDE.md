@@ -46,7 +46,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 - **App tokens (`bty_app_`) only reach `/api/v1`. User tokens (`bty_usr_`) only reach `/api/*`. Invite tokens (`bty_inv_`) only reach `/api/inbox/{token}`.**
 - **Wallets are separate.** A member sees their own data; a reviewer also sees (reads, reviews) the members they review; nobody sees anything else. Reads take an optional `member` (user id) for a reviewer; writes check access by the row's `user_id`.
 - **Only the recipient's reviewer can attach a penalty to an offer.** Offers never touch the ledger or the task list until the recipient accepts.
-- **CLI parity.** Every user-facing feature in the web app has a `bounty` command, with `--json` output (one document on stdout).
+- **CLI parity.** Every user-facing feature in the web app has a `bounty` command, with `--json` output (one document on stdout). `tests/test_cli_parity.py` fails on any `/api` route not mapped to a command (or listed, with the reason, in `NOT_CLI`). `tests/test_sdk_parity.py` checks `sdk/openapi.yaml` against the server's `/api/v1` and that both SDKs call the same endpoints.
 - **User text goes through `textContent`** in the web app (the `h()` helper). Never use `innerHTML` with data.
 
 ## Before you commit

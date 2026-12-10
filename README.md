@@ -128,6 +128,7 @@ bounty remind add 12 --before 30m            # 30 minutes before task 12 is due
 bounty remind add 12 --at "tomorrow 9:00" --every 1h   # and every hour after, until it's done
 bounty remind add 12 --place Gym --lat 52.37 --lng 4.89 --radius 200 [--leave]
 bounty remind list [12] [--kind location] | rm 5 | snooze 5 --for 1h
+bounty remind edit 5 --before 2h              # change a reminder (its kind stays)
 ```
 
 **Place reminders on Android.** The Android app reads your place reminders each time it checks in (every 15 minutes, and right after you add one in the app) and registers up to 100 places with Android. The first time you have one, it asks for your location, then for "Allow all the time" so reminders fire with the app closed. Your location stays on the phone; only "this reminder fired" goes to the server. For reliable delivery, exempt Bounty from battery optimisation (Settings › Apps › Bounty › Battery › Unrestricted): Android may otherwise delay geofence events by several minutes, and some phone makers stop background apps altogether. Turning location off pauses them.
@@ -202,6 +203,7 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
 - **Android app:** checks every 15 minutes, using your login. Reminders have Complete and Snooze buttons. It also fires place reminders (see [Reminders](#reminders)).
+- **From the CLI:** `bounty notify ls` shows your latest notifications; `bounty notify test` sends one.
 
 **Android.** `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`), then install `app/build/outputs/apk/release/app-release.apk`. It asks for your server's address once.
 
