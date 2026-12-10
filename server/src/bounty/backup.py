@@ -7,6 +7,10 @@ it, so a backup that exists is complete.
 
 The scheduler calls `daily()` every minute; it makes at most one backup per day (in the owner's timezone).
 To restore, stop Bounty and copy a backup over `<data>/bounty.db` (and delete any bounty.db-wal next to it).
+
+Attached files are not in these backups: they live in the files folder (`<data>/files`, or $BOUNTY_FILES_DIR;
+see attachments.py). Back that folder up with the rest of `<data>`. Its files are named by content, so a plain
+copy or rsync is enough, and a restored database only refers to files by that name.
 """
 
 import logging

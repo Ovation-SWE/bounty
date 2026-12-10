@@ -55,6 +55,11 @@ class Notifier(context: Context, params: WorkerParameters) : Worker(context, par
         }
         for (i in 0 until items.length()) newest = maxOf(newest, items.getJSONObject(i).getLong("id"))
         Prefs.setSeen(c, newest)
+        try {
+            Places.sync(c, server, cookie)  // location reminders: geofences on this phone
+        } catch (e: Exception) {
+            // unreachable or no Play Services: the next poll tries again
+        }
         return Result.success()
     }
 

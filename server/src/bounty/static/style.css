@@ -349,6 +349,51 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 .icon-btn.on { color: var(--bad); background: var(--bg2); }
 .row > input[type=checkbox] { flex: none; }
 
+/* task model: priority on the checkbox, sub-tasks, sections, project colors */
+:root { --p1: #d1453b; --p2: #eb8909; --p3: #246fe0; }
+.check.p1::before { border-color: var(--p1); background: color-mix(in srgb, var(--p1) 12%, transparent); }
+.check.p2::before { border-color: var(--p2); background: color-mix(in srgb, var(--p2) 12%, transparent); }
+.check.p3::before { border-color: var(--p3); background: color-mix(in srgb, var(--p3) 12%, transparent); }
+.chip.p1 { color: var(--p1); border-color: var(--p1); }
+.chip.p2 { color: var(--p2); border-color: var(--p2); }
+.chip.p3 { color: var(--p3); border-color: var(--p3); }
+.task .meta .plan { color: var(--focus); }
+.subtasks { list-style: none; padding: 0 0 0 1.6rem; margin: 0; }
+.task .fold { width: 28px; height: var(--tap); flex: none; border: 0; background: transparent; padding: 0; color: var(--muted); }
+.task .fold .ico { transition: transform .15s; }
+.task .fold[aria-expanded="true"] .ico { transform: rotate(90deg); }
+.tree { padding-left: 1.25rem; }
+.dot-color { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }
+.c-red { background: #d1453b; } .c-orange { background: #eb8909; } .c-yellow { background: #d8b100; }
+.c-green { background: #2b9a4a; } .c-teal { background: #1a9e9e; } .c-blue { background: #246fe0; }
+.c-purple { background: #8a4bd8; } .c-pink { background: #d6489d; } .c-grey { background: #8a8f98; }
+.project-bar { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: 0 0 .75rem; }
+/* reminders (components/reminders.js) */
+.reminders-box { margin: .75rem 0; }
+.reminders-box h3 { margin: 0 0 .25rem; font-weight: 600; }
+.reminders { list-style: none; padding: 0; margin: 0 0 .5rem; }
+.reminders li { min-height: 2rem; }
+.reminders-box .row { margin-bottom: .4rem; }
+.place-fields input:not(.pts) { flex: 1; min-width: 8rem; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* task extras: files, comments, activity (components/taskExtras.js) */
+.task-extras { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .75rem; }
+.task-extras h3 { font-size: .95rem; margin: .75rem 0 .4rem; }
+.extras-head { display: flex; align-items: center; gap: .5rem; }
+.extras-head h3 { margin: 0; }
+.task-extras progress { width: 100%; }
+.files, .comments, .timeline { list-style: none; padding: 0; margin: 0 0 .5rem; }
+.files .file { display: flex; align-items: center; gap: .5rem; padding: .2rem 0; }
+.files .file a { overflow-wrap: anywhere; }
+.files .thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.comments .comment { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0; }
+.comment-box textarea { width: 100%; }
+.extras-activity { margin-top: .75rem; }
+.extras-activity summary { cursor: pointer; color: var(--muted); }
+.timeline li { padding: .25rem 0; overflow-wrap: anywhere; }
+.timeline.feed li { border-bottom: 1px solid var(--line); padding: .5rem 0; }

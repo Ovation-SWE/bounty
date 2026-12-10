@@ -4,7 +4,7 @@ A todo app where finishing tasks earns points, and your other apps cost points t
 
 Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the points are yours. Apps you pair with Bounty spend them: with [Narrate](../narrate), 30 points buy 90 minutes of audiobooks. When the points run out, the apps stop until you earn more.
 
-- **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects and tags.
+- **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects with sections, sub-tasks, labels and priorities.
 - **Members, separate wallets:** a household or team shares one server; everyone has their own tasks, apps and points.
 - **Reviewers:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back. One person can review several members.
 - **Offers:** another member, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your reviewer can attach a penalty.
@@ -16,11 +16,15 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 ## Features
 
 **Tasks**
-- A custom point value per task, with notes, a project and tags.
-- Due times, with a reminder before they pass (default 60 minutes).
+- A custom point value per task, with notes, a priority (P1 to P4) and any number of labels.
+- Projects, nested up to 4 levels, with sections, colors and favorites (listed first). Archive a project once nothing in it is open; deleting one leaves its tasks with no project.
+- Sub-tasks up to 4 levels deep. Each pays its own points: finishing a parent leaves its sub-tasks open, and deleting one moves its sub-tasks up a level. They move with their parent.
+- A planned time and a duration (when you mean to do it) apart from the due time (the deadline that can cost a penalty). Order tasks by hand within a project.
+- Due times, with a reminder before they pass (default 60 minutes), and as many reminders per task as you like: at a time (once or repeating until it's done), some time before it's due, or on arriving at or leaving a place (Android). See [Reminders](#reminders).
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
+- Comments and files on a task: a thread between you and your reviewer, with attachments (photos, receipts, PDFs) up to 100 MB each. An activity log records who created, changed, finished, reviewed, commented on or deleted each task.
 - Streaks for repeating tasks, visible to you and your reviewer: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
 - Capture from anywhere: press `q` or `c` in the web app (Ctrl/Cmd+K opens search and commands), use the installed app's "Capture" shortcut, or on Android share text to Bounty or use the launcher shortcut. Offline captures queue on the device and sync later without duplicates.
 - One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
@@ -61,7 +65,8 @@ Press + (or `q`) and type a line (or `bounty inbox add ...`). A word counts only
 |---|---|
 | `40p`, `40pts` | points. A line with points becomes a task right away; without them it waits in the inbox. |
 | `!8` | penalty if missed |
-| `#tag`, `@project` | tags and a project |
+| `#label`, `@project`, `/section` | labels, a project and a section of it (made if new; names match ignoring case) |
+| `p1`, `p2`, `p3`, `p4` | priority (p1 highest; p4, the default, is none) |
 | `6pm`, `6:30pm`, `18:00`, `noon` | time of day (default 23:59) |
 | `today`, `tomorrow`, `fri`, `2026-12-24`, `12/24`, `+2h` | when. A weekday means the next one. |
 | `daily`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
@@ -97,7 +102,30 @@ A global shortcut that works outside the browser isn't something a web page can 
 
 **Templates.** On a project's list, "Save as template" keeps its open tasks with their due times as offsets from now. "Apply template" (on a project, or in Settings › Data) creates them again, due relative to the moment you apply it. A task that was overdue when saved keeps its time of day and lands in the next 24 hours. CLI: `bounty templates ls | save NAME --project P | apply NAME | rm NAME`.
 
-**Backups.** Once a day Bounty writes `backups/bounty-YYYYMMDD.db` next to its database using SQLite's online backup, and keeps the newest 14. "Back up now" (or `bounty backup now`) makes an extra one; `bounty backup ls` lists them. To restore, stop Bounty, copy a backup over `bounty.db` and delete any `bounty.db-wal` beside it.
+**Files.** Attachments live in `files/` next to the database (or `BOUNTY_FILES_DIR`), stored once per content under their SHA-256, never under the name they were uploaded with. Uploads stream to disk, so a big file doesn't need the RAM; the limit is 100 MB each, and the admin changes it with `bounty attach limit MB`. They download only for a member who can see the task, and always as a download (never shown in the app's origin), so an uploaded HTML or SVG file can't run. Deleting a task, a comment or the last attachment pointing at a file deletes the file. The JSON export lists attachments (names, sizes, SHA-256) but doesn't contain the files.
+
+**Backups.** Once a day Bounty writes `backups/bounty-YYYYMMDD.db` next to its database using SQLite's online backup, and keeps the newest 14. "Back up now" (or `bounty backup now`) makes an extra one; `bounty backup ls` lists them. To restore, stop Bounty, copy a backup over `bounty.db` and delete any `bounty.db-wal` beside it. The backups hold the database only: back up the `files/` folder (attachments) with the rest of the data folder.
+
+## Reminders
+
+Open a task and add reminders under **Reminders** (or `bounty remind add`). A task can have several:
+
+- **At a time**, once or again every 30 minutes, hour or day until the task is done.
+- **Before it's due**: when it's due, 10 or 30 minutes, an hour, a day, or any time before. Move the due time and these move with it.
+- **At a place** (Android only): on arriving at or leaving a place, within a radius. The server never fires these; the Android app watches the place with a geofence.
+
+A task without time reminders of its own still gets your **default reminder** (Settings › Notifications: minutes before due, 60 unless you change it), exactly as before. Adding a time reminder replaces the default for that task; a place reminder doesn't.
+
+Reminders go wherever your notifications do. A web push reminder has **Complete** and **Snooze** buttons (10 minutes, and 1 hour where the browser shows a third button); they act with the browser's login. An ntfy reminder has an **Open task** button: an ntfy action that changes something would need a login token inside the message, and a public ntfy topic is readable by anyone who knows its name, so Bounty doesn't send one. When the next round of a repeating task is made, it gets the same reminders (a reminder at a time moves with the due time).
+
+```sh
+bounty remind add 12 --before 30m            # 30 minutes before task 12 is due
+bounty remind add 12 --at "tomorrow 9:00" --every 1h   # and every hour after, until it's done
+bounty remind add 12 --place Gym --lat 52.37 --lng 4.89 --radius 200 [--leave]
+bounty remind list [12] [--kind location] | rm 5 | snooze 5 --for 1h
+```
+
+**Place reminders on Android.** The Android app reads your place reminders each time it checks in (every 15 minutes, and right after you add one in the app) and registers up to 100 places with Android. The first time you have one, it asks for your location, then for "Allow all the time" so reminders fire with the app closed. Your location stays on the phone; only "this reminder fired" goes to the server. For reliable delivery, exempt Bounty from battery optimisation (Settings › Apps › Bounty › Battery › Unrestricted): Android may otherwise delay geofence events by several minutes, and some phone makers stop background apps altogether. Turning location off pauses them.
 
 ## Calendar feed
 
@@ -151,7 +179,7 @@ bounty ai key clear
 | `sdk/js/` | JavaScript SDK (`@bounty/sdk`): zero dependencies, ES module and a `window.BountySDK` build |
 | `sdk/python/` | Python SDK (`bounty-sdk`, needs httpx) |
 | `skills/bounty-integrate/` | Claude Code skill that adds Bounty to any app's source code |
-| `android/` | Android app: the web app plus notifications with the app closed |
+| `android/` | Android app: the web app, notifications with the app closed, and place reminders |
 | `deploy/` | Dockerfile and docker-compose for a NAS |
 
 ## Run it
@@ -168,7 +196,7 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 **Notifications.**
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
-- **Android app:** checks every 15 minutes, using your login.
+- **Android app:** checks every 15 minutes, using your login. It also fires place reminders (see [Reminders](#reminders)).
 
 **Android.** `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`), then install `app/build/outputs/apk/release/app-release.apk`. It asks for your server's address once.
 
@@ -178,7 +206,13 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 bounty login me --url http://nas:8777
 bounty add "Clean the kitchen" -p 30 --due "today 20:00" --project Home -t chore
 bounty add "Gym" -p 40 --due "tomorrow 18:00" --repeat weekly:MO,WE,FR --penalty 20
-bounty ls                       # open and awaiting-review tasks (--all, --project, --tag, --search)
+bounty ls                       # open and awaiting-review tasks (--all, --project, --inbox, --label, --priority, --sort, --search)
+bounty add "Weed" -p 5 --project Home --section Garden --label outside --priority 2 --scheduled "tomorrow 9:00" --duration 45
+bounty add "Pull roots" -p 1 --parent 12   # a sub-task of #12
+bounty move 12 --project Work --index 0      # sub-tasks follow; --inbox, --section, --parent, --top
+bounty projects ls | add NAME [--parent P] | edit NAME [--name --color --favorite --archive --position] | rm NAME
+bounty sections ls [--project P] | add PROJECT NAME | edit ID [--name --position] | rm ID
+bounty labels ls | add NAME | edit NAME [--name --color --favorite] | rm NAME
 bounty done 12                  # check it off: +30 points
 bounty undo 12                  # while it's awaiting review
 bounty balance                  # Balance: 30 pts (30 awaiting review)
@@ -205,6 +239,9 @@ bounty import Home.csv --points 5 --dry-run                                   # 
 bounty templates save "Weekly reset" --project Home | apply "Weekly reset" | ls | rm "Weekly reset"
 bounty backup now | ls
 bounty calendar add --privacy title | ls | set 1 --privacy busy | regenerate 1 | revoke 1
+bounty comment add 12 "oven too, please" | list 12 | edit 3 "oven too" | rm 3            # yours, or a member's you review
+bounty attach add 12 receipt.pdf | list 12 | get 5 -o receipt.pdf | rm 5 | limit 200      # limit: the admin's, in MB
+bounty activity [--task 12] [--limit 30] [--before ID]                                      # who did what, newest first
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.

@@ -13,6 +13,33 @@
 : Something to do, with a **bounty**: the points it pays.
 : Status runs `open` → `done` (paid, awaiting review) → `approved` or `rejected`. `archived` hides a task that has ledger history.
 
+**Project**
+: A member's own list of tasks, maybe inside another project (up to 4 levels), with a color and a favorite flag. A task has one project or none ("No project" in the web app; not to be confused with the **Inbox**). Archived once nothing in it is open. API: `/api/projects`, task `projectId` (and its name in `project`).
+
+**Section**
+: An ordered group inside one project. API: `/api/sections`, task `sectionId`.
+
+**Label** (formerly tag)
+: A member's own name for a kind of task; any number per task. API: `/api/labels`, task `labels` (and the same names in `tags`), the `tag` filter.
+
+**Sub-task**
+: A task under another (`parentId`), up to 4 levels. It sits in its parent's project and section and moves with it, and pays its own points: finishing the parent leaves it open.
+
+**Priority**
+: 1 (P1, highest) to 4 (P4, none, the default).
+
+**Due / planned**
+: `due` is the deadline: passing it can charge the penalty. `scheduledAt` (planned) and `durationMin` say when the member means to do it; they cost nothing. The calendar feed shows the planned time when there is one.
+
+**Comment**
+: A note on a task, written by its member or their reviewer: a thread between the two. It belongs to the task's member (`user_id`); only its author edits or deletes it. API: `/api/tasks/{id}/comments`, `/api/comments/{id}`.
+
+**Attachment**
+: A file on a task (or on one of its comments). Stored once per content in the files folder (`<data>/files`, or `BOUNTY_FILES_DIR`), never under the name it was uploaded with, and served only as a download to someone who can see the task. The upload limit is the server setting `attachmentMaxMB` (default 100). Not in the database backups. API: `/api/tasks/{id}/attachments`, `/api/attachments/{id}`.
+
+**Activity**
+: The append-only log of what happened to a member's tasks and who did it: created, updated (which fields), completed, reopened, approved, rejected, deleted, change requested, commented, attached. Kept after a task is deleted. API: `/api/activity`, `/api/tasks/{id}/activity`.
+
 **Inbox**
 : Lines a member captured without points. An item is `open`, then `filed` (a normal task now exists) or `discarded`. It is not a task: it never penalizes or touches the ledger. API: `/api/capture`.
 
@@ -32,6 +59,12 @@
 
 **Invite link**
 : A `bty_inv_…` token in a URL (`/offer.html#…`) that lets someone without an account send offers to the member who made it. It reaches nothing else, and that member can revoke it.
+
+**Reminder**
+: A nudge about one task; a task can have several. `absolute`: at a time, optionally again every `repeatMin` minutes while the task is open. `relative`: `offsetMin` minutes before the task's `due` (its `anchor`; `scheduled` once tasks have a scheduled time). `location`: on arriving at or leaving (`trigger`) a place (`lat`, `lng`, `radiusM`); only the Android app fires these. Time reminders keep `nextFireAt`, which the scheduler fires once; **snooze** sets it later. A reminder belongs to its task's member; their reviewer can read it. API: `/api/tasks/{id}/reminders`, `/api/reminders`.
+
+**Default reminder**
+: The member's `reminderMinutes` setting (60 by default): a "Due soon" notification for tasks without time reminders of their own.
 
 **Penalty**
 : The points charged once when an open task passes its due time. It defaults to half the task's points.

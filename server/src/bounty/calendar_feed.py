@@ -12,8 +12,9 @@ Feeds:
               title  the task's title only (default)
               full   title, notes, points, penalty, project and tags
 
-Each open task with a due time is one VEVENT: UID task-<id>@bounty, 30 minutes from its due time (a task
-due at 23:59, the "no time" default, is an all-day event). Finished or deleted tasks drop out.
+Each open task with a scheduled or due time is one VEVENT: UID task-<id>@bounty, at its scheduled time if it
+has one (else its due time), lasting its duration (else 30 minutes). A task at 23:59, the "no time" default,
+is an all-day event. Finished or deleted tasks drop out.
 """
 
 import asyncio
@@ -149,7 +150,7 @@ def _event(r, privacy: str, tz, stamp: str) -> list[str]:
         day = local.date()
         lines += [f"DTSTART;VALUE=DATE:{day:%Y%m%d}", f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}"]
     else:
-        minutes = r["duration"] if "duration" in keys and r["duration"] else DEFAULT_MINUTES
+        minutes = r["duration_min"] if "duration_min" in keys and r["duration_min"] else DEFAULT_MINUTES
         lines += [f"DTSTART:{_utc(start)}", f"DURATION:PT{int(minutes)}M"]
     if privacy == "busy":
         lines += ["SUMMARY:Busy", "CLASS:PRIVATE"]

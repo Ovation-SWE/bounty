@@ -59,7 +59,7 @@ async function account(el) {
 const LABELS = {
   ntfyServer: ["ntfy server", "https://ntfy.sh"], ntfyTopic: ["Your ntfy topic", "a long random name"],
   ntfyToken: ["ntfy access token", ""],
-  reminderMinutes: ["Remind me before due (minutes)", "60"], timezone: ["Timezone", "America/Denver"],
+  reminderMinutes: ["Default reminder: minutes before due (tasks without reminders of their own)", "60"], timezone: ["Timezone", "America/Denver"],
   publicUrl: ["Bounty's address for links", "http://nas.tailnet.ts.net:8777"],
 };
 

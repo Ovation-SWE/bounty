@@ -243,6 +243,7 @@ Syntax (a word is recognised only when it matches exactly; everything else is th
   So a one-off task gets at most one weekday word, or a date.
 - Project: @Name (one, no spaces). Tags: #name (any number, no spaces).
 - Points: 40p. Penalty if missed: !8.
+- Priority: p1 (highest), p2, p3; only when the person says it's urgent or important. No word means none.
 
 Rules:
 - One line per separate task. Keep the person's own words for the title, short and in sentence case.

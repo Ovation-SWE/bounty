@@ -16,7 +16,7 @@ member cancels it. Task edits and deletes go through here, not `tasks.update` / 
 import json
 from datetime import timedelta
 
-from . import members, notify, tasks
+from . import activity, members, notify, tasks
 from .db import Store, iso, now, parse_time, points
 from .tasks import TaskError
 
@@ -82,6 +82,7 @@ def _request(store: Store, r, kind: str, payload: dict, parts: list[str]) -> dic
         cur = store.run("INSERT INTO changes (user_id, task_id, title, kind, payload, summary, created)"
                         " VALUES (?, ?, ?, ?, ?, ?, ?)",
                         r["user_id"], r["id"], r["title"], kind, json.dumps(payload), "; ".join(parts), iso())
+        activity.record(store, r["user_id"], r["user_id"], "change_requested", r["id"], change=kind, summary="; ".join(parts))
     notify.send(store, members.reviewer_of(store, r["user_id"]), f"Change request: {r['title']}", "; ".join(parts),
                 "/#review")
     return to_dict(_change(store, cur.lastrowid))
@@ -91,7 +92,7 @@ def edit(store: Store, user: dict, task_id: int, data: dict) -> tuple[dict, dict
     """Apply an edit, holding back the parts that need approval. Returns (task, change request or None)."""
     r = tasks.visible(store, user, task_id)
     if not gated(store, user, r) or r["status"] != "open":
-        return tasks.update(store, task_id, data), None
+        return activity.edited(store, user, r, tasks.update(store, task_id, data)), None
     d = tasks._clean(data, partial=True)
     held: dict = {}
     parts: list[str] = []
@@ -108,6 +109,7 @@ def edit(store: Store, user: dict, task_id: int, data: dict) -> tuple[dict, dict
         parts.append(f"repeat {r['rrule'] or 'none'} → {d['rrule'] or 'none'}")
     safe = {k: v for k, v in data.items() if k not in held}
     task = tasks.update(store, task_id, safe) if safe else tasks.get(store, task_id)
+    activity.edited(store, user, r, task)
     return task, _request(store, r, "edit", held, parts) if held else None
 
 
@@ -117,6 +119,7 @@ def delete(store: Store, user: dict, task_id: int) -> dict | None:
     if gated(store, user, r):
         return _request(store, r, "delete", {}, ["delete the task"])
     tasks.delete(store, task_id)
+    activity.record(store, r["user_id"], user["id"], "deleted", task_id, title=r["title"])
     return None
 
 
@@ -138,8 +141,9 @@ def approve(store: Store, user: dict, change_id: int, note: str = "") -> dict:
                             "give a bonus if you want to waive the penalty.", 409)
         if c["kind"] == "delete":
             tasks.delete(store, c["task_id"])
+            activity.record(store, c["user_id"], user["id"], "deleted", c["task_id"], title=t["title"])
         else:
-            tasks.update(store, c["task_id"], json.loads(c["payload"]))
+            activity.edited(store, user, t, tasks.update(store, c["task_id"], json.loads(c["payload"])))
         store.run("UPDATE changes SET status = 'approved', note = ?, decided_at = ? WHERE id = ?",
                   note[:500], iso(), change_id)
     notify.send(store, c["user_id"], f"Approved: {c['title']}", note or c["summary"], "/")

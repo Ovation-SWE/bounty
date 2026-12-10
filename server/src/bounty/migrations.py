@@ -151,7 +151,163 @@ def _data_and_calendar(conn: sqlite3.Connection) -> None:
     )""")
 
 
-STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar]
+def link_projects_and_labels(conn: sqlite3.Connection) -> None:
+    """Make a project for each distinct `tasks.project` text and a label for each tag, per member, and point
+    the tasks at them. Idempotent: rows already linked are left alone (scripts/bench.py reuses it after seeding)."""
+    stamp = "strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')"
+    conn.execute(f"""INSERT INTO projects (user_id, name, position, created)
+        SELECT user_id, project, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY project), {stamp}
+        FROM (SELECT DISTINCT user_id, project FROM tasks WHERE project != '' AND user_id IS NOT NULL) d
+        WHERE NOT EXISTS (SELECT 1 FROM projects p WHERE p.user_id = d.user_id AND p.name = d.project)""")
+    conn.execute("""UPDATE tasks SET project_id = (SELECT p.id FROM projects p WHERE p.user_id = tasks.user_id
+        AND p.name = tasks.project) WHERE project != '' AND project_id IS NULL AND user_id IS NOT NULL""")
+    conn.execute(f"""INSERT INTO labels (user_id, name, position, created)
+        SELECT user_id, name, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY name), {stamp}
+        FROM (SELECT DISTINCT t.user_id, j.value AS name FROM tasks t, json_each(t.tags) j
+              WHERE t.user_id IS NOT NULL AND j.value != '') d
+        WHERE NOT EXISTS (SELECT 1 FROM labels l WHERE l.user_id = d.user_id AND l.name = d.name)""")
+    conn.execute("""INSERT OR IGNORE INTO task_labels (task_id, label_id)
+        SELECT t.id, l.id FROM tasks t, json_each(t.tags) j JOIN labels l ON l.user_id = t.user_id AND l.name = j.value
+        WHERE t.user_id IS NOT NULL""")
+    conn.execute("UPDATE tasks SET position = id WHERE position = 0")
+
+
+def _projects_sections_labels(conn: sqlite3.Connection) -> None:
+    """Phase 3a, the task model: projects (nested), sections, labels, sub-tasks, priority, scheduled time,
+    duration and manual order. The old `tasks.project` and `tasks.tags` text stay, kept in step with the
+    projects and labels by tasks.py, so every older reader (exports, feeds, the API's `project` and `tags`) works."""
+    conn.execute("""CREATE TABLE projects (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        parent_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        color TEXT NOT NULL DEFAULT '',
+        favorite INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        created TEXT NOT NULL,
+        UNIQUE (user_id, name))""")
+    conn.execute("""CREATE TABLE sections (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        created TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE labels (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL DEFAULT '',
+        favorite INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        created TEXT NOT NULL,
+        UNIQUE (user_id, name))""")
+    conn.execute("""CREATE TABLE task_labels (
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+        PRIMARY KEY (task_id, label_id)) WITHOUT ROWID""")
+    for col in ("project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL",
+                "section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL",
+                "parent_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL",
+                "priority INTEGER NOT NULL DEFAULT 4",
+                "scheduled_at TEXT",
+                "duration_min INTEGER",
+                "position INTEGER NOT NULL DEFAULT 0"):
+        conn.execute(f"ALTER TABLE tasks ADD COLUMN {col}")
+    link_projects_and_labels(conn)
+    conn.execute("CREATE INDEX projects_user ON projects(user_id, position)")
+    conn.execute("CREATE INDEX sections_project ON sections(project_id, position)")
+    conn.execute("CREATE INDEX labels_user ON labels(user_id, position)")
+    conn.execute("CREATE INDEX task_labels_label ON task_labels(label_id, task_id)")
+    conn.execute("CREATE INDEX tasks_project_status ON tasks(project_id, status)")
+    conn.execute("CREATE INDEX tasks_user_project ON tasks(user_id, project_id, position)")
+    conn.execute("CREATE INDEX tasks_parent ON tasks(parent_id) WHERE parent_id IS NOT NULL")
+    conn.execute("CREATE INDEX tasks_section ON tasks(section_id) WHERE section_id IS NOT NULL")
+
+
+
+def _comments_attachments_activity(conn: sqlite3.Connection) -> None:
+    """Phase 3b: comments and attachments on a task, and the append-only activity log.
+
+    `user_id` is always the task's member (whose data it is); `author_id` / `actor_id` is who did it (the member
+    or their reviewer). Deleting a task takes its comments and attachment rows with it (the files are swept by
+    attachments.sweep); the activity log keeps its rows, with no foreign keys, and refuses UPDATE and DELETE."""
+    conn.execute("""CREATE TABLE comments (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        body TEXT NOT NULL,
+        created TEXT NOT NULL,
+        edited TEXT)""")
+    conn.execute("CREATE INDEX comments_task ON comments(task_id, id)")
+    conn.execute("CREATE INDEX comments_user ON comments(user_id)")
+    conn.execute("""CREATE TABLE attachments (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+        author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        mime TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        path TEXT NOT NULL,
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX attachments_task ON attachments(task_id, id)")
+    conn.execute("CREATE INDEX attachments_user ON attachments(user_id)")
+    conn.execute("CREATE INDEX attachments_path ON attachments(path)")
+    conn.execute("""CREATE TABLE activity (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        actor_id INTEGER,
+        task_id INTEGER,
+        kind TEXT NOT NULL,
+        data TEXT NOT NULL DEFAULT '{}',
+        at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX activity_user ON activity(user_id, id)")
+    conn.execute("CREATE INDEX activity_task ON activity(task_id) WHERE task_id IS NOT NULL")
+    for op in ("UPDATE", "DELETE"):
+        conn.execute(f"CREATE TRIGGER activity_no_{op.lower()} BEFORE {op} ON activity"
+                     " BEGIN SELECT RAISE(ABORT, 'The activity log is append-only.'); END")
+
+
+
+def _reminders(conn: sqlite3.Connection) -> None:
+    """Phase 5: reminders, several per task (see reminders.py). The scheduler reads only rows whose
+    next_fire_at has come, through a partial index. `transition` is a location reminder's trigger."""
+    conn.execute("""CREATE TABLE reminders (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('absolute', 'relative', 'location')),
+        at TEXT,
+        repeat_min INTEGER,
+        offset_min INTEGER,
+        anchor TEXT CHECK (anchor IN ('due', 'scheduled')),
+        lat REAL,
+        lng REAL,
+        radius_m INTEGER,
+        transition TEXT CHECK (transition IN ('arrive', 'leave')),
+        place_name TEXT,
+        next_fire_at TEXT,
+        fired_at TEXT,
+        snoozed_until TEXT,
+        idem_key TEXT,
+        created TEXT NOT NULL,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL)""")
+    conn.execute("CREATE INDEX reminders_next ON reminders(next_fire_at) WHERE next_fire_at IS NOT NULL")
+    conn.execute("CREATE INDEX reminders_task ON reminders(task_id)")
+    conn.execute("CREATE INDEX reminders_user ON reminders(user_id, kind)")
+    conn.execute("CREATE UNIQUE INDEX reminders_idem ON reminders(user_id, idem_key) WHERE idem_key IS NOT NULL")
+
+
+
+
+STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
+                                                     _projects_sections_labels, _comments_attachments_activity,
+                                                     _reminders]
 LATEST = len(STEPS)
 
 

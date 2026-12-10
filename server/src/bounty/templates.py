@@ -16,7 +16,7 @@ from .access import owner_id
 from .db import Store, iso, now as utcnow, parse_time
 from .tasks import TaskError
 
-FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "repeat")
+FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "repeat", "priority", "durationMin")
 MAX_TASKS = 200
 
 

@@ -11,24 +11,28 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `summary.py`: `GET /api/summary`, the wallet and every count the app's chrome shows, in one call. Its `rev` moves on any write.
   - `members.py`: members, the admin, reviewer links, and who may see whose data (`target`, `can_view`). Every owned row has a `user_id`; filter every query by it.
   - `ledger.py`: append-only entries; a member's balance is the sum of their own entries.
-  - `tasks.py`: the task lifecycle.
+  - `tasks.py`: the task lifecycle, and where a task sits (project, section, parent; `_place`). `project` and `tags` columns keep the names of its project and labels in step, for older readers.
+  - `projects.py`: projects (nested), sections, `GET /api/structure` and `POST /api/tasks/{id}/move` (a `router(store, current_user)`, like `data_api.py`).
+  - `labels.py`: labels and `task_labels`; keeps `tasks.tags` in step.
   - `quick.py`: the one-line task parser, the one place that reads "gym mon wed fri 6pm 40p".
   - `streaks.py`: streaks and history per repeating task, read from the tasks.
   - `changes.py`: edits that ease a penalty wait for the member's reviewer. Route every task edit and delete through it, not `tasks.update` / `tasks.delete` directly.
+  - `comments.py`, `attachments.py`, `activity.py`: what hangs off a task, mounted by `extras_api.py` (CLI: `cli_extras.py`). Access follows the task (its member and their reviewer). Attachments are files under `$BOUNTY_FILES_DIR` or `<data>/files`, named by SHA-256 (never by the uploaded name), streamed to disk, always served as a download with `nosniff`; they aren't in the SQLite backups. The activity log is append-only (triggers refuse UPDATE/DELETE); hook new lifecycle events with one `activity.record(...)` line.
   - `inbox.py`: quick capture, filed into tasks once the member sets points.
   - `offers.py`: offers from other members and invite links, accepted into tasks.
   - `recur.py`: repeat rules.
-  - `scheduler.py`: penalties, reminders and the next round of repeating tasks, once a minute, per member.
+  - `scheduler.py`: penalties, the default "due soon" reminder and the next round of repeating tasks, once a minute, per member.
+  - `reminders.py`: a task's own reminders (absolute, relative, location), their routes and their firing (`fire_due`, by an indexed `next_fire_at`; claimed before sending, so never twice). Location reminders are fired only by the Android app. `tasks.update` re-arms them when the due time moves; `tasks.spawn_next` copies them to the next round. `remind_cli.py` is `bounty remind`.
   - `apps.py`: pairing and spends. An app belongs to the member who approved it.
   - `auth.py`: users, sessions, tokens.
-  - `notify.py`: ntfy, web push and stored notifications, addressed to a member.
+  - `notify.py`: ntfy, web push and stored notifications, addressed to a member. `extra` carries a reminder's task and actions to web push (the service worker's Complete / Snooze buttons); ntfy gets only a `view` action, never a token.
   - `ai.py`: the optional Claude API features (Assist, Filter Assist), off until the owner sets a key. Raw `httpx` with a `transport` hook; tests mock it and never call Anthropic. Every call supports `preview`. Assist answers in quick-add lines that `quick.py` reads; it never creates tasks. The key (`aiKey` in `ai.SECRET_SETTINGS`) is never returned, exported or logged. Access rules live in `ai.may_configure` / `ai.may_use`.
   - `cli.py`: the `bounty` CLI.
   - `static/`: the web app (plain ES modules, no build step). `app.js` is the shell; `lib/` holds the API client, state, router and helpers (`h()`, `fill()`); `components/` the task row, detail pane, quick add, command palette and repeat picker; `views/` one file per screen. Add every new module to `SHELL` in `sw.js` (`tests/test_static.py` checks). `capture-queue.js` is the offline capture queue; its tests are `tests/capture_queue.test.mjs` (run by pytest when node is installed).
 - `scripts/bench.py`: seeds ~20k tasks and times the app's calls. Run it on the NAS for real numbers.
 - `sdk/openapi.yaml`: the app-facing contract. `sdk/js` and `sdk/python` implement it with **identical semantics**. Change both together, with tests.
 - `skills/bounty-integrate/`: the Claude Code skill. `assets/` is a generated copy of the SDKs: run `scripts/sync-skill-assets.sh` after any SDK change.
-- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
+- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue) and place reminders (`Places.kt`: Play Services geofences, `play-services-location`). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
 
 ## Rules
 
