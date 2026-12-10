@@ -35,7 +35,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 - `scripts/bench.py`: seeds ~20k tasks and times the app's calls. Run it on the NAS for real numbers.
 - `sdk/openapi.yaml`: the app-facing contract. `sdk/js` and `sdk/python` implement it with **identical semantics**. Change both together, with tests.
 - `skills/bounty-integrate/`: the Claude Code skill. `assets/` is a generated copy of the SDKs: run `scripts/sync-skill-assets.sh` after any SDK change.
-- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue) and place reminders (`Places.kt`: Play Services geofences, `play-services-location`). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
+- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue) place reminders (`Places.kt`: Play Services geofences, `play-services-location`), and Complete / Snooze buttons on reminder notifications (`Actions.kt`: the same calls as `sw.js` `act()`, with the session cookie, from WorkManager). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
 
 ## Rules
 
