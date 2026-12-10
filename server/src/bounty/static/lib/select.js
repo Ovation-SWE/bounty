@@ -5,7 +5,7 @@
 
 import { post } from "./api.js";
 import { changed, projectTree, sectionsOf, state } from "./store.js";
-import { addDays, ask, dayKey, fill, h, icon, run, toast } from "./ui.js";
+import { addDays, announce, ask, dayKey, fill, h, icon, run, showModal, toast } from "./ui.js";
 
 const sel = new Set();
 let last = null;
@@ -33,11 +33,17 @@ export function sync() {
   for (const li of rows()) {
     const on = sel.has(Number(li.dataset.id));
     li.classList.toggle("selected", on);
-    li.setAttribute("aria-selected", String(on));
+    // Screen readers hear "selected" as part of the row's button (a list item can't carry aria-selected).
+    const body = li.querySelector(":scope > .body");
+    const note = body?.querySelector(":scope > .sel-note");
+    if (on && body && !note) body.append(h("span", { class: "sr-only sel-note" }, ", selected"));
+    else if (!on) note?.remove();
   }
   document.body.classList.toggle("selecting", sel.size > 0);
+  if (sel.size !== said) { said = sel.size; announce(sel.size ? `${sel.size} selected` : "Selection cleared"); }
   drawBar();
 }
+let said = 0;
 
 function range(to) {
   const ids = rows().map((li) => Number(li.dataset.id));
@@ -74,13 +80,12 @@ export function pick(title, items) {
     let value;
     const dlg = h("dialog", { class: "ask pick", "aria-label": title },
       h("form", { method: "dialog" }, h("h3", {}, title),
-        h("ul", { class: "pick-list", role: "listbox" }, items.map((it) => h("li", {},
+        h("ul", { class: "pick-list" }, items.map((it) => h("li", {},
           h("button", { type: "button", class: "ghost", style: it.depth ? `padding-left: ${0.9 + it.depth}rem` : null,
             onclick: () => { value = it.value; dlg.close(); } }, it.ico ? icon(it.ico, "ico sm") : null, it.label)))),
         h("div", { class: "row end" }, h("button", { value: "cancel", class: "ghost" }, "Cancel"))));
     dlg.addEventListener("close", () => { dlg.remove(); resolve(value); });
-    document.body.append(dlg);
-    dlg.showModal();
+    showModal(dlg);
     dlg.querySelector(".pick-list button")?.focus();
   });
 }
@@ -149,7 +154,13 @@ export const actions = {
 
 let bar = null;
 function drawBar() {
-  if (!sel.size) { bar?.remove(); bar = null; return; }
+  if (!sel.size) {
+    // Focus was on the bar (an action ran, or Clear): hand it to the list rather than losing it to the page.
+    const had = bar?.contains(document.activeElement);
+    bar?.remove(); bar = null;
+    if (had) (document.querySelector("#view .task .body") || document.getElementById("view"))?.focus();
+    return;
+  }
   if (!bar) {
     bar = h("div", { class: "bulk-bar", role: "toolbar", "aria-label": "Selected tasks" });
     document.body.append(bar);
@@ -159,7 +170,7 @@ function drawBar() {
     onclick: run(async () => { await fn(ids()); clearSelection(); }) }, icon(ic, "ico"), h("span", { class: "bl" }, label));
   fill(bar,
     h("button", { type: "button", class: "ghost", "aria-label": "Clear the selection", title: "Clear (Esc)", onclick: clearSelection }, icon("close")),
-    h("span", { class: "bulk-count", role: "status" }, `${sel.size} selected`),
+    h("span", { class: "bulk-count" }, `${sel.size} selected`), // read out through #live (see sync)
     h("button", { type: "button", class: "ghost small", onclick: () => { for (const li of rows()) sel.add(Number(li.dataset.id)); sync(); } }, "All"),
     h("span", { class: "spacer" }),
     act("Complete", "check", actions.complete),

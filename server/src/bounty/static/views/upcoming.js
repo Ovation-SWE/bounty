@@ -20,11 +20,11 @@ export default {
     const last = open.length ? startOfDay(new Date(open[open.length - 1].due)) : startOfDay(new Date());
     const today = startOfDay(new Date());
 
-    const strip = h("div", { class: "week-strip", role: "tablist", "aria-label": "Jump to a day" },
+    const strip = h("div", { class: "week-strip", role: "group", "aria-label": "Jump to a day" },
       ...Array.from({ length: 7 }, (_, i) => {
         const d = addDays(today, i);
         const n = byDay.get(dayKey(d))?.length || 0;
-        return h("button", { type: "button", role: "tab", class: i === 0 ? "on" : "", "aria-label": `${fmtDay(d, { long: true })}, ${n} tasks`,
+        return h("button", { type: "button", class: i === 0 ? "on" : "", "aria-label": `${fmtDay(d, { long: true })}, ${n} tasks`,
           onclick: (e) => {
             for (const b of strip.children) b.classList.toggle("on", b === e.currentTarget);
             document.getElementById(`day-${dayKey(d)}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });

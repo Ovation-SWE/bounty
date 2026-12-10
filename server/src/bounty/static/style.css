@@ -1,8 +1,10 @@
 /* Bounty. Phone first: bottom tab bar under 640px, icon rail to 1023px, sidebar + list + detail from 1024px. */
 
 :root {
-  --bg: #f6f5f1; --bg2: #efede7; --fg: #1d1f24; --muted: #686c75; --card: #ffffff; --line: #e3e1da;
-  --accent: #b5760f; --accent-bg: #c8851a; --accent-fg: #fff; --good: #2b7d48; --bad: #bf3636; --warn: #9a6212;
+  /* Text colours meet WCAG AA (4.5:1) on --card, --bg and --bg2 (the lowest: --good, --muted, --accent, --warn
+     about 4.9:1 on --bg2), and --accent-fg on --accent-bg 6:1. tests/test_a11y.py checks these pairs in both themes. */
+  --bg: #f6f5f1; --bg2: #efede7; --fg: #1d1f24; --muted: #60646d; --card: #ffffff; --line: #e3e1da;
+  --accent: #8f5a07; --accent-bg: #c8851a; --accent-fg: #1b1300; --good: #267442; --bad: #bf3636; --bad-fg: #ffffff; --warn: #8c5a10;
   --focus: #2f6fdf; --shadow: 0 8px 30px rgb(0 0 0 / .14);
   --radius: 12px; --row-pad: .7rem; --tap: 44px;
   --side: 248px; --rail: 68px; --detail: 420px; --tabbar: 60px;
@@ -11,14 +13,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #14161c; --bg2: #1a1d24; --fg: #e8e6e1; --muted: #9ba1ab; --card: #1d2029; --line: #2c303b;
-    --accent: #eaa53c; --accent-bg: #e8a33a; --accent-fg: #1b1300; --good: #5cc282; --bad: #ef6b6b; --warn: #e8a33a;
+    --accent: #eaa53c; --accent-bg: #e8a33a; --accent-fg: #1b1300; --good: #5cc282; --bad: #ef6b6b; --bad-fg: #1f0505; --warn: #e8a33a;
     --focus: #7aa7ff; --shadow: 0 8px 30px rgb(0 0 0 / .5);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #14161c; --bg2: #1a1d24; --fg: #e8e6e1; --muted: #9ba1ab; --card: #1d2029; --line: #2c303b;
-  --accent: #eaa53c; --accent-bg: #e8a33a; --accent-fg: #1b1300; --good: #5cc282; --bad: #ef6b6b; --warn: #e8a33a;
+  --accent: #eaa53c; --accent-bg: #e8a33a; --accent-fg: #1b1300; --good: #5cc282; --bad: #ef6b6b; --bad-fg: #1f0505; --warn: #e8a33a;
   --focus: #7aa7ff; --shadow: 0 8px 30px rgb(0 0 0 / .5);
   color-scheme: dark;
 }
@@ -40,12 +42,19 @@ a { color: inherit; }
 .spacer, .grow { flex: 1; min-width: 0; }
 .skip { position: absolute; left: -999px; top: .5rem; z-index: 50; background: var(--card); padding: .5rem 1rem; border-radius: 8px; }
 .skip:focus { left: .5rem; }
+/* read by screen readers, not shown */
+.sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;
+  overflow: hidden !important; clip: rect(0 0 0 0) !important; white-space: nowrap !important; border: 0 !important; }
 .ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ico.sm { width: 14px; height: 14px; }
 
-/* focus is always visible for keyboard users */
+/* focus is always visible for keyboard users (--focus is 4:1 or better against the page in both themes) */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: -1px; }
+/* fields drawn without their own border show focus on their wrapper */
+.query-form:focus-within, .palette-in:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+.palette-in:focus-within { outline-offset: -3px; border-radius: var(--radius) var(--radius) 0 0; }
+@media (forced-colors: active) { :focus-visible { outline-color: Highlight; } .task.selected { outline: 2px solid Highlight; } }
 
 input, select, textarea, button { font: inherit; color: inherit; }
 input, select, textarea { width: 100%; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 8px;
@@ -57,7 +66,7 @@ button { cursor: pointer; border: 1px solid var(--line); background: var(--card)
 button.primary { background: var(--accent-bg); color: var(--accent-fg); border-color: transparent; font-weight: 600; }
 button.ghost { background: transparent; }
 button.danger { color: var(--bad); background: transparent; }
-button.danger.solid { background: var(--bad); color: #fff; border-color: transparent; }
+button.danger.solid { background: var(--bad); color: var(--bad-fg); border-color: transparent; }
 button.small { min-height: 34px; padding: .25rem .7rem; font-size: .85rem; }
 button.wide { width: 100%; margin-top: .5rem; }
 button:disabled { opacity: .5; cursor: default; }
@@ -101,7 +110,7 @@ label.inline { display: inline-flex; align-items: center; gap: .4rem; color: var
 .balance { font-size: 1.05rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .balance.neg { color: var(--bad); }
 .unit { color: var(--muted); font-size: .8rem; }
-.badge { position: absolute; top: 4px; right: 2px; background: var(--bad); color: #fff; border-radius: 999px; min-width: 18px;
+.badge { position: absolute; top: 4px; right: 2px; background: var(--bad); color: var(--bad-fg); border-radius: 999px; min-width: 18px;
   height: 18px; padding: 0 5px; font-size: .7rem; font-weight: 700; display: grid; place-items: center; }
 .view { padding: .25rem max(1rem, env(safe-area-inset-right)) 1rem max(1rem, env(safe-area-inset-left)); max-width: 760px; margin: 0 auto; outline: none; }
 .subtitle { margin: 0 0 .75rem; }
@@ -115,7 +124,7 @@ label.inline { display: inline-flex; align-items: center; gap: .4rem; color: var
 .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: .7rem;
   color: var(--muted); text-decoration: none; position: relative; border: 0; background: none; border-radius: 0; min-height: var(--tap); }
 .tab.on { color: var(--accent); font-weight: 600; }
-.tab .count { position: absolute; top: 5px; left: calc(50% + 6px); background: var(--bad); color: #fff; border-radius: 999px;
+.tab .count { position: absolute; top: 5px; left: calc(50% + 6px); background: var(--bad); color: var(--bad-fg); border-radius: 999px;
   font-size: .65rem; min-width: 16px; height: 16px; padding: 0 4px; display: grid; place-items: center; }
 .tab.add .ico { width: 26px; height: 26px; stroke-width: 2.2; }
 .tab.add { color: var(--accent-fg); }
@@ -139,7 +148,7 @@ label.inline { display: inline-flex; align-items: center; gap: .4rem; color: var
   .side-link:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
   .side-link.on { background: var(--card); color: var(--fg); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
   .side-link .count { position: absolute; top: 2px; right: 4px; font-size: .65rem; color: var(--muted); }
-  .side-link .count.hot { color: #fff; background: var(--bad); border-radius: 999px; padding: 0 4px; }
+  .side-link .count.hot { color: var(--bad-fg); background: var(--bad); border-radius: 999px; padding: 0 4px; }
   .side-nav .spacer { flex: 1; }
   .side-nav > .side-link[href^="#project"], .side-nav > .side-link[href^="#tag"] { display: none; }
 }
@@ -354,9 +363,10 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 .check.p1::before { border-color: var(--p1); background: color-mix(in srgb, var(--p1) 12%, transparent); }
 .check.p2::before { border-color: var(--p2); background: color-mix(in srgb, var(--p2) 12%, transparent); }
 .check.p3::before { border-color: var(--p3); background: color-mix(in srgb, var(--p3) 12%, transparent); }
-.chip.p1 { color: var(--p1); border-color: var(--p1); }
-.chip.p2 { color: var(--p2); border-color: var(--p2); }
-.chip.p3 { color: var(--p3); border-color: var(--p3); }
+/* priority colours are too light for text on their own: chips mix in the text colour (AA in both themes) */
+.chip.p1 { color: color-mix(in srgb, var(--p1) 60%, var(--fg)); border-color: var(--p1); }
+.chip.p2 { color: color-mix(in srgb, var(--p2) 60%, var(--fg)); border-color: var(--p2); }
+.chip.p3 { color: color-mix(in srgb, var(--p3) 60%, var(--fg)); border-color: var(--p3); }
 .task .meta .plan { color: var(--focus); }
 .subtasks { list-style: none; padding: 0 0 0 1.6rem; margin: 0; }
 .task .fold { width: 28px; height: var(--tap); flex: none; border: 0; background: transparent; padding: 0; color: var(--muted); }
@@ -378,6 +388,15 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Touch screens: every control is at least 44px tall (the compact sizes above are for a mouse). */
+@media (pointer: coarse) {
+  button.small, .chip, .later-menu button, .seg button, .bulk-bar button, .toast button, .viewing, .wallet,
+  .small-select, .button-link, .side-link, .palette-list li, .cal-num, .group-head button, .goal-mini { min-height: var(--tap); }
+  .wkday span { width: var(--tap); height: var(--tap); }
+  .checkline input, .row > input[type=checkbox] { width: 24px; height: 24px; }
+  .task .fold { width: var(--tap); }
 }
 
 /* task extras: files, comments, activity (components/taskExtras.js) */

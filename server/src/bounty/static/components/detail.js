@@ -15,20 +15,40 @@ let lastFocus = null;
 
 export const detailOpen = () => Boolean(showing);
 
+// Under 1024px the pane is a sheet over the page: a modal dialog. The rest of the page is made inert (no focus,
+// no clicks, hidden from screen readers) until it closes. From 1024px it is a column beside the list.
+const SHEET = matchMedia("(max-width: 1023px)");
+function setModal() {
+  const pane = $("#detail");
+  const modal = Boolean(showing) && SHEET.matches;
+  pane.setAttribute("role", modal ? "dialog" : "complementary");
+  if (modal) pane.setAttribute("aria-modal", "true"); else pane.removeAttribute("aria-modal");
+  for (const el of [$(".skip"), $("#sidebar"), $(".main-col"), $("#tabbar")]) el.inert = modal;
+}
+SHEET.addEventListener("change", setModal);
+
 export function closeDetail() {
   if (!showing) return;
+  const was = showing;
   showing = null;
   const pane = $("#detail");
+  const hadFocus = pane.contains(document.activeElement);
   pane.hidden = true;
   pane.replaceChildren();
   document.body.classList.remove("detail-open");
+  setModal();
   for (const el of document.querySelectorAll(".task.selected")) el.classList.remove("selected");
-  lastFocus?.focus?.();
+  if (!hadFocus && document.activeElement !== document.body) return; // focus is already somewhere else on purpose
+  // Back to what opened it; if the list was redrawn meanwhile, to the same task's row, else to the list.
+  const to = lastFocus?.isConnected ? lastFocus
+    : (was.kind === "task" && document.querySelector(`#task-${was.id} .body`)) || $("#view");
+  to.focus();
 }
 
 /** Open {task}, {taskId}, {offer} or {change}. `focus` names a field to focus (e.g. "due"). */
 export async function openDetail(what) {
-  lastFocus = document.activeElement;
+  // Opening another item from inside the pane keeps the original place to come back to.
+  if (!$("#detail").contains(document.activeElement)) lastFocus = document.activeElement;
   let task = what.task;
   if (what.taskId) task = state.tasks.find((t) => t.id === what.taskId) || await get(`/api/tasks/${what.taskId}`);
   const pane = $("#detail");
@@ -41,6 +61,7 @@ export async function openDetail(what) {
   if (task) add(content, taskExtras(task)); // comments, files, activity
   pane.hidden = false;
   document.body.classList.add("detail-open");
+  setModal();
   for (const el of document.querySelectorAll(".task.selected")) el.classList.remove("selected");
   if (task) document.getElementById(`task-${task.id}`)?.classList.add("selected");
   const f = what.focus && pane.querySelector(`[name=${what.focus}]`);

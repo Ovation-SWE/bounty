@@ -6,7 +6,7 @@
 import { get, post } from "../lib/api.js";
 import { capture } from "../lib/capture.js";
 import { changed, isMine, reviews, state } from "../lib/store.js";
-import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
+import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, showModal, toast, toLocalInput } from "../lib/ui.js";
 import { Speech, aiOn } from "../lib/ai.js";
 import { runAssist } from "./assist.js";
 import { repeatPicker } from "./repeat.js";
@@ -17,8 +17,7 @@ export function openQuickAdd(prefill = "") {
   if (!state.me) return;
   dlg?.remove();
   dlg = isMine() ? ownerDialog(prefill) : offerDialog(state.viewing, prefill);
-  document.body.append(dlg);
-  dlg.showModal();
+  showModal(dlg);
   dlg.querySelector("input, textarea").focus();
 }
 
@@ -27,8 +26,7 @@ export function openOffer(to = null) {
   if (!state.me) return;
   dlg?.remove();
   dlg = offerDialog(to);
-  document.body.append(dlg);
-  dlg.showModal();
+  showModal(dlg);
   dlg.querySelector("input, textarea").focus();
 }
 

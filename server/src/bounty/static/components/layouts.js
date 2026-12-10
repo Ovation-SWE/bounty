@@ -1,6 +1,7 @@
 // Layouts for a project or a filter: list (the views draw it), board (columns) and calendar (month or week).
 // The choice is saved on the server per project / saved filter. A board scrolls sideways inside itself, never
-// the page. Columns and days are drop targets (see lib/dnd.js).
+// the page. Columns and days are drop targets (see lib/dnd.js); with the keyboard, m moves the focused task (or the
+// selection) to another project or section and d reschedules it, on a board row or a calendar chip alike (app.js).
 
 import { addDays, dayKey, fill, fmtTime, h, icon, startOfDay } from "../lib/ui.js";
 import { empty, section, taskTree } from "../views/common.js";
@@ -18,11 +19,11 @@ export function layoutSwitch(current, onPick) {
 /** Columns: [{title, tasks, drop?, cls?, actions?}]. */
 export function board(columns, { order = null } = {}) {
   return h("div", { class: "board layout-wide", role: "list" }, columns.map((c) =>
-    h("section", { class: `board-col ${c.cls || ""}`, role: "listitem", "data-drop": c.drop || null, "aria-label": c.title },
+    h("div", { class: `board-col ${c.cls || ""}`, role: "listitem", "data-drop": c.drop || null, "aria-label": c.title },
       h("div", { class: "group-head" }, h("h2", {}, c.title), h("span", { class: "count" }, c.tasks.length || ""),
         h("span", { class: "spacer" }), c.actions || null),
       c.tasks.length ? h("ul", { class: "tasks" }, taskTree(c.tasks, { order, project: c.project ?? true }))
-        : h("ul", { class: "tasks" }, h("li", { class: "empty small" }, "Drop tasks here")))));
+        : h("ul", { class: "tasks" }, h("li", { class: "empty small" }, "Drop tasks here, or press m on a task")))));
 }
 
 // --- calendar ----------------------------------------------------------------------------------------------
@@ -66,9 +67,10 @@ export function calendar(tasks, key) {
       const ts = byDay.get(k) || [];
       const out = st.mode === "month" && d.getMonth() !== st.anchor.getMonth();
       return h("div", { class: `cal-day${out ? " out" : ""}${k === today ? " today" : ""}${k === st.day ? " on" : ""}`,
-        "data-drop": `day:${k}`, role: "gridcell" },
-        h("button", { type: "button", class: "cal-num", "aria-label": `${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}, ${ts.length} tasks`,
-          onclick: () => { st.day = k; draw(); } }, String(d.getDate()), ts.length ? h("span", { class: "cal-dot" }, String(ts.length)) : null),
+        "data-drop": `day:${k}` },
+        h("button", { type: "button", class: "cal-num", "aria-label": `${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}, ${ts.length} task${ts.length === 1 ? "" : "s"}`,
+          "aria-pressed": String(k === st.day), "aria-current": k === today ? "date" : null,
+          onclick: () => { st.day = k; draw(); } }, String(d.getDate()), ts.length ? h("span", { class: "cal-dot", "aria-hidden": "true" }, String(ts.length)) : null),
         h("div", { class: "cal-chips" }, ts.slice(0, st.mode === "month" ? 3 : 50).map((t) => h("button", {
           type: "button", class: `cal-chip${t.overdue ? " late" : ""}${t.priority < 4 ? ` p${t.priority}` : ""}`, dataset: { id: t.id },
           title: t.title, onclick: () => openDetail({ task: t }) },
@@ -87,7 +89,9 @@ export function calendar(tasks, key) {
         h("div", { class: "seg", role: "group", "aria-label": "Calendar range" }, [["month", "Month"], ["week", "Week"]].map(([m, l]) =>
           h("button", { type: "button", class: `ghost small${st.mode === m ? " on" : ""}`, "aria-pressed": String(st.mode === m),
             onclick: () => { st.mode = m; if (m === "week") st.anchor = new Date(`${st.day}T12:00:00`); draw(); } }, l)))),
-      h("div", { class: `cal-grid ${st.mode}`, role: "grid" }, WEEK.map((w) => h("div", { class: "cal-wd", role: "columnheader" }, w)), cells),
+      // A plain grid of day buttons (each names its own weekday and count), not an ARIA grid: Tab walks the days.
+      h("div", { class: `cal-grid ${st.mode}`, role: "group", "aria-label": title },
+        WEEK.map((w) => h("div", { class: "cal-wd", "aria-hidden": "true" }, w)), cells),
       section(pickedDate.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }), picked,
         { when: "time", empty: "Nothing on this day. Drag a task onto a day to move it there.", cls: "cal-list" }),
       undated.length ? section("No date", undated, { cls: "cal-list" }) : null,

@@ -52,7 +52,7 @@ export function taskTree(tasks, { when = "full", project = true, order = null } 
 /** A row that leads somewhere: "3 need you ›". */
 export function linkRow(href, label, { ico = "chevron", count = null, cls = "", lead = null } = {}) {
   return h("a", { href, class: `link-row ${cls}` }, lead || icon(ico), h("span", { class: "grow" }, label),
-    count != null ? h("span", { class: "count" }, count) : null, icon("chevron", "ico sm muted"));
+    count != null ? h("span", { class: "count" }, h("span", { class: "sr-only" }, ", "), count) : null, icon("chevron", "ico sm muted"));
 }
 
 export const empty = (text) => h("p", { class: "empty" }, text);

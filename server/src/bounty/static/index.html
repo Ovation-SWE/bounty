@@ -23,7 +23,7 @@
 
 <div id="auth" class="auth" hidden>
   <form id="authForm" class="card auth-card">
-    <h1><span class="logo">◆</span> Bounty</h1>
+    <h1><span class="logo" aria-hidden="true">◆</span> Bounty</h1>
     <p id="authHint" class="muted">Log in to your Bounty.</p>
     <label class="field"><span>Name</span> <input name="name" autocomplete="username" required></label>
     <label class="field"><span>Password</span> <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
@@ -33,13 +33,13 @@
 </div>
 
 <div id="app" class="app" hidden>
-  <aside id="sidebar" class="sidebar" aria-label="Main">
+  <aside id="sidebar" class="sidebar" aria-label="Sidebar">
     <div class="side-top">
-      <a href="#today" class="brand"><span class="logo">◆</span><span class="label"> Bounty</span></a>
+      <a href="#today" class="brand" aria-label="Bounty: Today"><span class="logo" aria-hidden="true">◆</span><span class="label"> Bounty</span></a>
       <button type="button" id="collapse" class="icon-btn" aria-label="Collapse sidebar" title="Collapse sidebar ([)"></button>
     </div>
-    <button type="button" id="sideAdd" class="primary side-add"></button>
-    <nav id="sideNav" class="side-nav"></nav>
+    <button type="button" id="sideAdd" class="primary side-add" aria-label="Add task" title="Add task (q)"></button>
+    <nav id="sideNav" class="side-nav" aria-label="Main"></nav>
   </aside>
 
   <div class="main-col">
@@ -57,14 +57,16 @@
     <main id="view" class="view" tabindex="-1"></main>
   </div>
 
-  <aside id="detail" class="detail" hidden aria-label="Details"></aside>
+  <div id="detail" class="detail" role="complementary" hidden aria-label="Details"></div>
   <div id="scrim" class="scrim" hidden></div>
 
   <nav id="tabbar" class="tabbar" aria-label="Main"></nav>
 </div>
 
 <datalist id="projectList"></datalist>
-<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<!-- what toasts and the selection say, read out by screen readers (the toast itself comes and goes) -->
+<div id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

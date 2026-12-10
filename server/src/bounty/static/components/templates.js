@@ -2,7 +2,7 @@
 
 import { get, post } from "../lib/api.js";
 import { changed, isMine } from "../lib/store.js";
-import { ask, h, run, toast } from "../lib/ui.js";
+import { ask, h, run, showModal, toast } from "../lib/ui.js";
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
@@ -19,7 +19,7 @@ export async function applyTemplate(t, project = null) {
 function pick(ts) {
   return new Promise((resolve) => {
     const sel = h("select", { "aria-label": "Template" }, ts.map((t) => h("option", { value: String(t.id) }, `${t.name} (${t.count})`)));
-    const dlg = h("dialog", { class: "ask" }, h("form", { method: "dialog" },
+    const dlg = h("dialog", { class: "ask", "aria-label": "Apply a template" }, h("form", { method: "dialog" },
       h("h3", {}, "Apply a template"), sel,
       h("div", { class: "row end" },
         h("button", { value: "cancel", class: "ghost", formnovalidate: true }, "Cancel"),
@@ -29,8 +29,7 @@ function pick(ts) {
       dlg.remove();
       resolve(ok ? ts.find((t) => String(t.id) === sel.value) : null);
     });
-    document.body.append(dlg);
-    dlg.showModal();
+    showModal(dlg);
     sel.focus();
   });
 }

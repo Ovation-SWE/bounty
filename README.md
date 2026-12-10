@@ -175,6 +175,16 @@ bounty ai filter "overdue work tasks"
 bounty ai key clear
 ```
 
+## Accessibility
+
+The web app works with a keyboard alone and with a screen reader.
+
+- **Keyboard:** Tab reaches every control, and the focused one always has a visible ring (light and dark). Press `?` for the shortcuts: `q` adds a task, `/` or Cmd/Ctrl+K searches, `g` then a letter goes to a screen, `j`/`k` move between tasks, `e` or Enter opens one, `x` selects it, `m` moves it, `d` reschedules it, `1`–`4` set its priority, Alt+↑/↓ reorder it, `z` undoes the last finish. `m` and `d` are also how you move a card on a board or a task on the calendar without dragging. Escape closes whatever is open (search, a dialog, the task pane, a menu) and puts focus back where you were.
+- **Screen readers:** buttons and links have names (a task's circle says "Finish *task title*"), the current screen is marked in the tab bar and the sidebar, and messages ("+40 points", "3 selected") are read out without moving focus. On a phone, the task pane is a dialog: the page behind it is out of reach until it closes.
+- **Display:** text meets WCAG AA contrast in both themes; Settings › Appearance picks light, dark or the system's choice. Animations stop when the system asks for reduced motion. On a touch screen every control is at least 44px tall, and the layout keeps clear of notches and the home indicator.
+
+`tests/test_a11y.py` checks the parts that can be checked without a browser (names, landmarks, focus rings, reduced motion, touch sizes, theme contrast). Headings inside some cards still skip a level (h1, then h3).
+
 ## Repository
 
 | Path | What |

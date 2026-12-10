@@ -18,7 +18,7 @@ import { capture, setNeedsLogin, sync } from "./lib/capture.js";
 import { applyPrefs } from "./lib/prefs.js";
 import { go, link, parse, register, route, setHashHandler, setRouteHandler, show } from "./lib/router.js";
 import { isMine, onChange, projectTree, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
-import { $, fill, fmtPts, h, icon, toast } from "./lib/ui.js";
+import { $, fill, fmtPts, h, icon, runToastAction, showModal, toast } from "./lib/ui.js";
 import activity from "./views/activity.js";
 import { anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import { filter, query, search } from "./views/filter.js";
@@ -88,13 +88,14 @@ function navItems() {
 function drawChrome() {
   const c = state.summary?.counts || {};
   const cur = route().name;
-  const badge = (key) => (key && c[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : ""}` }, String(c[key])) : null);
+  const sr = (t) => h("span", { class: "sr-only" }, t); // so a link reads "Today, 2", not "Today2"
+  const badge = (key) => (key && c[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : ""}` }, sr(", "), String(c[key])) : null);
 
   // sidebar: destinations, then projects and tags
   const sideLink = (name, label, ic, key, arg = null) => h("a", {
     href: link(name, arg), class: `side-link${cur === name && (route().arg || null) === arg ? " on" : ""}`, title: label,
     "aria-current": cur === name && (route().arg || null) === arg ? "page" : null,
-  }, icon(ic), h("span", { class: "label" }, label), typeof key === "number" ? h("span", { class: "count" }, String(key)) : badge(key));
+  }, icon(ic), h("span", { class: "label" }, label), typeof key === "number" ? h("span", { class: "count" }, sr(", "), String(key)) : badge(key));
   const projCount = (p) => state.tasks.filter((t) => t.status === "open" && t.projectId === p.id).length || null;
   const tree = projectTree();
   const favFilters = (state.structure.filters || []).filter((f) => f.favorite);
@@ -180,6 +181,15 @@ try { if (localStorage.getItem("bountyRail")) document.body.classList.add("rail"
 // --- rendering the current view ----------------------------------------------------------------------
 
 let cleanup = null, renderSeq = 0;
+// What was last focused in the view (its row's id, or "view") and that row's place in the list, to come back to
+// after a redraw: the same task, or the one now in its place (a finished task leaves the list).
+let viewFocus = null, viewFocusAt = -1;
+const viewRows = () => [...document.querySelectorAll("#view .task[data-id] > .body")];
+document.addEventListener("focusin", (e) => {
+  viewFocus = $("#view").contains(e.target) ? (e.target.closest("#view [id]")?.id || "view") : null;
+  viewFocusAt = viewFocus ? viewRows().indexOf(e.target.closest(".task")?.querySelector(":scope > .body")) : -1;
+});
+document.addEventListener("pointerdown", () => { viewFocus = null; }, true); // a click elsewhere: nothing to restore
 async function render(view, name, arg, { keepScroll = false } = {}) {
   if (!view || !state.me) return;
   const mine = ++renderSeq;
@@ -199,6 +209,15 @@ async function render(view, name, arg, { keepScroll = false } = {}) {
     if (mine !== renderSeq) return; // a newer navigation won
     main.replaceChildren(...target.childNodes);
     cleanup = typeof c === "function" ? c : null;
+    // Keep keyboard focus from falling to the page when the list under it is redrawn (or a dialog that opened from
+    // it closes): back to the same task, else to the view itself, so Tab carries on from here.
+    const a = document.activeElement;
+    if ((!a || a === document.body) && (viewFocus || !keepScroll)) {
+      const again = viewFocus && viewFocus !== "view" ? document.getElementById(viewFocus) : null;
+      const rows = viewRows();
+      const near = viewFocusAt >= 0 && rows.length ? rows[Math.min(viewFocusAt, rows.length - 1)] : null;
+      (again?.querySelector(":scope > .body") || again || near || main).focus({ preventScroll: true });
+    }
   } catch (e) {
     if (mine === renderSeq) main.replaceChildren(h("p", { class: "empty" }, e instanceof TypeError ? "Can't reach Bounty right now." : e.message));
   }
@@ -251,12 +270,14 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "g") { gPending = Date.now(); return; }
   if (taskKeys(e)) return;
+  if (e.key === "z" && runToastAction()) { e.preventDefault(); return; }
   if (e.key === "q" || e.key === "c") { e.preventDefault(); openQuickAdd(); }
   else if (e.key === "/") { e.preventDefault(); openPalette(); }
   else if (e.key === "[") toggleRail();
   else if (e.key === "?") showKeys();
   else if (e.key === "j" || e.key === "k") moveSelection(e.key === "j" ? 1 : -1);
-  else if ((e.key === "e" || e.key === "Enter") && document.activeElement?.closest?.(".task")) {
+  // Enter on the row's own buttons (the circle, the fold) does what they do; e opens the task from anywhere in its row.
+  else if ((e.key === "e" || (e.key === "Enter" && !document.activeElement.matches("button, a, input, select"))) && document.activeElement?.closest?.(".task")) {
     const id = Number(document.activeElement.closest(".task").dataset.id);
     if (id) { e.preventDefault(); openDetail({ taskId: id, focus: "title" }); }
   }
@@ -265,14 +286,16 @@ document.addEventListener("keydown", (e) => {
 // Keys on the focused task (or on the selection): x select, m move, d date, 1-4 priority, Alt+Up/Down reorder,
 // Delete delete. The same actions as the bulk bar and drag and drop, for the keyboard.
 function taskKeys(e) {
-  const li = document.activeElement?.closest?.("#view .task[data-id]");
+  // A calendar chip is a task too: m, d, 1-4 and Delete work on it (the keyboard's way to drag it to another day).
+  const li = document.activeElement?.closest?.("#view .task[data-id], #view .cal-chip[data-id]");
+  const chip = li?.matches(".cal-chip");
   const id = li ? Number(li.dataset.id) : null;
   const ids = selecting() ? selectedIds() : id ? [id] : [];
   const go_ = (fn) => { e.preventDefault(); fn().catch((err) => toast(err.message)); return true; };
-  if (e.key === "x" && id) { e.preventDefault(); toggle(id); return true; }
+  if (e.key === "x" && id && !chip) { e.preventDefault(); toggle(id); return true; }
   if (!ids.length) return false;
   if (e.key === "m") return go_(() => bulkActions.move(ids).then(() => selecting() && clearSelection()));
-  if (e.key === "d" && !selecting() && id) { e.preventDefault(); const t = state.tasks.find((x) => x.id === id); if (t) laterMenu(li, t); return true; }
+  if (e.key === "d" && !selecting() && id && !chip) { e.preventDefault(); const t = state.tasks.find((x) => x.id === id); if (t) laterMenu(li, t); return true; }
   if (e.key === "d") return go_(() => bulkActions.reschedule(ids).then(clearSelection));
   if (["1", "2", "3", "4"].includes(e.key)) return go_(() => place("priority", e.key, null, ids));
   if (e.key === "Delete" || e.key === "Backspace") return go_(() => bulkActions.delete(ids).then(clearSelection));
@@ -297,14 +320,14 @@ function moveSelection(step) {
 function showKeys() {
   const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox"],
     ["j / k", "Move between tasks"], ["e or Enter", "Open the task"], ["x", "Select the task (shift-click: a range)"],
-    ["m / d", "Move / reschedule the task or the selection"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
-    ["Delete", "Delete the task or the selection"], ["Esc", "Close, or clear the selection"], ["[", "Collapse the sidebar"]];
-  const d = h("dialog", { class: "ask" }, h("form", { method: "dialog" }, h("h3", {}, "Keyboard shortcuts"),
+    ["m / d", "Move / reschedule the task or the selection (also on a board or calendar)"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
+    ["Delete", "Delete the task or the selection"], ["z", "Undo (the action in the last message)"],
+    ["Esc", "Close, or clear the selection"], ["[", "Collapse the sidebar"], ["?", "This list"]];
+  const d = h("dialog", { class: "ask", "aria-label": "Keyboard shortcuts" }, h("form", { method: "dialog" }, h("h3", {}, "Keyboard shortcuts"),
     h("dl", { class: "facts keys" }, rows.flatMap(([k, v]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, v)])),
     h("div", { class: "row end" }, h("button", { class: "primary" }, "Done"))));
   d.addEventListener("close", () => d.remove());
-  document.body.append(d);
-  d.showModal();
+  showModal(d);
 }
 
 // --- start --------------------------------------------------------------------------------------------
