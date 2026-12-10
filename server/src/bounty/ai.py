@@ -330,6 +330,11 @@ Fields (null when the request doesn't say):
 - dueBefore / dueAfter: ISO 8601 date-times with the timezone offset, worked out from "Now" below.
   "this week" ends at 23:59:59 on the coming sunday; "today" ends at 23:59:59 today.
 - explanation: one short sentence saying what the list shows, e.g. "Open tasks in Work that are overdue".
+- query: the same request in Bounty's filter language, when it can say it (null otherwise). Terms: today, tomorrow,
+  overdue, no date, next N days, due before: YYYY-MM-DD, due after: YYYY-MM-DD, p1..p4, @project, @@project (with
+  sub-projects), #label, /section, subtask, recurring, no labels, points > N, search: words, status: open|done|
+  approved|rejected|finished|all (open is the default). Join with & (and), | (or), ! (not) and parentheses; a comma
+  starts another group. Names exactly as listed below; quote a name that has & | ! ( ) or , in it.
 """
 
 _nullable = lambda t: {"anyOf": [t, {"type": "null"}]}
@@ -343,8 +348,9 @@ FILTER_SCHEMA = {
         "dueBefore": _nullable({"type": "string"}),
         "dueAfter": _nullable({"type": "string"}),
         "explanation": {"type": "string"},
+        "query": _nullable({"type": "string"}),
     },
-    "required": ["status", "project", "tag", "q", "dueBefore", "dueAfter", "explanation"],
+    "required": ["status", "project", "tag", "q", "dueBefore", "dueAfter", "explanation", "query"],
     "additionalProperties": False,
 }
 
@@ -387,7 +393,12 @@ def read_filter(answer: dict) -> dict:
     explanation = answer.get("explanation")
     if not isinstance(explanation, str):
         raise _bad("explanation")
-    return {"params": params, "explanation": explanation.strip()[:300]}
+    # `query` (added later): the same in the filter language; the model's own if it parses, else made from params
+    from . import filters
+    query = answer.get("query")
+    if not (isinstance(query, str) and query.strip() and filters.check(query)["ok"]):
+        query = filters.from_params(params)
+    return {"params": params, "explanation": explanation.strip()[:300], "query": query and query.strip()[:1000]}
 
 
 def run_filter(store: Store, user_id: int, params: dict, limit: int = 200) -> list[dict]:

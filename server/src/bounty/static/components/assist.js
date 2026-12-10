@@ -5,6 +5,7 @@
 
 import { aiCall } from "../lib/ai.js";
 import { captureMany } from "../lib/capture.js";
+import { link } from "../lib/router.js";
 import { fill, fmtPts, fmtWhen, h, icon, repeatText, run } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
 
@@ -74,5 +75,7 @@ export async function runAiFilter(text) {
   h("span", { class: "muted small" }, [t.due && fmtWhen(t.due), `${fmtPts(t.points)} pts`, t.status !== "open" && t.status].filter(Boolean).join(" · ")))));
   const d = sheet("Ask AI", head(text, () => d.close()),
     h("p", { class: "muted small" }, r.explanation),
+    r.query ? h("p", { class: "row" }, h("code", { class: "grow" }, r.query),
+      h("a", { class: "button-link ghost small", href: link("query", r.query), onclick: () => d.close() }, "Open as a filter")) : null,
     r.tasks.length ? list : h("p", { class: "empty" }, "No tasks match."));
 }

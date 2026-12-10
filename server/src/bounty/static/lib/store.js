@@ -11,7 +11,8 @@ export const state = {
   summary: null,     // GET /api/summary
   tasks: [],         // open and awaiting-review tasks (status=active)
   facets: { projects: [], tags: [] },
-  structure: { projects: [], sections: [], labels: [] }, // GET /api/structure
+  structure: { projects: [], sections: [], labels: [], filters: [] }, // GET /api/structure (filters: saved filters)
+  pending: new Map(), // task id -> its change request waiting for the reviewer
   rev: null,
 };
 
@@ -54,11 +55,12 @@ export function refresh(force = false) {
     state.summary = s;
     emit("summary");
     if (force || s.rev !== state.rev || Date.now() - lastData > STALE) {
-      const [tasks, facets, structure] = await Promise.all([get("/api/tasks", { status: "active", limit: 1000 }),
-        get("/api/facets"), get("/api/structure").catch(() => state.structure)]);
+      const [tasks, facets, structure, pending] = await Promise.all([get("/api/tasks", { status: "active", limit: 1000 }),
+        get("/api/facets"), get("/api/structure").catch(() => state.structure), get("/api/changes").catch(() => [])]);
       state.tasks = tasks;
       state.facets = facets;
-      state.structure = structure;
+      state.structure = { filters: [], ...structure };
+      state.pending = new Map(pending.filter((c) => c.taskId && c.status === "pending").map((c) => [c.taskId, c]));
       state.rev = s.rev;
       lastData = Date.now();
       emit("data");

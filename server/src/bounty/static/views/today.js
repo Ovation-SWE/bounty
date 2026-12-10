@@ -4,6 +4,7 @@ import { reschedule } from "../lib/actions.js";
 import { byDue, isMine, openTasks, state } from "../lib/store.js";
 import { ask, dayDiff, fill, h, run } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
+import { todayGoal } from "./insights.js";
 
 export default {
   title: () => "Today",
@@ -24,7 +25,7 @@ export default {
 
     const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     fill(main, 
-      h("p", { class: "subtitle muted" }, date),
+      h("div", { class: "today-head" }, h("p", { class: "subtitle muted" }, date), todayGoal()),
       c.needsYou ? linkRow("#needs", c.needsYou === 1 ? "1 thing needs you" : `${c.needsYou} things need you`,
         { ico: "bell", cls: "attention" }) : null,
       section("Overdue", overdue, { actions: moveAll, cls: "overdue" }),

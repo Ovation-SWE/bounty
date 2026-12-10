@@ -55,7 +55,12 @@ const PATHS = {
   history: "M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5M12 8v4l3 2",
   user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4.5 20a7.5 7.5 0 0 1 15 0",
   spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8ZM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z",
+  chart: "M4 20h16M7 16v-4M11 16V8M15 16v-6M19 16V5",
   mic: "M12 3.5a2.5 2.5 0 0 0-2.5 2.5v6a2.5 2.5 0 0 0 5 0V6A2.5 2.5 0 0 0 12 3.5ZM6 11.5a6 6 0 0 0 12 0M12 17.5v3",
+  filter: "M4 5h16l-6 7.5V19l-4-2v-4.5Z",
+  flag: "M5 21V4M5 4h11l-2 4 2 4H5",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  board: "M4 4h4.5v16H4ZM10 4h4v11h-4ZM15.5 4H20v13h-4.5Z",
 };
 export function icon(name, cls = "ico") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

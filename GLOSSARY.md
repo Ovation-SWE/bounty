@@ -28,6 +28,21 @@
 **Priority**
 : 1 (P1, highest) to 4 (P4, none, the default).
 
+**Filter** (query)
+: A line in the filter language (`filters.py`) that picks a member's tasks, e.g. `@Work & (p1 | overdue)`. A comma splits it into **groups**, each its own list. Open tasks only, unless it names a `status:`. API: `GET /api/filter?query=`.
+
+**Saved filter**
+: A filter with a name, colour, favourite flag, order and layout. Each member's own. API: `/api/filters`, CLI: `bounty filter`.
+
+**Search**
+: Full-text search over a member's task titles, notes and comments (the FTS5 index `task_fts`). API: `GET /api/search`, filter term `search:`.
+
+**Layout**
+: How a project or saved filter is shown: `list`, `board` or `calendar`. Stored on the project / filter.
+
+**Bulk action**
+: One action (complete, reschedule, move, priority, label, delete) on many tasks, each through its normal path, with a result per task. API: `POST /api/tasks/bulk`, CLI: `bounty bulk`.
+
 **Due / planned**
 : `due` is the deadline: passing it can charge the penalty. `scheduledAt` (planned) and `durationMin` say when the member means to do it; they cost nothing. The calendar feed shows the planned time when there is one.
 
@@ -48,6 +63,21 @@
 
 **Streak**
 : For a repeating task, the run of on-time occurrences ending at the newest settled one. Each settled occurrence is a `hit` (on time), `late` (done after its penalty was charged), `miss` (charged, never done) or `rejected`; late, miss and rejected end the streak. "9 of the last 10" counts hits among the newest ten. Worked out from the tasks (`series`), not stored. API: `/api/streaks`.
+
+**Goal**
+: A number of tasks to complete per day (`daily`) or per week (`weekly`, Monday to Sunday), in the member's own timezone; 0 turns it off. Done and approved tasks count. No points goal: a member sets their own points. API: `/api/goals`.
+
+**Goal streak**
+: The run of days (or weeks) that met the goal, ending today. Today can't break it while it lasts; a day off neither breaks nor extends it. Worked out from the tasks with the current settings, not stored.
+
+**Day off**
+: A weekday the member doesn't work toward goals (`daysOff`, e.g. sat, sun), or a day in a vacation. Pauses goal streaks and habit streaks (a miss on a day off is left out of a habit's streak). Never waives a penalty or touches the ledger.
+
+**Vacation**
+: A range of days off (`vacations`: first and last day, or open-ended until ended). "Vacation mode" starts one today. API: `/api/goals/vacations`.
+
+**Insights**
+: What a member got done, read from their tasks, ledger and activity: completions per day and week, points earned and spent, on time vs late vs missed, and per project. A reviewer can read a member's. API: `/api/insights`, `/api/insights/projects/{id}`.
 
 **Change request**
 : With a reviewer, a member's edit that eases a penalty on their own task (lower penalty, later or cleared due time, changed or removed repeat, delete) waits as a request: `pending` → `approved`, `denied`, `cancelled`, or `expired` (the penalty was charged first). The rest of the edit applies at once. The first 10 minutes of a task you made yourself are exempt. The member's reviewer decides; the member can cancel.

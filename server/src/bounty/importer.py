@@ -18,7 +18,8 @@ Bounty tasks need points. A task without them gets `defaultPoints`, or goes to t
 none. Imported tasks have no penalty unless you ask for one (`penalty`): a bulk import should not start
 charging you. The project is `project`, or the file's name.
 
-Bounty JSON (`format: bounty-export`): open tasks and open inbox items. Finished tasks and the ledger stay
+Bounty JSON (`format: bounty-export`): open tasks and open inbox items, and goals and vacations
+(goals.import_doc: your own goal settings are kept if you have any). Finished tasks and the ledger stay
 where they were; a backup, not an import, restores a whole Bounty.
 
 Re-importing the same file changes nothing: every row gets a key derived from its content (and, for a
@@ -33,7 +34,7 @@ import re
 from datetime import UTC, datetime, time
 from pathlib import PurePath
 
-from . import inbox, quick, recur, tasks
+from . import goals, inbox, quick, recur, tasks
 from .access import owner_id
 from .db import Store, iso, now as utcnow, parse_time
 from .tasks import TaskError
@@ -282,7 +283,7 @@ def _plan_bounty(store: Store, user: dict, text: str) -> dict:
             plan.append({**item, "action": "skip", "reason": "already in Bounty"})
         else:
             plan.append({**item, "action": "inbox", "text": text_})
-    return {"items": plan, "warnings": []}
+    return {"items": plan, "warnings": [], "goals": doc.get("goals")}
 
 
 def _check(store: Store, plan: list[dict]) -> None:
@@ -330,6 +331,7 @@ def run(store: Store, user: dict, content: bytes | str, fmt: str = "auto", defau
         with store.tx():
             for p in items:
                 _apply(store, user, p, at)
+            goals_result = goals.import_doc(store, user, planned["goals"]) if planned.get("goals") else None
     out = [{k: v for k, v in p.items() if k not in ("key", "fields")}
            | ({"points": p["fields"].get("points"), "due": p["fields"].get("due"), "repeat": p["fields"].get("repeat")}
               if p.get("fields") else {}) for p in items]
@@ -337,7 +339,8 @@ def run(store: Store, user: dict, content: bytes | str, fmt: str = "auto", defau
             "created": sum(p["action"] == "create" for p in items),
             "inboxed": sum(p["action"] == "inbox" for p in items),
             "skipped": sum(p["action"] == "skip" for p in items),
-            "items": out, "warnings": planned["warnings"]}
+            "items": out, "warnings": planned["warnings"],
+            **({"goals": goals_result} if not dry_run and planned.get("goals") else {})}
 
 
 def _apply(store: Store, user: dict, p: dict, at: datetime) -> None:

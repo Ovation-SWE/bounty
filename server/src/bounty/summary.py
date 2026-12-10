@@ -10,7 +10,7 @@ The wallet and the list counts are about one member: yourself, or (with `member`
 import secrets
 from datetime import UTC, datetime, time, timedelta
 
-from . import apps, ledger, tasks
+from . import apps, goals, ledger, tasks
 from .db import Store, iso, now as utcnow
 
 BOOT = secrets.token_hex(4)  # with Store.revision, tells a client the server restarted
@@ -73,4 +73,5 @@ def summary(store: Store, user: dict, when: datetime | None = None, member: int 
             "toReview": to_review, "toDecide": to_decide, "needsYou": needs_you,
         },
         "day": {"start": today, "end": tomorrow},
+        "goal": goals.today(store, uid, when),  # {daily, doneToday, weekly, doneWeek, dayOff}
     }
