@@ -7,6 +7,7 @@ import { byDue, byPosition, changed, isMine, openTasks, projectByName, projectTr
 import { ask, fill, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { templateBar } from "../components/templates.js";
+import { goalCard } from "./insights.js";
 
 const colorDot = (c) => h("span", { class: `dot-color${c ? ` c-${c}` : ""}`, "aria-hidden": "true" });
 
@@ -25,6 +26,7 @@ export const browse = {
         linkRow("#anytime", "No date", { ico: "browse", count: c.undated || null }),
         linkRow("#project", "No project", { ico: "folder", count: count((t) => !t.projectId) }),
         linkRow("#habits", "Habits", { ico: "flame" }),
+        linkRow("#insights", "Insights", { ico: "chart" }),
         linkRow("#finished", "Finished", { ico: "check" })),
       h("div", { class: "group-head" }, h("h2", { class: "label" }, "Projects"), h("span", { class: "spacer" }),
         h("button", { type: "button", class: "ghost small", onclick: run(() => newProject()) }, icon("plus", "ico sm"), " Project")),
@@ -87,7 +89,8 @@ export const project = {
       h("button", { type: "button", class: "ghost small", "aria-pressed": String(p.favorite), onclick: run(async () => {
         await patch(`/api/projects/${p.id}`, { favorite: !p.favorite }); await changed();
       }) }, p.favorite ? "★ Favorite" : "☆ Favorite"),
-      h("button", { type: "button", class: "ghost small", onclick: run(() => editProject(p)) }, "Edit"));
+      h("button", { type: "button", class: "ghost small", onclick: run(() => editProject(p)) }, "Edit"),
+      h("button", { type: "button", class: "ghost small", onclick: () => go("insights", p.name) }, icon("chart", "ico sm"), " Insights"));
     const sectionBlock = (s) => section(s.name, ts.filter((t) => t.sectionId === s.id), {
       project: false, order: byPosition, empty: "Nothing here yet.",
       actions: h("button", { type: "button", class: "ghost small", "aria-label": `Rename or delete ${s.name}`, onclick: run(async () => {
@@ -189,13 +192,14 @@ const DOT = { hit: ["●", "on time"], late: ["◐", "late"], miss: ["○", "mis
 export const habits = {
   title: () => "Habits",
   async render(main) {
-    const ss = await get("/api/streaks");
-    fill(main, ss.length ? h("ul", { class: "streaks" }, ss.map((s) => h("li", { class: "streak" },
+    const [ss, goals] = await Promise.all([get("/api/streaks"), get("/api/goals")]);
+    fill(main, goalCard(goals), ss.length ? h("ul", { class: "streaks" }, ss.map((s) => h("li", { class: "streak" },
       h("div", { class: "body static" }, h("span", { class: "title" }, s.title),
         h("div", { class: "meta" },
           s.repeat ? h("span", {}, `↻ ${repeatText(s.repeat)}`) : null,
           s.recent.of ? h("span", {}, `${s.recent.hits} of the last ${s.recent.of}`) : h("span", {}, "no results yet"),
-          s.best > s.current ? h("span", {}, `best ${s.best}`) : null)),
+          s.best > s.current ? h("span", {}, `best ${s.best}`) : null,
+          s.daysOff ? h("span", {}, `${s.daysOff} paused (days off)`) : null)),
       h("div", { class: "dots", role: "img", "aria-label": s.outcomes.slice(-10).map((o) => DOT[o][1]).join(", ") || "no results yet" },
         s.outcomes.slice(-10).map((o) => h("span", { class: `dot ${o}`, title: DOT[o][1] }, DOT[o][0]))),
       h("span", { class: "reward", title: "Current streak" }, s.current ? `🔥${s.current}` : "0"))))

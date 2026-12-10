@@ -26,6 +26,8 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Undo a check-off while it awaits review.
 - Comments and files on a task: a thread between you and your reviewer, with attachments (photos, receipts, PDFs) up to 100 MB each. An activity log records who created, changed, finished, reviewed, commented on or deleted each task.
 - Streaks for repeating tasks, visible to you and your reviewer: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
+- Insights: tasks completed per day and week, points earned and spent, on time vs late vs missed, and per project (open, completed, overdue, progress, a 28-day burn-down, recent activity). Charts are plain SVG with a table view. `bounty insights [--project X] [--days N]`.
+- Daily and weekly goals (tasks completed) with goal streaks, shown on Today, in Habits and in Insights; optionally a notification when you reach the daily goal. Days off (weekdays) and vacations pause goal and habit streaks without breaking them; penalties still apply. `bounty goals`, `bounty daysoff`.
 - Capture from anywhere: press `q` or `c` in the web app (Ctrl/Cmd+K opens search and commands), use the installed app's "Capture" shortcut, or on Android share text to Bounty or use the launcher shortcut. Offline captures queue on the device and sync later without duplicates.
 - One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
 

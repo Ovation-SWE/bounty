@@ -303,11 +303,27 @@ def _reminders(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX reminders_idem ON reminders(user_id, idem_key) WHERE idem_key IS NOT NULL")
 
 
+def _goals_days_off(conn: sqlite3.Connection) -> None:
+    """Phase 6: vacations (date ranges in the member's own calendar, `end_day` inclusive, NULL while it lasts),
+    and indexes for insights and goals: completions by day, missed tasks by due day, ledger entries by time.
+    Goals and weekdays off are user_settings (goals.py)."""
+    conn.execute("""CREATE TABLE vacations (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        start_day TEXT NOT NULL,
+        end_day TEXT,
+        note TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX vacations_user ON vacations(user_id, start_day)")
+    conn.execute("CREATE INDEX tasks_user_done ON tasks(user_id, done_at, status) WHERE done_at IS NOT NULL")
+    conn.execute("CREATE INDEX tasks_user_missed ON tasks(user_id, due) WHERE penalized = 1 AND done_at IS NULL")
+    conn.execute("CREATE INDEX entries_user_at ON entries(user_id, at, kind, points)")
+
 
 
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
-                                                     _reminders]
+                                                     _reminders, _goals_days_off]
 LATEST = len(STEPS)
 
 

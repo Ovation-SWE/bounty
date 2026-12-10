@@ -7,11 +7,13 @@ import { isAdmin, state } from "../lib/store.js";
 import { add, ask, fill, h, icon, run, showOnce, toast } from "../lib/ui.js";
 import { calendar, data } from "./settingsData.js";
 import { aiPage } from "./ai.js";
+import { goalsPage } from "./insights.js";
 
 const PAGES = [
   ["account", "Account", "user"],
   ["members", "Members", "user"],
   ["notifications", "Notifications", "bell"],
+  ["goals", "Goals and days off", "flame"],
   ["appearance", "Appearance", "sidebar"],
   ["apps", "Apps", "apps"],
   ["calendar", "Calendar", "upcoming"],
@@ -37,7 +39,7 @@ export default {
     const show = page || (wide ? "account" : null);
     if (show) {
       if (!page) nav.querySelector(`a[href="${link("settings", show)}"]`)?.classList.add("on");
-      await ({ account, members, notifications, appearance, calendar, data, ai: aiPage })[show](body);
+      await ({ account, members, notifications, appearance, calendar, data, ai: aiPage, goals: goalsPage })[show](body);
     }
   },
 };

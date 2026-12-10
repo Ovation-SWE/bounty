@@ -513,6 +513,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     app.include_router(labels.router(store, current_user))
     app.include_router(extras_api.router(store, current_user))  # comments, attachments, activity
     app.include_router(reminders.router(store, current_user))  # /api/reminders, /api/tasks/{id}/reminders
+    from . import insights
+    app.include_router(insights.router(store, current_user))  # /api/insights, /api/goals (goals, days off)
 
     if STATIC.is_dir():
         app.mount("/", Static(directory=STATIC, html=True), name="web")
