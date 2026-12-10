@@ -30,8 +30,8 @@ def send(store: Store, user_id: int | None, title: str, body: str = "", url: str
     """Notify one member. With no one to tell (None), nothing happens."""
     if user_id is None:
         return None
-    cur = store.run("INSERT INTO notifications (user_id, title, body, url, at) VALUES (?, ?, ?, ?, ?)",
-                    user_id, title, body, url, iso())
+    cur = store.run("INSERT INTO notifications (user_id, title, body, url, at, extra) VALUES (?, ?, ?, ?, ?, ?)",
+                    user_id, title, body, url, iso(), json.dumps(extra) if extra else None)
     if BACKGROUND:
         threading.Thread(target=_deliver, args=(store, user_id, title, body, url, extra), daemon=True).start()
     else:
@@ -40,9 +40,14 @@ def send(store: Store, user_id: int | None, title: str, body: str = "", url: str
 
 
 def since(store: Store, user_id: int, after: int = 0, limit: int = 50) -> list[dict]:
-    return [dict(r) for r in store.all(
-        "SELECT id, title, body, url, at FROM notifications WHERE user_id = ? AND id > ? ORDER BY id DESC LIMIT ?",
-        user_id, after, limit)]
+    """Newest first. A reminder's also carries `task`, `reminder` and `actions` (the Android buttons)."""
+    out = []
+    for r in store.all("SELECT id, title, body, url, at, extra FROM notifications"
+                       " WHERE user_id = ? AND id > ? ORDER BY id DESC LIMIT ?", user_id, after, limit):
+        n = dict(r)
+        extra = json.loads(n.pop("extra") or "{}")
+        out.append({**n, **{k: extra[k] for k in ("task", "reminder", "actions") if k in extra}})
+    return out
 
 
 def _deliver(store: Store, user_id: int, title: str, body: str, url: str, extra: dict | None = None) -> None:

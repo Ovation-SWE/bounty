@@ -363,11 +363,15 @@ def _filters_search(conn: sqlite3.Connection) -> None:
     conn.execute(f"CREATE TRIGGER task_fts_comment_delete AFTER DELETE ON comments BEGIN {comments.format(t='old')} END")
 
 
+def _notification_extra(conn: sqlite3.Connection) -> None:
+    # a stored notification keeps its reminder's {task, reminder, actions}, so the Android poller can show buttons
+    conn.execute("ALTER TABLE notifications ADD COLUMN extra TEXT")
+
 
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
-                                                     _filters_search]
+                                                     _filters_search, _notification_extra]
 LATEST = len(STEPS)
 
 
