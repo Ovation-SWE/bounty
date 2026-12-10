@@ -17,7 +17,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 **Tasks**
 - A custom point value per task, with notes, a project and tags.
-- Due times, with a reminder before they pass (default 60 minutes).
+- Due times, with a reminder before they pass (default 60 minutes), and as many reminders per task as you like: at a time (once or repeating until it's done), some time before it's due, or on arriving at or leaving a place (Android). See [Reminders](#reminders).
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
 - Undo a check-off while it awaits review.
@@ -102,6 +102,27 @@ A global shortcut that works outside the browser isn't something a web page can 
 
 **Backups.** Once a day Bounty writes `backups/bounty-YYYYMMDD.db` next to its database using SQLite's online backup, and keeps the newest 14. "Back up now" (or `bounty backup now`) makes an extra one; `bounty backup ls` lists them. To restore, stop Bounty, copy a backup over `bounty.db` and delete any `bounty.db-wal` beside it. The backups hold the database only: back up the `files/` folder (attachments) with the rest of the data folder.
 
+## Reminders
+
+Open a task and add reminders under **Reminders** (or `bounty remind add`). A task can have several:
+
+- **At a time**, once or again every 30 minutes, hour or day until the task is done.
+- **Before it's due**: when it's due, 10 or 30 minutes, an hour, a day, or any time before. Move the due time and these move with it.
+- **At a place** (Android only): on arriving at or leaving a place, within a radius. The server never fires these; the Android app watches the place with a geofence.
+
+A task without time reminders of its own still gets your **default reminder** (Settings › Notifications: minutes before due, 60 unless you change it), exactly as before. Adding a time reminder replaces the default for that task; a place reminder doesn't.
+
+Reminders go wherever your notifications do. A web push reminder has **Complete** and **Snooze** buttons (10 minutes, and 1 hour where the browser shows a third button); they act with the browser's login. An ntfy reminder has an **Open task** button: an ntfy action that changes something would need a login token inside the message, and a public ntfy topic is readable by anyone who knows its name, so Bounty doesn't send one. When the next round of a repeating task is made, it gets the same reminders (a reminder at a time moves with the due time).
+
+```sh
+bounty remind add 12 --before 30m            # 30 minutes before task 12 is due
+bounty remind add 12 --at "tomorrow 9:00" --every 1h   # and every hour after, until it's done
+bounty remind add 12 --place Gym --lat 52.37 --lng 4.89 --radius 200 [--leave]
+bounty remind list [12] [--kind location] | rm 5 | snooze 5 --for 1h
+```
+
+**Place reminders on Android.** The Android app reads your place reminders each time it checks in (every 15 minutes, and right after you add one in the app) and registers up to 100 places with Android. The first time you have one, it asks for your location, then for "Allow all the time" so reminders fire with the app closed. Your location stays on the phone; only "this reminder fired" goes to the server. For reliable delivery, exempt Bounty from battery optimisation (Settings › Apps › Bounty › Battery › Unrestricted): Android may otherwise delay geofence events by several minutes, and some phone makers stop background apps altogether. Turning location off pauses them.
+
 ## Calendar feed
 
 Settings › Calendar makes a feed link (or `bounty calendar add [--privacy busy|title|full]`). Subscribe to it from your calendar ("add calendar from URL" in Proton Calendar). Each open task with a due time is an event, 30 minutes long or all day when it has no time; finished tasks drop out. Choose what each link shows: `busy` (just "Busy"), `title` (the default) or `full` (title, notes, points, project and tags). The link is shown once; revoke it or make a new one at any time (`bounty calendar revoke ID | regenerate ID`).
@@ -154,7 +175,7 @@ bounty ai key clear
 | `sdk/js/` | JavaScript SDK (`@bounty/sdk`): zero dependencies, ES module and a `window.BountySDK` build |
 | `sdk/python/` | Python SDK (`bounty-sdk`, needs httpx) |
 | `skills/bounty-integrate/` | Claude Code skill that adds Bounty to any app's source code |
-| `android/` | Android app: the web app plus notifications with the app closed |
+| `android/` | Android app: the web app, notifications with the app closed, and place reminders |
 | `deploy/` | Dockerfile and docker-compose for a NAS |
 
 ## Run it
@@ -171,7 +192,7 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 **Notifications.**
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
-- **Android app:** checks every 15 minutes, using your login.
+- **Android app:** checks every 15 minutes, using your login. It also fires place reminders (see [Reminders](#reminders)).
 
 **Android.** `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`), then install `app/build/outputs/apk/release/app-release.apk`. It asks for your server's address once.
 

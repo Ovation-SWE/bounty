@@ -58,6 +58,58 @@ class MainActivity : ComponentActivity() {
         if (server == null) askForServer() else open(server, intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        askForLocationIfNeeded()
+    }
+
+    /**
+     * Location reminders need fine location, then background location ("Allow all the time") to fire with the
+     * app closed. Asked only once you have a location reminder, with the reason first, and at most once a day.
+     */
+    private fun askForLocationIfNeeded() {
+        if (Places.count(this) == 0 || (Places.hasFine(this) && Places.hasBackground(this))) return
+        val p = getSharedPreferences("bounty", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - p.getLong("locationAsked", 0) < 24 * 3600 * 1000L) return
+        p.edit().putLong("locationAsked", System.currentTimeMillis()).apply()
+        if (!Places.hasFine(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Reminders at places")
+                .setMessage("You have reminders for when you arrive at or leave a place. Bounty needs your location " +
+                    "to notice that. It stays on this phone: only which reminder fired is sent to your server.")
+                .setPositiveButton("Continue") { _, _ ->
+                    requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION), LOCATION)
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        } else askForBackground()
+    }
+
+    private fun askForBackground() {
+        if (Places.hasBackground(this) || Build.VERSION.SDK_INT < 29) return
+        AlertDialog.Builder(this)
+            .setTitle("With Bounty closed")
+            .setMessage("To remind you at a place while Bounty is closed, choose \"Allow all the time\" on the next " +
+                "screen. Otherwise place reminders work only while the app is open.")
+            .setPositiveButton("Continue") { _, _ ->
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), BACKGROUND)
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LOCATION && Places.hasFine(this)) {
+            Places.register(this)
+            askForBackground()
+        } else if (requestCode == BACKGROUND) {
+            Places.register(this)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Prefs.server(this)?.let { open(it, intent) }
@@ -103,6 +155,11 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun checkNow() = Notifier.checkNow(this@MainActivity)
+    }
+
+    companion object {
+        private const val LOCATION = 2
+        private const val BACKGROUND = 3
     }
 }
 

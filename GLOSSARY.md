@@ -42,6 +42,12 @@
 **Invite link**
 : A `bty_inv_…` token in a URL (`/offer.html#…`) that lets someone without an account send offers to the member who made it. It reaches nothing else, and that member can revoke it.
 
+**Reminder**
+: A nudge about one task; a task can have several. `absolute`: at a time, optionally again every `repeatMin` minutes while the task is open. `relative`: `offsetMin` minutes before the task's `due` (its `anchor`; `scheduled` once tasks have a scheduled time). `location`: on arriving at or leaving (`trigger`) a place (`lat`, `lng`, `radiusM`); only the Android app fires these. Time reminders keep `nextFireAt`, which the scheduler fires once; **snooze** sets it later. A reminder belongs to its task's member; their reviewer can read it. API: `/api/tasks/{id}/reminders`, `/api/reminders`.
+
+**Default reminder**
+: The member's `reminderMinutes` setting (60 by default): a "Due soon" notification for tasks without time reminders of their own.
+
 **Penalty**
 : The points charged once when an open task passes its due time. It defaults to half the task's points.
 

@@ -1015,6 +1015,8 @@ def parser() -> argparse.ArgumentParser:
     add_ai_commands(cmd, actions)
     from . import cli_extras  # comment, attach, activity (it imports this module)
     cli_extras.add_commands(cmd, actions)
+    from .remind_cli import add_remind_commands
+    add_remind_commands(cmd, actions)
     return p
 
 

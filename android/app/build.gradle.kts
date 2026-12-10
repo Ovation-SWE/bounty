@@ -32,4 +32,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.work:work-runtime:2.10.1")  // polls for notifications with the app closed
+    implementation("com.google.android.gms:play-services-location:21.3.0")  // geofences for location reminders
 }

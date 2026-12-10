@@ -1,5 +1,5 @@
 // Bounty service worker: offline app shell and push notifications. The API is never cached.
-const CACHE = "bounty-v7";
+const CACHE = "bounty-v8";
 // The app shell, precached so a repeat visit (or no network) starts instantly. Keep in step with the modules.
 const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capture-queue.js", "/style.css", "/icon.svg",
   "/manifest.webmanifest",
@@ -9,7 +9,8 @@ const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capt
   "/views/common.js", "/views/lists.js", "/views/needs.js", "/views/points.js",
   "/views/settings.js", "/views/settingsData.js", "/views/today.js", "/views/upcoming.js",
   "/lib/ai.js", "/components/assist.js", "/views/ai.js",
-  "/components/taskExtras.js", "/views/activity.js"];
+  "/components/taskExtras.js", "/views/activity.js",
+  "/components/reminders.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -31,19 +32,57 @@ self.addEventListener("fetch", (e) => {
   }).catch(() => caches.match(e.request).then((r) => r || caches.match("/"))));
 });
 
+// A reminder carries {task, reminder, actions}: its buttons complete the task or snooze it from the notification.
+// The calls go to /api from this origin with the session cookie, as the page's own do; no token is in the push.
+const ACTIONS = { done: "Complete", snooze10: "Snooze 10 min", snooze60: "Snooze 1 h" };
+
 self.addEventListener("push", (e) => {
   let data = {};
   try { data = e.data.json(); } catch { data = { title: "Bounty", body: e.data?.text() }; }
+  const max = self.Notification?.maxActions ?? 2; // most browsers show 2: Complete and Snooze 10 min
+  const actions = (data.task ? data.actions || [] : []).filter((a) => ACTIONS[a]).slice(0, max)
+    .map((a) => ({ action: a, title: ACTIONS[a] }));
   e.waitUntil(self.registration.showNotification(data.title || "Bounty", {
-    body: data.body || "", icon: "/icon.svg", badge: "/icon.svg", data: { url: data.url || "/" },
+    body: data.body || "", icon: "/icon.svg", badge: "/icon.svg", actions,
+    tag: data.task ? `task-${data.task}` : undefined, renotify: Boolean(data.task),
+    data: { url: data.url || "/", task: data.task || null, reminder: data.reminder || null },
   }));
 });
 
-self.addEventListener("notificationclick", (e) => {
-  e.notification.close();
-  const url = e.notification.data?.url || "/";
-  e.waitUntil(self.clients.matchAll({ type: "window" }).then((cs) => {
+async function call(path, body) {
+  const r = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}) });
+  if (!r.ok) {
+    let msg = `Error ${r.status}`;
+    try { msg = (await r.json()).detail || msg; } catch { /* not json */ }
+    throw Object.assign(new Error(msg), { status: r.status });
+  }
+}
+
+function act(action, d) {
+  if (action === "done") return call(`/api/tasks/${d.task}/done`);
+  const minutes = action === "snooze60" ? 60 : 10;
+  if (d.reminder) return call(`/api/reminders/${d.reminder}/snooze`, { minutes });
+  // The default "due soon" reminder has no row of its own: snoozing it adds a one-off reminder.
+  return call(`/api/tasks/${d.task}/reminders`, {
+    kind: "absolute", at: new Date(Date.now() + minutes * 60000).toISOString(), idem_key: `snooze-${d.task}-${Date.now()}`,
+  });
+}
+
+function openApp(url) {
+  return self.clients.matchAll({ type: "window" }).then((cs) => {
     for (const c of cs) if ("focus" in c) { c.navigate(url); return c.focus(); }
     return self.clients.openWindow(url);
-  }));
+  });
+}
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  const url = d.url || "/";
+  if (!e.action || !ACTIONS[e.action] || !d.task) { e.waitUntil(openApp(url)); return; }
+  e.waitUntil(act(e.action, d).catch((err) => (err.status === 401 ? openApp("/")
+    : self.registration.showNotification("Bounty", {
+      body: `Couldn't ${e.action === "done" ? "complete" : "snooze"} that: ${err.message}`, icon: "/icon.svg", data: { url },
+    }))));
 });

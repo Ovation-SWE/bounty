@@ -197,8 +197,39 @@ def _comments_attachments_activity(conn: sqlite3.Connection) -> None:
                      " BEGIN SELECT RAISE(ABORT, 'The activity log is append-only.'); END")
 
 
+
+def _reminders(conn: sqlite3.Connection) -> None:
+    """Phase 5: reminders, several per task (see reminders.py). The scheduler reads only rows whose
+    next_fire_at has come, through a partial index. `transition` is a location reminder's trigger."""
+    conn.execute("""CREATE TABLE reminders (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('absolute', 'relative', 'location')),
+        at TEXT,
+        repeat_min INTEGER,
+        offset_min INTEGER,
+        anchor TEXT CHECK (anchor IN ('due', 'scheduled')),
+        lat REAL,
+        lng REAL,
+        radius_m INTEGER,
+        transition TEXT CHECK (transition IN ('arrive', 'leave')),
+        place_name TEXT,
+        next_fire_at TEXT,
+        fired_at TEXT,
+        snoozed_until TEXT,
+        idem_key TEXT,
+        created TEXT NOT NULL,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL)""")
+    conn.execute("CREATE INDEX reminders_next ON reminders(next_fire_at) WHERE next_fire_at IS NOT NULL")
+    conn.execute("CREATE INDEX reminders_task ON reminders(task_id)")
+    conn.execute("CREATE INDEX reminders_user ON reminders(user_id, kind)")
+    conn.execute("CREATE UNIQUE INDEX reminders_idem ON reminders(user_id, idem_key) WHERE idem_key IS NOT NULL")
+
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
-                                                     _comments_attachments_activity]
+                                                     _comments_attachments_activity, _reminders]
 LATEST = len(STEPS)
 
 

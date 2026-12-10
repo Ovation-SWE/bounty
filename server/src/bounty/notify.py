@@ -4,6 +4,10 @@ Every notification is stored for its member (the Android app polls GET /api/noti
   - ntfy: the server's 'ntfyServer' (default https://ntfy.sh) + the member's own 'ntfyTopic'
   - web push: every browser subscription of that member (VAPID keys made on first use)
 Delivery runs on a background thread and never fails the request that caused it.
+
+`extra` (reminders) rides along in the web push payload ({task, reminder, actions}: the service worker shows
+Complete / Snooze buttons that call the API with the browser's session). ntfy gets a `view` action that opens the
+task: an `http` action would have to carry a credential in a payload that a public ntfy topic exposes.
 """
 
 import base64
@@ -21,16 +25,17 @@ BACKGROUND = True  # tests set this to False to deliver inline
 transport: httpx.BaseTransport | None = None  # tests swap in a mock transport for ntfy
 
 
-def send(store: Store, user_id: int | None, title: str, body: str = "", url: str = "") -> int | None:
+def send(store: Store, user_id: int | None, title: str, body: str = "", url: str = "",
+         extra: dict | None = None) -> int | None:
     """Notify one member. With no one to tell (None), nothing happens."""
     if user_id is None:
         return None
     cur = store.run("INSERT INTO notifications (user_id, title, body, url, at) VALUES (?, ?, ?, ?, ?)",
                     user_id, title, body, url, iso())
     if BACKGROUND:
-        threading.Thread(target=_deliver, args=(store, user_id, title, body, url), daemon=True).start()
+        threading.Thread(target=_deliver, args=(store, user_id, title, body, url, extra), daemon=True).start()
     else:
-        _deliver(store, user_id, title, body, url)
+        _deliver(store, user_id, title, body, url, extra)
     return cur.lastrowid
 
 
@@ -40,18 +45,18 @@ def since(store: Store, user_id: int, after: int = 0, limit: int = 50) -> list[d
         user_id, after, limit)]
 
 
-def _deliver(store: Store, user_id: int, title: str, body: str, url: str) -> None:
+def _deliver(store: Store, user_id: int, title: str, body: str, url: str, extra: dict | None = None) -> None:
     try:
-        _ntfy(store, user_id, title, body, url)
+        _ntfy(store, user_id, title, body, url, extra)
     except Exception as e:  # noqa: BLE001 - delivery is best effort
         log.warning("ntfy delivery failed: %s", e)
     try:
-        _webpush(store, user_id, title, body, url)
+        _webpush(store, user_id, title, body, url, extra)
     except Exception as e:  # noqa: BLE001
         log.warning("web push delivery failed: %s", e)
 
 
-def _ntfy(store: Store, user_id: int, title: str, body: str, url: str) -> None:
+def _ntfy(store: Store, user_id: int, title: str, body: str, url: str, extra: dict | None = None) -> None:
     topic = store.user_setting(user_id, "ntfyTopic")
     if not topic:
         return
@@ -60,6 +65,8 @@ def _ntfy(store: Store, user_id: int, title: str, body: str, url: str) -> None:
     headers = {"Title": title.encode("utf-8").decode("latin-1", "ignore"), "Tags": "moneybag"}
     if base and url:
         headers["Click"] = base + url
+        if extra and extra.get("task"):
+            headers["Actions"] = f"view, Open task, {base + url}, clear=true"
     token = store.setting("ntfyToken")
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -107,7 +114,7 @@ def unsubscribe(store: Store, endpoint: str, user_id: int | None = None) -> None
         store.run("DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?", endpoint, user_id)
 
 
-def _webpush(store: Store, user_id: int, title: str, body: str, url: str) -> None:
+def _webpush(store: Store, user_id: int, title: str, body: str, url: str, extra: dict | None = None) -> None:
     rows = store.all("SELECT endpoint, sub FROM push_subs WHERE user_id = ?", user_id)
     if not rows:
         return
@@ -115,7 +122,7 @@ def _webpush(store: Store, user_id: int, title: str, body: str, url: str) -> Non
 
     vapid = _vapid(store)
     claims_sub = store.setting("vapidSubject") or "mailto:bounty@localhost"
-    data = json.dumps({"title": title, "body": body, "url": url or "/"})
+    data = json.dumps({**(extra or {}), "title": title, "body": body, "url": url or "/"})
     for r in rows:
         try:
             webpush(json.loads(r["sub"]), data, vapid_private_key=vapid, vapid_claims={"sub": claims_sub},
