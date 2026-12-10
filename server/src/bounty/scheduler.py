@@ -11,7 +11,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from . import backup, changes, ledger, notify, reminders, tasks
+from . import backup, changes, goals, ledger, notify, reminders, tasks
 from .db import Store, iso, now as utcnow, parse_time, points
 
 log = logging.getLogger("bounty.scheduler")
@@ -53,6 +53,10 @@ def tick(store: Store, now: datetime | None = None) -> dict:
                             reminders.task_url(r["id"]), extra=reminders.push_extra(r["id"], None))
                 reminded += 1
     reminded += reminders.fire_due(store, now)
+    try:
+        goals.notify_reached(store, now)  # "daily goal reached", for members who turned it on
+    except Exception:  # noqa: BLE001 - a goal notification must not stop the backup
+        log.exception("goal notifications failed")
     made = None
     try:
         made = backup.daily(store, now)

@@ -23,9 +23,10 @@ import points from "./views/points.js";
 import settings, { setSettingsHooks } from "./views/settings.js";
 import today from "./views/today.js";
 import upcoming from "./views/upcoming.js";
+import insights from "./views/insights.js";
 
 applyPrefs();
-const VIEWS = { today, upcoming, browse, inbox, anytime, project, tag, finished, habits, needs, points, settings, activity };
+const VIEWS = { today, upcoming, browse, inbox, anytime, project, tag, finished, habits, needs, points, settings, activity, insights };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -92,7 +93,7 @@ function drawChrome() {
   const tree = projectTree();
   fill($("#sideNav"),
     ...navItems().filter(([n]) => n !== "browse").map(([n, l, ic, k]) => sideLink(n, l, ic, k)),
-    sideLink("habits", "Habits", "flame"), sideLink("finished", "Finished", "check"),
+    sideLink("habits", "Habits", "flame"), sideLink("insights", "Insights", "chart"), sideLink("finished", "Finished", "check"),
     tree.length ? h("h2", { class: "side-head label" }, "Projects") : null,
     ...tree.map(({ project: p, depth }) => {
       const a = sideLink("project", p.name, "folder", projCount(p), p.name);

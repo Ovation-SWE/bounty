@@ -40,6 +40,10 @@ CALLS = [
     "/api/changes",
     "/api/offers?status=pending",
     "/api/review",
+    "/api/insights?days=7",
+    "/api/insights?days=30",
+    "/api/insights/projects/3",
+    "/api/goals",
 ]
 TARGET_P95_MS, TARGET_RSS_MB, TARGET_SHELL_KB = 50, 200, 150
 
@@ -78,6 +82,7 @@ def seed(store, n_tasks: int) -> None:
         from bounty.migrations import link_projects_and_labels
         link_projects_and_labels(store.conn)
         store.run("UPDATE tasks SET parent_id = id - 1 WHERE id % 10 = 0 AND user_id = 1")  # some sub-tasks
+        store.set_user_setting(1, "timezone", "America/Denver")  # as the web app sets it; days follow DST
     print(f"seeded {len(tasks)} tasks, {len(entries)} ledger entries for 2 members")
 
 

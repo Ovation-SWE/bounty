@@ -76,3 +76,29 @@ def test_cli_activity(run):
     assert run("activity", "--before", str(es[1]["id"]))[1][0]["kind"] == "created"
     code, text = run("activity", as_json=False)
     assert code == 0 and "me checked off #" in text and "me commented on" in text
+
+
+def test_cli_insights_goals_daysoff(run):
+    run("add", "Gym", "-p", "10")
+    code, g = run("goals", "set", "--daily", "2", "--weekly", "9", "--notify")
+    assert code == 0 and g["settings"] | {"vacations": [], "daysOff": []} == {
+        "daily": 2, "weekly": 9, "daysOff": [], "notify": True, "vacations": [], "onVacation": False}
+    assert run("goals", "show")[1]["daily"]["goal"] == 2
+    code, err = run("goals", "set")
+    assert code == 1 and "Say what" in err["error"]
+    assert run("daysoff", "set", "sat", "Sun")[1]["daysOff"] == ["sat", "sun"]
+    assert run("daysoff", "set", "none")[1]["daysOff"] == []
+    code, v = run("daysoff", "vacation", "start", "--from", "2026-01-01", "--until", "2026-01-05", "--note", "ski")
+    assert code == 0 and v["note"] == "ski"
+    assert run("daysoff", "show")[1]["vacations"][0]["end"] == "2026-01-05"
+    assert run("daysoff", "vacation", "end")[1]["ended"] == 0
+    assert run("daysoff", "vacation", "rm", str(v["id"]))[1]["vacations"] == []
+    code, r = run("insights", "--days", "30")
+    assert code == 0 and r["days"] == 30 and len(r["daily"]) == 30
+    code, text = run("insights", as_json=False)
+    assert code == 0 and "Last 7 days" in text and "Today" in text
+    run("projects", "add", "Home")
+    code, p = run("insights", "--project", "Home")
+    assert code == 0 and p["project"]["name"] == "Home" and len(p["burndown"]) == 28
+    code, text = run("insights", "--project", "Home", "--no-subprojects", as_json=False)
+    assert code == 0 and "without sub-projects" in text

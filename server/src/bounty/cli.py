@@ -1242,6 +1242,8 @@ def parser() -> argparse.ArgumentParser:
     cli_extras.add_commands(cmd, actions)
     from .remind_cli import add_remind_commands
     add_remind_commands(cmd, actions)
+    from .insights_cli import add_insights_commands  # insights, goals, daysoff
+    add_insights_commands(cmd, actions)
     return p
 
 
