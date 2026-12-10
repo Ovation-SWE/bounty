@@ -102,3 +102,16 @@ def test_cli_insights_goals_daysoff(run):
     assert code == 0 and p["project"]["name"] == "Home" and len(p["burndown"]) == 28
     code, text = run("insights", "--project", "Home", "--no-subprojects", as_json=False)
     assert code == 0 and "without sub-projects" in text
+
+
+def test_cli_remind_edit_and_notify_ls(run):
+    t = run("add", "Plants", "-p", "5", "--due", "tomorrow 18:00")[1]
+    r = run("remind", "add", str(t["id"]), "--before", "30m")[1]
+    code, r2 = run("remind", "edit", str(r["id"]), "--before", "2h")
+    assert code == 0 and r2["offsetMin"] == 120 and r2["kind"] == "relative"
+    code, err = run("remind", "edit", str(r["id"]))
+    assert code != 0 and "Nothing to change" in err["error"]
+    assert run("notify", "test")[1]["ok"]
+    code, ns = run("notify", "ls")
+    assert code == 0 and ns[0]["title"] == "Bounty test"
+    assert run("notify", "ls", "--since", str(ns[0]["id"]))[1] == []
