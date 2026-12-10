@@ -40,7 +40,7 @@ function shell(title, form) {
 }
 
 function ownerDialog(prefill) {
-  const line = h("input", { name: "line", placeholder: "gym mon wed fri 6pm 40p #health", autocomplete: "off",
+  const line = h("input", { name: "line", placeholder: "gym mon wed fri 6pm 40p #health @home p2", autocomplete: "off",
     maxlength: 300, "aria-label": "New task", enterkeyhint: "done" });
   line.value = prefill;
   const chips = h("div", { class: "chips", "aria-live": "polite" });
@@ -167,7 +167,9 @@ function chipsFor(r, expand) {
     r.due ? chip(fmtWhen(r.due), "due") : chip("+ date", "due", "dashed"),
     r.repeat ? chip(`↻ ${repeatText(r.repeat)}`, "repeatKind") : null,
     r.penalty != null ? chip(`−${fmtPts(r.penalty)} if missed`, "penalty") : null,
-    r.project ? chip(r.project, "project") : null,
+    r.priority ? chip(`P${r.priority}`, "priority", `p${r.priority}`) : null,
+    r.project ? chip(`@${r.project}`, "project") : null,
+    r.section ? chip(`/${r.section}`, "section") : null,
     ...r.tags.map((t) => chip(`#${t}`, "tags")),
   ];
 }
@@ -180,6 +182,9 @@ function fullForm(p, line) {
   const penalty = h("input", { name: "penalty", type: "number", min: "0", step: "any", value: v.penalty ?? "", placeholder: "half the points", inputmode: "decimal" });
   const due = h("input", { name: "due", type: "datetime-local", value: toLocalInput(v.due) });
   const project = h("input", { name: "project", list: "projectList", value: v.project || "", autocomplete: "off" });
+  const section = h("input", { name: "section", value: v.section || "", autocomplete: "off", placeholder: "none" });
+  const priority = h("select", { name: "priority" }, [1, 2, 3, 4].map((n) => h("option", { value: String(n) }, n === 4 ? "P4 (none)" : `P${n}`)));
+  priority.value = String(v.priority || 4);
   const tags = h("input", { name: "tags", value: (v.tags || []).join(" "), autocomplete: "off" });
   const notes = h("textarea", { name: "notes", rows: 2 });
   const repeat = repeatPicker(v.repeat, { dueOf: () => fromLocalInput(due.value) });
@@ -187,13 +192,16 @@ function fullForm(p, line) {
   const lab = (l, i, cls = "") => h("label", { class: `field ${cls}` }, h("span", {}, l), i);
   return {
     el: h("div", { class: "fields" }, lab("Title", title, "wide"), lab("Points", points), lab("Due", due),
-      lab("Penalty if missed", penalty), lab("Repeat", repeat, "wide"), lab("Project", project), lab("Tags", tags),
+      lab("Penalty if missed", penalty), lab("Priority", priority), lab("Repeat", repeat, "wide"), lab("Project", project),
+      lab("Section", section), lab("Labels", tags),
       lab("Notes", notes, "wide")),
     values() {
       const r = repeat.rule();
       if (r && !due.value) throw new Error("A repeating task needs a due time to repeat from.");
       const out = { title: title.value.trim(), points: points.value === "" ? null : Number(points.value),
-        due: fromLocalInput(due.value), repeat: r, project: project.value.trim(), tags: tags.value, notes: notes.value };
+        due: fromLocalInput(due.value), repeat: r, project: project.value.trim(), tags: tags.value, notes: notes.value,
+        priority: Number(priority.value) };
+      if (section.value.trim()) out.section = section.value.trim();
       if (penalty.value !== "") out.penalty = Number(penalty.value);
       return out;
     },

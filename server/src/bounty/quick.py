@@ -4,7 +4,9 @@ Plain rules, no guessing. A word is taken only when it matches one of these exac
 
     40p  40pt  40pts      points
     !8                    penalty if missed
-    #tag   @project       tags (any number) and a project (one)
+    #label  @project      labels (any number) and a project (one); a new name makes a new one
+    /section              a section of that project (one)
+    p1  p2  p3  p4        priority (p1 highest; p4, the default, is none)
     6pm  6:30pm  18:00  noon          time of day (default 23:59, like the CLI)
     today  tomorrow  mon..sun  monday..sunday   a day; a weekday means the next one
     2026-12-24  12/24     a date (M/D rolls to next year once it has passed)
@@ -34,6 +36,8 @@ PTS = re.compile(r"^(\d+(?:\.\d+)?)(?:p|pt|pts)$")
 PEN = re.compile(r"^!(\d+(?:\.\d+)?)$")
 TAG = re.compile(r"^#([\w-]+)$")
 PROJ = re.compile(r"^@([\w-]+)$")
+SECTION = re.compile(r"^/([\w-]+)$")
+PRIORITY = re.compile(r"^p([1-4])$")
 T12 = re.compile(r"^(\d{1,2})(?::(\d{2}))?(am|pm)$")
 T24 = re.compile(r"^(\d{1,2}):(\d{2})$")
 ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
@@ -74,7 +78,7 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
     toks = text.split()
     low = [t.lower().rstrip(",") for t in toks]
     used = [False] * len(toks)
-    out = {"points": None, "penalty": None, "tags": [], "project": None}
+    out = {"points": None, "penalty": None, "tags": [], "project": None, "section": None, "priority": None}
     clock = date = rel = None
     weekdays: list[int] = []
     rule: str | None = None
@@ -103,6 +107,14 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
         elif m := PROJ.match(t):
             if out["project"] is None:
                 out["project"] = m[1]
+                take(i)
+        elif m := SECTION.match(t):
+            if out["section"] is None:
+                out["section"] = m[1]
+                take(i)
+        elif m := PRIORITY.match(t):
+            if out["priority"] is None:
+                out["priority"] = int(m[1])
                 take(i)
         elif (c := _clock(t)) and clock is None:
             clock = c
@@ -204,7 +216,8 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
 
 def task_fields(parsed: dict) -> dict:
     """The parsed fields that `tasks.create` takes, leaving out what the line didn't say."""
-    d = {k: parsed[k] for k in ("title", "points", "penalty", "due", "repeat", "project") if parsed.get(k) not in (None, "")}
+    d = {k: parsed[k] for k in ("title", "points", "penalty", "due", "repeat", "project", "section", "priority")
+         if parsed.get(k) not in (None, "")}
     if parsed.get("tags"):
         d["tags"] = parsed["tags"]
     return d

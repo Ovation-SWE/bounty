@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, apps, auth, changes, data_api, extras_api, inbox, ledger, members, notify, offers, recur, reminders, scheduler, streaks, summary, tasks
+from . import ai, apps, auth, changes, data_api, extras_api, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -233,8 +233,11 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.get("/api/tasks")
     def list_tasks(status: str | None = None, project: str | None = None, tag: str | None = None,
                    q: str | None = None, limit: int = 500, offset: int = 0, member: int | None = None,
-                   user: dict = Depends(current_user)):
-        return tasks.list_tasks(store, member_of(user, member), status, project, tag, q, limit, offset)
+                   projectId: int | None = None, sectionId: int | None = None, parentId: int | None = None,
+                   priority: int | None = None, sort: str | None = None, user: dict = Depends(current_user)):
+        """projectId=0 means tasks with no project; sort is due (default), position or priority."""
+        return tasks.list_tasks(store, member_of(user, member), status, project, tag, q, limit, offset,
+                                projectId, sectionId, parentId, priority, sort)
 
     @app.get("/api/review")
     def review_queue(user: dict = Depends(current_user)):
@@ -506,6 +509,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return apps.spend(store, app_, spends)
 
     app.include_router(data_api.router(store, current_user))  # export, import, templates, backups, feed links
+    app.include_router(projects.router(store, current_user))  # projects, sections, /api/structure, task move
+    app.include_router(labels.router(store, current_user))
     app.include_router(extras_api.router(store, current_user))  # comments, attachments, activity
     app.include_router(reminders.router(store, current_user))  # /api/reminders, /api/tasks/{id}/reminders
 

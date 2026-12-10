@@ -118,8 +118,14 @@ def fmt_task(t: dict) -> str:
         bits.append(("OVERDUE " if t["overdue"] else "due ") + fmt_due(t["due"]))
     if t["repeat"]:
         bits.append(f"repeats {t['repeat']}")
+    if t.get("scheduledAt"):
+        bits.append("planned " + fmt_due(t["scheduledAt"]) + (f" ({t['durationMin']} min)" if t.get("durationMin") else ""))
+    if (t.get("priority") or 4) < 4:
+        bits.append(f"p{t['priority']}")
     if t["project"]:
         bits.append(f"@{t['project']}")
+    if t.get("parentId"):
+        bits.append(f"under #{t['parentId']}")
     if t["tags"]:
         bits.append(" ".join("#" + x for x in t["tags"]))
     return "  ".join(bits)
@@ -158,9 +164,19 @@ def task_fields(args) -> dict:
         if v is not None:
             d[k] = v
     if getattr(args, "tag", None) is not None:
-        d["tags"] = args.tag
+        d["tags"] = [] if args.tag == [""] else args.tag
     if getattr(args, "due", None) is not None:
         d["due"] = parse_due(args.due) or None
+    if getattr(args, "section", None) is not None:
+        d["section"] = args.section
+    if getattr(args, "parent", None) is not None:
+        d["parentId"] = args.parent or None
+    if getattr(args, "priority", None) is not None:
+        d["priority"] = args.priority
+    if getattr(args, "scheduled", None) is not None:
+        d["scheduledAt"] = parse_due(args.scheduled) or None
+    if getattr(args, "duration", None) is not None:
+        d["durationMin"] = args.duration or None
     return d
 
 
@@ -253,6 +269,158 @@ def cmd_rm(args):
         else f"Asked your reviewer to delete #{args.id} (change request #{r['change']['id']}). It stays until they approve.")
 
 
+def cmd_move(args):
+    body: dict = {}
+    if args.inbox:
+        body["projectId"] = None
+    elif args.project is not None:
+        body["project"] = args.project
+    if args.section is not None:
+        body["section"] = args.section
+    if args.top:
+        body["parentId"] = None
+    elif args.parent is not None:
+        body["parentId"] = args.parent
+    if args.index is not None:
+        body["index"] = args.index
+    if not body:
+        raise CliError("Say where: --project, --inbox, --section, --parent, --top or --index.")
+    t = api(args)("POST", f"/api/tasks/{args.id}/move", json=body)
+    out(args, t, fmt_task(t))
+
+
+# --- projects, sections, labels -------------------------------------------------------------------------
+
+def _find(items: list[dict], ref: str, what: str) -> dict:
+    ref = ref.strip()
+    for x in items:
+        if str(x["id"]) == ref.lstrip("#"):
+            return x
+    for x in items:
+        if x["name"].lower() == ref.lower().lstrip("@#"):
+            return x
+    raise CliError(f"No {what} {ref!r}.")
+
+
+def find_project(a: Api, ref: str) -> dict:
+    return _find(a("GET", "/api/projects", params={"archived": "true"}), ref, "project")
+
+
+def fmt_tree(ps: list[dict]) -> str:
+    kids: dict = {}
+    for p in ps:
+        kids.setdefault(p["parentId"] if any(q["id"] == p["parentId"] for q in ps) else None, []).append(p)
+    lines: list[str] = []
+
+    def walk(pid, depth):
+        for p in kids.get(pid, []):
+            flags = ("*" if p["favorite"] else "") + (" (archived)" if p["archived"] else "")
+            lines.append(f"#{p['id']:<4} {'  ' * depth}{p['name']}{' ' + flags if flags else ''}")
+            walk(p["id"], depth + 1)
+    walk(None, 0)
+    return "\n".join(lines)
+
+
+def cmd_projects_ls(args):
+    ps = api(args)("GET", "/api/projects", params={"archived": "true"} if args.archived else {})
+    out(args, ps, fmt_tree(ps) or "No projects yet.")
+
+
+def _project_body(a: Api, args) -> dict:
+    body: dict = {}
+    if getattr(args, "name", None) is not None:
+        body["name"] = args.name
+    if args.parent is not None:
+        body["parentId"] = None if args.parent in ("", "none") else find_project(a, args.parent)["id"]
+    if args.color is not None:
+        body["color"] = args.color
+    if args.favorite is not None:
+        body["favorite"] = args.favorite
+    return body
+
+
+def cmd_projects_add(args):
+    a = api(args)
+    p = a("POST", "/api/projects", json={**_project_body(a, args), "name": args.project})
+    out(args, p, f"Project #{p['id']}: {p['name']}")
+
+
+def cmd_projects_edit(args):
+    a = api(args)
+    pid = find_project(a, args.project)["id"]
+    body = _project_body(a, args)
+    if args.archive is not None:
+        body["archived"] = args.archive
+    if args.position is not None:
+        body["position"] = args.position
+    p = a("PATCH", f"/api/projects/{pid}", json=body)
+    out(args, p, f"Project #{p['id']}: {p['name']}" + (" (archived)" if p["archived"] else ""))
+
+
+def cmd_projects_rm(args):
+    a = api(args)
+    p = find_project(a, args.project)
+    r = a("DELETE", f"/api/projects/{p['id']}")
+    out(args, r, f"Deleted {p['name']}. Its {r['tasks']} tasks now have no project.")
+
+
+def cmd_sections_ls(args):
+    a = api(args)
+    params = {"projectId": find_project(a, args.project)["id"]} if args.project else {}
+    ss = a("GET", "/api/sections", params=params)
+    names = {p["id"]: p["name"] for p in a("GET", "/api/projects", params={"archived": "true"})}
+    out(args, ss, "\n".join(f"#{s['id']:<4} {names.get(s['projectId'], '?')} / {s['name']}" for s in ss) or "No sections.")
+
+
+def cmd_sections_add(args):
+    a = api(args)
+    s = a("POST", "/api/sections", json={"projectId": find_project(a, args.project)["id"], "name": args.name})
+    out(args, s, f"Section #{s['id']}: {args.project} / {s['name']}")
+
+
+def cmd_sections_edit(args):
+    body = {k: v for k, v in (("name", args.name), ("position", args.position)) if v is not None}
+    s = api(args)("PATCH", f"/api/sections/{args.id}", json=body)
+    out(args, s, f"Section #{s['id']}: {s['name']}")
+
+
+def cmd_sections_rm(args):
+    r = api(args)("DELETE", f"/api/sections/{args.id}")
+    out(args, r, f"Deleted section #{args.id}. Its tasks stay in the project.")
+
+
+def find_label(a: Api, ref: str) -> dict:
+    return _find(a("GET", "/api/labels"), ref, "label")
+
+
+def cmd_labels_ls(args):
+    ls = api(args)("GET", "/api/labels")
+    out(args, ls, "\n".join(f"#{x['id']:<4} #{x['name']}" + (" *" if x["favorite"] else "") for x in ls) or "No labels yet.")
+
+
+def cmd_labels_add(args):
+    body = {"name": args.label, **({"color": args.color} if args.color is not None else {}),
+            **({"favorite": args.favorite} if args.favorite is not None else {})}
+    x = api(args)("POST", "/api/labels", json=body)
+    out(args, x, f"Label #{x['id']}: #{x['name']}")
+
+
+def cmd_labels_edit(args):
+    a = api(args)
+    lid = find_label(a, args.label)["id"]
+    body = {k: v for k, v in (("name", args.name), ("color", args.color), ("favorite", args.favorite),
+                              ("position", args.position)) if v is not None}
+    x = a("PATCH", f"/api/labels/{lid}", json=body)
+    out(args, x, f"Label #{x['id']}: #{x['name']}")
+
+
+def cmd_labels_rm(args):
+    a = api(args)
+    x = find_label(a, args.label)
+    r = a("DELETE", f"/api/labels/{x['id']}")
+    out(args, r, f"Deleted #{x['name']} (taken off {r['tasks']} tasks).")
+
+
 DOTS = {"hit": "●", "late": "◐", "miss": "○", "rejected": "✕"}
 
 
@@ -292,7 +460,10 @@ def cmd_changes_cancel(args):
 
 def cmd_ls(args):
     params = {k: v for k, v in {"status": None if args.all else (args.status or "active"),
-                                "project": args.project, "tag": args.tag, "q": args.search}.items() if v}
+                                "project": args.project, "tag": args.tag, "q": args.search,
+                                "priority": args.priority, "sort": args.sort}.items() if v}
+    if args.inbox:
+        params["projectId"] = 0
     ts = api(args)("GET", "/api/tasks", params=params)
     out(args, ts, "\n".join(fmt_task(t) for t in ts) or "No tasks.")
 
@@ -841,7 +1012,7 @@ def add_ai_commands(cmd, actions) -> None:
 
 # --- parser ----------------------------------------------------------------------------------------
 
-def add_task_args(p, new: bool):
+def add_task_args(p, new: bool, full: bool = True):
     if new:
         p.add_argument("title")
         p.add_argument("-p", "--points", type=float, required=True, help="what finishing it pays")
@@ -851,10 +1022,17 @@ def add_task_args(p, new: bool):
         p.add_argument("-p", "--points", type=float)
     p.add_argument("--due", help="ISO 8601, +2h, +3d, 'today 18:00', 'tomorrow 9:00' ('none' clears)")
     p.add_argument("--penalty", type=float, help="charged once if it goes overdue (default: half the points)")
-    p.add_argument("--project")
-    p.add_argument("-t", "--tag", action="append", help="repeat for several tags")
+    p.add_argument("--project", help="by name; made if new ('' for none)")
+    p.add_argument("-t", "--tag", "-l", "--label", dest="tag", action="append",
+                   help="a label (repeat for several; made if new). On edit, the full new set ('' clears)")
     p.add_argument("--repeat", help="daily, every:N, weekly:MO,WE,FR or monthly:15")
     p.add_argument("--notes")
+    if full:
+        p.add_argument("--section", help="a section of the project, by name; made if new ('' for none)")
+        p.add_argument("--parent", type=int, help="make it a sub-task of this task id (0: top level)")
+        p.add_argument("--priority", type=int, choices=[1, 2, 3, 4], help="1 highest, 4 none (the default)")
+        p.add_argument("--scheduled", help="when you plan to do it (same forms as --due; 'none' clears)")
+        p.add_argument("--duration", type=int, help="how long it takes, in minutes (0 clears)")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -893,9 +1071,56 @@ def parser() -> argparse.ArgumentParser:
     c = cmd("ls", cmd_ls, "list open and awaiting-review tasks")
     c.add_argument("--all", action="store_true", help="every status")
     c.add_argument("--status", choices=["open", "done", "approved", "rejected", "archived"])
-    c.add_argument("--project")
-    c.add_argument("--tag")
+    c.add_argument("--project", help="by name")
+    c.add_argument("--inbox", action="store_true", help="only tasks with no project")
+    c.add_argument("--tag", "--label", dest="tag")
+    c.add_argument("--priority", type=int, choices=[1, 2, 3, 4])
+    c.add_argument("--sort", choices=["due", "position", "priority"])
     c.add_argument("--search")
+    c = cmd("move", cmd_move, "move a task to another project, section or parent, or reorder it (sub-tasks follow)")
+    c.add_argument("id", type=int)
+    c.add_argument("--project", help="by name (made if new)")
+    c.add_argument("--inbox", action="store_true", help="out of any project (no project)")
+    c.add_argument("--section", help="by name, in its project ('' for none)")
+    c.add_argument("--parent", type=int, help="under this task")
+    c.add_argument("--top", action="store_true", help="out from under its parent")
+    c.add_argument("--index", type=int, help="its place among its siblings (0 = first)")
+    act = actions(cmd("projects", None, "projects (nested), each member's own; a task may have none"), "action")
+    act("ls", cmd_projects_ls, "list projects as a tree (* favorite)")\
+        .add_argument("--archived", action="store_true", help="include archived ones")
+    for n, fn, h in (("add", cmd_projects_add, "make a project"), ("edit", cmd_projects_edit, "change a project")):
+        a = act(n, fn, h)
+        a.add_argument("project", help="name" if n == "add" else "name or id")
+        if n == "edit":
+            a.add_argument("--name", help="rename it")
+            a.add_argument("--archive", action=argparse.BooleanOptionalAction, default=None,
+                           help="archive it (only once nothing in it is open), or --no-archive")
+            a.add_argument("--position", type=int, help="its place among its siblings (0 = first)")
+        a.add_argument("--parent", help="put it inside this project (name or id; 'none': top level)")
+        a.add_argument("--color", help="red, orange, yellow, green, teal, blue, purple, pink, grey ('' none)")
+        a.add_argument("--favorite", action=argparse.BooleanOptionalAction, default=None)
+    act("rm", cmd_projects_rm, "delete a project: its tasks are left with no project").add_argument("project", help="name or id")
+    act = actions(cmd("sections", None, "sections that split a project into groups"), "action")
+    act("ls", cmd_sections_ls, "list sections").add_argument("--project", help="only this project's")
+    a = act("add", cmd_sections_add, "add a section to a project")
+    a.add_argument("project", help="name or id")
+    a.add_argument("name")
+    a = act("edit", cmd_sections_edit, "rename or reorder a section")
+    a.add_argument("id", type=int)
+    a.add_argument("--name")
+    a.add_argument("--position", type=int, help="its place in the project (0 = first)")
+    act("rm", cmd_sections_rm, "delete a section (its tasks stay in the project)").add_argument("id", type=int)
+    act = actions(cmd("labels", None, "labels (tags), any number per task"), "action")
+    act("ls", cmd_labels_ls, "list labels (* favorite)")
+    for n, fn, h in (("add", cmd_labels_add, "make a label"), ("edit", cmd_labels_edit, "rename or change a label")):
+        a = act(n, fn, h)
+        a.add_argument("label", help="name" if n == "add" else "name or id")
+        if n == "edit":
+            a.add_argument("--name", help="rename it (on every task)")
+            a.add_argument("--position", type=int, help="its place in the list (0 = first)")
+        a.add_argument("--color")
+        a.add_argument("--favorite", action=argparse.BooleanOptionalAction, default=None)
+    act("rm", cmd_labels_rm, "delete a label (taken off every task)").add_argument("label", help="name or id")
     cmd("show", cmd_show, "show one task").add_argument("id", type=int)
     cmd("done", cmd_done, "check a task off and get its points").add_argument("id", type=int)
     cmd("undo", cmd_undo, "undo a check-off awaiting review").add_argument("id", type=int)
@@ -910,7 +1135,7 @@ def parser() -> argparse.ArgumentParser:
     act("ls", cmd_offers_ls, "offers to you, and the ones you sent")\
         .add_argument("--all", action="store_true", help="every status")
     a = act("send", cmd_offers_send, "offer another member a task (their reviewer may attach a penalty)")
-    add_task_args(a, new=True)
+    add_task_args(a, new=True, full=False)
     a.add_argument("--to", help="who it's for (default: the one member you review)")
     a.add_argument("--idem-key", help="makes a retried send count once")
     a = act("accept", cmd_offers_accept, "accept an offer: it becomes a task")

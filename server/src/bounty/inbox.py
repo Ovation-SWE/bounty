@@ -69,7 +69,10 @@ def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse:
         if parse:
             read = read_line(store, user, text, when)
             if read["points"] and read["title"]:
-                task = tasks.create(store, user, quick.task_fields(read))
+                try:
+                    task = tasks.create(store, user, quick.task_fields(read))
+                except TaskError:  # e.g. a /section in no project: the line waits here instead of being lost
+                    return {**to_dict(_row(store, user, cur.lastrowid)), "task": None}
                 store.run("UPDATE inbox SET status = 'filed', task_id = ?, decided_at = ? WHERE id = ?",
                           task["id"], iso(), cur.lastrowid)
     return {**to_dict(_row(store, user, cur.lastrowid)), "task": task}

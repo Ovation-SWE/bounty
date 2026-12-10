@@ -349,6 +349,25 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 .icon-btn.on { color: var(--bad); background: var(--bg2); }
 .row > input[type=checkbox] { flex: none; }
 
+/* task model: priority on the checkbox, sub-tasks, sections, project colors */
+:root { --p1: #d1453b; --p2: #eb8909; --p3: #246fe0; }
+.check.p1::before { border-color: var(--p1); background: color-mix(in srgb, var(--p1) 12%, transparent); }
+.check.p2::before { border-color: var(--p2); background: color-mix(in srgb, var(--p2) 12%, transparent); }
+.check.p3::before { border-color: var(--p3); background: color-mix(in srgb, var(--p3) 12%, transparent); }
+.chip.p1 { color: var(--p1); border-color: var(--p1); }
+.chip.p2 { color: var(--p2); border-color: var(--p2); }
+.chip.p3 { color: var(--p3); border-color: var(--p3); }
+.task .meta .plan { color: var(--focus); }
+.subtasks { list-style: none; padding: 0 0 0 1.6rem; margin: 0; }
+.task .fold { width: 28px; height: var(--tap); flex: none; border: 0; background: transparent; padding: 0; color: var(--muted); }
+.task .fold .ico { transition: transform .15s; }
+.task .fold[aria-expanded="true"] .ico { transform: rotate(90deg); }
+.tree { padding-left: 1.25rem; }
+.dot-color { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }
+.c-red { background: #d1453b; } .c-orange { background: #eb8909; } .c-yellow { background: #d8b100; }
+.c-green { background: #2b9a4a; } .c-teal { background: #1a9e9e; } .c-blue { background: #246fe0; }
+.c-purple { background: #8a4bd8; } .c-pink { background: #d6489d; } .c-grey { background: #8a8f98; }
+.project-bar { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: 0 0 .75rem; }
 /* reminders (components/reminders.js) */
 .reminders-box { margin: .75rem 0; }
 .reminders-box h3 { margin: 0 0 .25rem; font-weight: 600; }

@@ -121,7 +121,7 @@ def test_todoist_import(owner, store):
     trash = owner.get("/api/capture").json()[0]
     filed = owner.post(f"/api/capture/{trash['id']}/file", json={"points": 5}).json()["task"]
     assert (filed["title"], filed["repeat"], filed["project"], filed["tags"]) == \
-        ("Take out the trash", "weekly:MO", "home", ["chores"])  # quick capture lowercases @project
+        ("Take out the trash", "weekly:MO", "Home", ["chores"])  # @home finds the project Home
     assert ledger_rows(store) == []
 
 
@@ -130,12 +130,18 @@ def test_todoist_import_with_default_points(owner, store):
     assert (r["created"], r["inboxed"], r["skipped"]) == (10, 0, 0)
     ts = {t["title"]: t for t in owner.get("/api/tasks", params={"limit": 100}).json()}
     assert ts["Clean the garage"]["points"] == 40 and ts["Sort the tools"]["points"] == 5
-    assert ts["Sort the tools"]["notes"] == "Subtask of: Clean the garage"
+    # a sub-task of a task, in a section, with Todoist's priority and duration
+    assert ts["Sort the tools"]["parentId"] == ts["Clean the garage"]["id"] and ts["Sort the tools"]["notes"] == ""
+    assert ts["Clean the garage"]["priority"] == 1 and ts["Renew passport"]["priority"] == 2
+    assert ts["Water the plants"]["durationMin"] == 15
     assert ts["Water the plants"]["repeat"] == "daily" and parse_time(ts["Water the plants"]["due"]).hour == 8
     assert ts["Water the plants"]["notes"] == "Kitchen ones need less, the fern more"
     assert ts["Renew passport"]["due"] == "2030-01-15T23:59:00+00:00"
     assert ts["Fix the bike"]["due"] == "2030-03-01T23:59:00+00:00"  # from DEADLINE
-    assert ts["Buy milk"]["tags"] == ["errands", "shopping"]  # the section and the label
+    assert ts["Buy milk"]["tags"] == ["shopping"]  # the label; the section is a section now
+    sections = {s["id"]: s["name"] for s in owner.get("/api/sections").json()}
+    assert sections[ts["Buy milk"]["sectionId"]] == "Errands" and ts["Fix the bike"]["sectionId"] == ts["Buy milk"]["sectionId"]
+    assert ts["Water the plants"]["sectionId"] is None
     assert "Todoist date: the third tuesday" in ts["Call the plumber, again"]["notes"]
     assert all(t["penalty"] == 0 for t in ts.values())
     # already overdue when it arrived: never charged

@@ -4,8 +4,8 @@
 
 import { get, post } from "../lib/api.js";
 import { canCheck, canUndo, complete, remove, save, undo } from "../lib/actions.js";
-import { changed, reviews, state } from "../lib/store.js";
-import { $, add, ask, fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
+import { byPosition, changed, projectById, projectTree, reviews, sectionsOf, state } from "../lib/store.js";
+import { $, add, ask, fill, fmtDuration, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
 import { remindersEditor } from "./reminders.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
@@ -77,7 +77,10 @@ function taskView(t, focus) {
       h("dl", { class: "facts" },
         ...fact("Due", t.due && fmtWhen(t.due)), ...fact("Repeats", t.repeat && repeatText(t.repeat)),
         ...fact("Penalty if missed", t.penalty ? `−${fmtPts(t.penalty)}${t.penalized ? " (charged)" : ""}` : null),
-        ...fact("Project", t.project), ...fact("Tags", t.tags.map((x) => `#${x}`).join(" ")),
+        ...fact("Priority", t.priority < 4 && `P${t.priority}`), ...fact("Planned", t.scheduledAt && fmtWhen(t.scheduledAt)),
+        ...fact("Takes", t.durationMin && fmtDuration(t.durationMin)),
+        ...fact("Project", t.project), ...fact("Section", sectionName(t)), ...fact("Sub-task of", parentTitle(t)),
+        ...fact("Labels", t.tags.map((x) => `#${x}`).join(" ")),
         ...fact("From", t.offeredBy), ...fact("Finished", t.doneAt && fmtWhen(t.doneAt)),
         ...fact("Review note", t.reviewNote)),
       t.notes ? h("p", { class: "notes" }, t.notes) : null);
@@ -98,8 +101,27 @@ function taskView(t, focus) {
   pts.addEventListener("change", () => Number(pts.value) > 0 && saveField("points", Number(pts.value)));
   const pen = h("input", { name: "penalty", type: "number", min: "0", step: "any", value: t.penalty, inputmode: "decimal" });
   pen.addEventListener("change", () => saveField("penalty", pen.value === "" ? null : Number(pen.value)));
-  const project = h("input", { name: "project", list: "projectList", value: t.project, autocomplete: "off" });
-  project.addEventListener("change", () => saveField("project", project.value.trim()));
+  const project = h("select", { name: "projectId" }, h("option", { value: "" }, "No project"),
+    projectTree().map(({ project: p, depth }) => h("option", { value: String(p.id) }, `${"– ".repeat(depth)}${p.name}`)));
+  project.value = t.projectId ? String(t.projectId) : "";
+  project.addEventListener("change", () => saveField("projectId", project.value ? Number(project.value) : null));
+  const section = h("select", { name: "sectionId", disabled: !t.projectId }, h("option", { value: "" }, "No section"),
+    sectionsOf(t.projectId).map((x) => h("option", { value: String(x.id) }, x.name)));
+  section.value = t.sectionId ? String(t.sectionId) : "";
+  section.addEventListener("change", () => saveField("sectionId", section.value ? Number(section.value) : null));
+  const parent = h("select", { name: "parentId" }, h("option", { value: "" }, "None (top level)"),
+    parentChoices(t).map((x) => h("option", { value: String(x.id) }, x.title)));
+  parent.value = t.parentId ? String(t.parentId) : "";
+  parent.addEventListener("change", () => saveField("parentId", parent.value ? Number(parent.value) : null));
+  const priority = h("select", { name: "priority" }, [1, 2, 3, 4].map((n) =>
+    h("option", { value: String(n) }, n === 4 ? "P4 (none)" : `P${n}${n === 1 ? " (highest)" : ""}`)));
+  priority.value = String(t.priority || 4);
+  priority.addEventListener("change", () => saveField("priority", Number(priority.value)));
+  const scheduled = h("input", { name: "scheduledAt", type: "datetime-local", value: toLocalInput(t.scheduledAt) });
+  scheduled.addEventListener("change", () => saveField("scheduledAt", fromLocalInput(scheduled.value)));
+  const duration = h("input", { name: "durationMin", type: "number", min: "0", max: "10080", step: "5", value: t.durationMin ?? "",
+    placeholder: "minutes", inputmode: "numeric" });
+  duration.addEventListener("change", () => saveField("durationMin", duration.value === "" ? null : Number(duration.value)));
   const tags = h("input", { name: "tags", value: t.tags.join(" "), placeholder: "home quick", autocomplete: "off" });
   tags.addEventListener("change", () => saveField("tags", tags.value));
   const notes = h("textarea", { name: "notes", rows: 4, placeholder: "Notes" });
@@ -112,9 +134,11 @@ function taskView(t, focus) {
 
   add(wrap, title,
     h("div", { class: "fields" },
-      field("Due", due), field("Points", pts), field("Penalty if missed", pen),
-      field("Repeat", repeat, "wide"), field("Project", project), field("Tags", tags)),
+      field("Due (deadline)", due), field("Points", pts), field("Penalty if missed", pen), field("Priority", priority),
+      field("Repeat", repeat, "wide"), field("Planned for", scheduled), field("Takes (minutes)", duration),
+      field("Project", project), field("Section", section), field("Sub-task of", parent), field("Labels", tags)),
     notes,
+    moveButtons(t),
     remindersEditor(t),
     t.offeredBy ? h("p", { class: "muted" }, `Offered by ${t.offeredBy}`) : null,
     t.penalized ? h("p", { class: "muted" }, `The penalty of ${fmtPts(t.penalty)} was charged.`) : null,
@@ -126,6 +150,39 @@ function taskView(t, focus) {
     state.account.hasPartner ? h("p", { class: "muted small" }, `Easing a penalty, moving the due time later or deleting goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null);
   if (focus === "title") title.focus();
   return wrap;
+}
+
+function sectionName(t) {
+  return t.sectionId ? state.structure.sections.find((x) => x.id === t.sectionId)?.name : null;
+}
+
+function parentTitle(t) {
+  return t.parentId ? state.tasks.find((x) => x.id === t.parentId)?.title || `#${t.parentId}` : null;
+}
+
+/** Open tasks this one could go under: same member, not itself or its own sub-tasks. The server checks depth. */
+function parentChoices(t) {
+  const mine = new Set([t.id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const x of state.tasks) if (x.parentId && mine.has(x.parentId) && !mine.has(x.id)) { mine.add(x.id); grew = true; }
+  }
+  return state.tasks.filter((x) => x.status === "open" && x.userId === t.userId && !mine.has(x.id)
+    && (x.projectId === t.projectId || x.id === t.parentId)).sort(byPosition);
+}
+
+/** Move up / down among its siblings (same project, section and parent), by hand. */
+function moveButtons(t) {
+  const sibs = state.tasks.filter((x) => x.status === "open" && x.projectId === t.projectId && x.sectionId === t.sectionId
+    && x.parentId === t.parentId).sort(byPosition);
+  const i = sibs.findIndex((x) => x.id === t.id);
+  if (sibs.length < 2 || i < 0) return null;
+  const go = (to) => run(async () => { await post(`/api/tasks/${t.id}/move`, { index: to }); await changed(); });
+  const where = projectById(t.projectId)?.name || "this list";
+  return h("div", { class: "row" }, h("span", { class: "muted small grow" }, `Order in ${where}`),
+    h("button", { type: "button", class: "ghost small", disabled: i === 0, onclick: go(i - 1) }, "Move up"),
+    h("button", { type: "button", class: "ghost small", disabled: i === sibs.length - 1, onclick: go(i + 1) }, "Move down"));
 }
 
 function fact(label, value) {

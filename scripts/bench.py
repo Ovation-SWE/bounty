@@ -30,6 +30,11 @@ CALLS = [
     "/api/tasks?status=approved&limit=50",
     "/api/tasks?q=task%201234",
     "/api/facets",
+    "/api/structure",
+    "/api/projects",
+    "/api/labels",
+    "/api/tasks?status=active&projectId=3&sort=position",
+    "/api/tasks?status=active&projectId=0",
     "/api/ledger?limit=50",
     "/api/streaks",
     "/api/changes",
@@ -69,6 +74,10 @@ def seed(store, n_tasks: int) -> None:
             " penalized) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tasks)
         store.conn.executemany("INSERT INTO entries (user_id, kind, points, task_id, at, recorded)"
                                " VALUES (?, ?, ?, ?, ?, ?)", entries)
+        # projects and labels from the seeded names, as the migration made them for older databases
+        from bounty.migrations import link_projects_and_labels
+        link_projects_and_labels(store.conn)
+        store.run("UPDATE tasks SET parent_id = id - 1 WHERE id % 10 = 0 AND user_id = 1")  # some sub-tasks
     print(f"seeded {len(tasks)} tasks, {len(entries)} ledger entries for 2 members")
 
 
