@@ -159,8 +159,10 @@ def test_user_text_never_reaches_sql(store, data):
     assert store.one("SELECT COUNT(*) AS n FROM tasks")["n"] > 0
 
 
-def test_filter_routes_and_member_scoping(app, owner, partner, data):
-    assert owner.get("/api/filter", params={"query": "today"}).json()["groups"][0]["tasks"][0]["title"] == "today"
+def test_filter_routes_and_member_scoping(app, owner, partner, store, data):
+    # The route runs at the real clock (the data is pinned to NOW), so compare it with the engine at that time.
+    got = owner.get("/api/filter", params={"query": "overdue | today | tomorrow"}).json()
+    assert ids(got) == ids(filters.run(store, data["me"], "overdue | today | tomorrow")) != []
     r = owner.get("/api/filter", params={"query": "today &"})
     assert r.status_code == 400 and "character 8" in r.json()["detail"]
     assert owner.get("/api/filter/check", params={"query": "p1 |"}).json()["pos"] == 4
