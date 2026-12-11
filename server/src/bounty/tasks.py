@@ -24,7 +24,7 @@ from . import activity, labels, ledger, members, notify, projects, recur
 from .db import Store, cents, iso, now, parse_time, points
 
 EDITABLE = ("title", "notes", "points", "penalty", "project", "projectId", "section", "sectionId", "parentId", "tags",
-            "labels", "priority", "scheduledAt", "durationMin", "due", "repeat")
+            "labels", "priority", "scheduledAt", "durationMin", "due", "repeat", "effort", "dread", "cue", "firstStep")
 PLACEMENT = ("project", "projectId", "section", "sectionId", "parentId")  # what POST /api/tasks/{id}/move takes
 _PLACE_COLS = ("project", "project_id", "section", "section_id", "parent_id")
 MAX_DEPTH = 4
@@ -49,6 +49,7 @@ def to_dict(r) -> dict:
         "userId": r["user_id"], "projectId": r["project_id"], "sectionId": r["section_id"], "parentId": r["parent_id"],
         "labels": list(tags), "priority": r["priority"], "scheduledAt": r["scheduled_at"],
         "durationMin": r["duration_min"], "position": r["position"],
+        "effort": r["effort_min"], "dread": r["dread"], "cue": r["cue"], "firstStep": r["first_step"],
     }
 
 
@@ -196,6 +197,24 @@ def _clean(data: dict, partial: bool) -> dict:
             if not isinstance(v, (list, tuple)) and v is not None:
                 raise TaskError(f"{k} is a list of names.")
             out["tags"] = json.dumps(sorted({labels.clean_name(t) for t in (v or []) if labels.clean_name(t)}))
+        elif k == "effort":
+            if v in (None, "", 0):
+                out["effort_min"] = None
+            elif isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 10080:
+                raise TaskError("effort is minutes of work, from 1 to 10080 (a week).")
+            else:
+                out["effort_min"] = int(round(v))
+        elif k == "dread":
+            if v in (None, "", 0):
+                out["dread"] = None
+            elif isinstance(v, bool) or v not in (1, 2, 3, 4, 5):
+                raise TaskError("dread is 1 (fine) to 5 (dreading it), or null.")
+            else:
+                out["dread"] = int(v)
+        elif k == "cue":
+            out["cue"] = " ".join(str(v or "").split())[:500]
+        elif k == "firstStep":
+            out["first_step"] = " ".join(str(v or "").split())[:200]
         elif k == "due":
             out[k] = _when(v, "due time")
         elif k == "repeat":
@@ -235,12 +254,14 @@ def insert(store: Store, user_id: int, d: dict, penalty: int, created_by: int | 
         p = _place(store, user_id, d, None)
         cur = store.run(
             "INSERT INTO tasks (user_id, title, notes, points, penalty, project, tags, due, rrule, created, created_by,"
-            " offered_by, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " offered_by, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position,"
+            " effort_min, dread, cue, first_step)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             user_id, d["title"], d.get("notes", ""), d["points"], penalty, p["project"], "[]",
             d.get("due"), d.get("rrule"), iso(), created_by, offered_by, p["project_id"], p["section_id"],
             p["parent_id"], d.get("priority") or 4, d.get("scheduled_at"), d.get("duration_min"),
-            _next_position(store, user_id, p["project_id"]))
+            _next_position(store, user_id, p["project_id"]), d.get("effort_min"), d.get("dread"), d.get("cue", ""),
+            d.get("first_step", ""))
         if d.get("tags", "[]") != "[]":
             labels.set_for_task(store, cur.lastrowid, user_id, json.loads(d["tags"]))
         activity.record(store, user_id, created_by, "created", cur.lastrowid, title=d["title"], offeredBy=offered_by)
@@ -470,11 +491,13 @@ def spawn_next(store: Store, r) -> int | None:
     scheduled = iso(parse_time(r["scheduled_at"]) + (due - old_due)) if r["scheduled_at"] else None
     cur = store.run(
         "INSERT INTO tasks (user_id, title, notes, points, penalty, project, tags, due, rrule, created, created_by,"
-        " series, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " series, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position,"
+        " effort_min, dread, cue, first_step)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         r["user_id"], r["title"], r["notes"], r["points"], r["penalty"], r["project"], r["tags"], iso(due),
         r["rrule"], iso(), r["created_by"], r["series"] or r["id"], r["project_id"], r["section_id"], r["parent_id"],
-        r["priority"], scheduled, r["duration_min"], r["position"])
+        r["priority"], scheduled, r["duration_min"], r["position"], r["effort_min"], r["dread"], r["cue"],
+        r["first_step"])
     labels.copy(store, r["id"], cur.lastrowid)
     store.run("UPDATE tasks SET spawned = 1 WHERE id = ?", r["id"])
     # The sub-tasks still open belong to the next round now.

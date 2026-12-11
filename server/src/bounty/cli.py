@@ -128,7 +128,16 @@ def fmt_task(t: dict) -> str:
         bits.append(f"under #{t['parentId']}")
     if t["tags"]:
         bits.append(" ".join("#" + x for x in t["tags"]))
-    return "  ".join(bits)
+    if t.get("effort"):
+        bits.append(f"~{t['effort']} min")
+    if t.get("dread"):
+        bits.append(f"dread {t['dread']}")
+    text = "  ".join(bits)
+    if t.get("firstStep"):
+        text += f"\n       first step: {t['firstStep']}"
+    if t.get("cue"):
+        text += f"\n       when: {t['cue']}"
+    return text
 
 
 def parse_due(s: str | None) -> str | None:
@@ -177,6 +186,14 @@ def task_fields(args) -> dict:
         d["scheduledAt"] = parse_due(args.scheduled) or None
     if getattr(args, "duration", None) is not None:
         d["durationMin"] = args.duration or None
+    if getattr(args, "effort", None) is not None:
+        d["effort"] = args.effort or None
+    if getattr(args, "dread", None) is not None:
+        d["dread"] = args.dread or None
+    if getattr(args, "cue", None) is not None:
+        d["cue"] = args.cue
+    if getattr(args, "first_step", None) is not None:
+        d["firstStep"] = args.first_step
     return d
 
 
@@ -1039,6 +1056,10 @@ def add_task_args(p, new: bool, full: bool = True):
         p.add_argument("--priority", type=int, choices=[1, 2, 3, 4], help="1 highest, 4 none (the default)")
         p.add_argument("--scheduled", help="when you plan to do it (same forms as --due; 'none' clears)")
         p.add_argument("--duration", type=int, help="how long it takes, in minutes (0 clears)")
+        p.add_argument("--effort", type=int, help="minutes of work it needs, your estimate (0 clears)")
+        p.add_argument("--dread", type=int, choices=[0, 1, 2, 3, 4, 5], help="1 fine .. 5 dreading it (0 clears)")
+        p.add_argument("--cue", help="when and where you'll do it ('' clears)")
+        p.add_argument("--first-step", dest="first_step", help="the smallest next step ('' clears)")
 
 
 def parser() -> argparse.ArgumentParser:

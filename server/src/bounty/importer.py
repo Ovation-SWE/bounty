@@ -269,7 +269,8 @@ def _plan_bounty(store: Store, user: dict, text: str) -> dict:
             plan.append({**item, "action": "skip", "reason": "already in Bounty"})
             continue
         fields = {k: t.get(k) for k in ("title", "notes", "points", "penalty", "project", "tags", "due", "repeat")}
-        fields |= {k: t[k] for k in ("priority", "scheduledAt", "durationMin") if t.get(k) is not None}
+        fields |= {k: t[k] for k in ("priority", "scheduledAt", "durationMin", "effort", "dread", "cue", "firstStep")
+                   if t.get(k) is not None}
         plan.append({**item, "action": "create", "fields": fields})
     for i in doc.get("inbox") or []:
         if not isinstance(i, dict):

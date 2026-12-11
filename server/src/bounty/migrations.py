@@ -368,10 +368,21 @@ def _notification_extra(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE notifications ADD COLUMN extra TEXT")
 
 
+def _pressure_foundation(conn: sqlite3.Connection) -> None:
+    """Pressure and recovery, P0: how long a task takes (`effort_min`, the member's estimate of the work, unlike
+    `duration_min`, the calendar block), how much the member dreads it (1 to 5), a cue ("when and where I'll do it"),
+    and the smallest first step. `users.last_active` is when the member last used the app (recovery.touch)."""
+    for col in ("effort_min INTEGER", "dread INTEGER", "cue TEXT NOT NULL DEFAULT ''",
+                "first_step TEXT NOT NULL DEFAULT ''"):
+        conn.execute(f"ALTER TABLE tasks ADD COLUMN {col}")
+    conn.execute("ALTER TABLE users ADD COLUMN last_active TEXT")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
-                                                     _filters_search, _notification_extra]
+                                                     _filters_search, _notification_extra,
+                                                     _pressure_foundation]
 LATEST = len(STEPS)
 
 

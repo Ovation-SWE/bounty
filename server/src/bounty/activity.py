@@ -24,7 +24,8 @@ import json
 from . import members
 from .db import Store, iso
 
-EDIT_FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "due", "repeat")
+EDIT_FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "due", "repeat", "effort", "dread", "cue",
+               "firstStep")
 MAX_LIMIT = 200
 
 
