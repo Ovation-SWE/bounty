@@ -52,6 +52,13 @@ CLI = {
     "/api/tasks/{task_id}/done": "done", "/api/tasks/{task_id}/undo": "undo", "/api/tasks/{task_id}/move": "move",
     "/api/templates": "templates save", "/api/templates/{ref}": "templates rm",
     "/api/templates/{ref}/apply": "templates apply",
+    "/api/allowance/settings": "recovery set", "/api/tasks/{task_id}/replan": "replan",
+    "/api/comeback": "comeback show", "/api/comeback/fresh-start": "comeback fresh-start",
+    "/api/week/plan": "week plan",
+    "/api/tasks/{task_id}/start": "start", "/api/work/{session_id}/stop": "stop", "/api/work/current": "work",
+    "/api/work": "work", "/api/ai/first-step": "ai first-step",
+    "/api/avoidance": "avoidance ls", "/api/avoidance/{task_id}/dismiss": "avoidance hide",
+    "/api/tasks/{task_id}/stuck": "stuck on", "/api/stuck": "stuck ls", "/api/stuck/{stuck_id}/resolve": "stuck resolve",
 }
 
 NOT_CLI = {
@@ -61,6 +68,7 @@ NOT_CLI = {
     "/api/push/subscribe": "web push",
     "/api/push/unsubscribe": "web push",
     "/api/reminders/{reminder_id}/fired": "only the Android app knows when a place reminder fires",
+    "/api/active": "the web app says it was opened; every CLI write already counts as being active",
 }
 
 

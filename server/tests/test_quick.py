@@ -98,3 +98,17 @@ def test_natural_days_and_times():
     assert p("x every weekday 7am")["repeat"] == "weekly:MO,TU,WE,TH,FR"
     assert p("x everyday")["repeat"] == "daily"
     assert p("stand by me")["title"] == "stand by me" and p("in the morning")["due"] is None
+
+
+def test_effort_dread_and_first_step():
+    r = p("write report fri ~45m d4 > open the doc")
+    assert (r["title"], r["effort"], r["dread"], r["firstStep"]) == ("write report", 45, 4, "open the doc")
+    assert p("x ~1.5h")["effort"] == 90 and p("x ~2h")["effort"] == 120 and p("x ~30min")["effort"] == 30
+
+
+def test_effort_and_dread_are_exact_words_only():
+    r = p("buy d3 vitamins d6 ~ ~x 45m")
+    assert r["dread"] == 3 and r["title"] == "buy vitamins d6 ~ ~x 45m" and r["effort"] is None
+    r = p("a > b")
+    assert (r["title"], r["firstStep"]) == ("a", "b")
+    assert p("a->b")["firstStep"] is None and p("a ->b")["title"] == "a ->b"

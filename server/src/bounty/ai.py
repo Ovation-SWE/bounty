@@ -1,4 +1,5 @@
-"""Optional Claude API features: Assist (free text -> proposed tasks) and Filter Assist (English -> a task query).
+"""Optional Claude API features: Assist (free text -> proposed tasks), Filter Assist (English -> a task query) and
+First step (a task -> one physical action under five minutes).
 
 Off until the owner adds a Claude API key (Settings > AI, or `bounty ai key set`). The key lives in the settings
 table under `aiKey`, is never returned by any endpoint, and is never logged. Task text leaves the server only
@@ -6,7 +7,9 @@ when someone uses an AI feature, and every call takes `preview: true`, which ret
 would go to Anthropic (minus the key) and sends nothing.
 
 What goes to Anthropic: the text typed or spoken, the current date and time, the owner's timezone, and the
-names of existing projects and tags. Never task titles, notes, points or history.
+names of existing projects and tags. Never task titles, notes, points or history, except First step: asked for one
+task, it sends that task's title, notes and the titles of its open sub-tasks (never points, dates or other tasks).
+First step saves nothing: the member accepts or edits the answer.
 
 Assist never creates anything. The model answers in Bounty's one-line syntax and each line is read back by
 `quick.py` (through `inbox.read_line`), so the server's own parser stays the single source of truth. The client
@@ -52,6 +55,7 @@ MAX_PROPOSALS = 20
 
 SENDS = ("When you use an AI feature, Bounty sends Anthropic what you typed or said, today's date and time, your "
          "timezone, and the names of your projects and tags. It never sends your tasks, notes, points or history. "
+         "First step sends the one task you ask about: its title, notes and sub-task titles. "
          "Test key sends only the model name.")
 
 
@@ -426,6 +430,49 @@ def ai_filter(store: Store, user: dict, text: str, preview: bool = False) -> dic
     return {"preview": False, **got, "tasks": run_filter(store, user["id"], got["params"])}
 
 
+# --- First step -------------------------------------------------------------------------------------
+
+FIRST_STEP_SYSTEM = """You help someone start a task they may be avoiding. Give ONE first step:
+- a single physical action that takes under five minutes, a verb and an object ("Open the thesis document and
+  write one heading", "Put the gym bag by the door");
+- concrete, small enough to feel easy, and directly useful for the task;
+- at most 100 characters, no preamble, no advice, no judgement.
+"""
+
+FIRST_STEP_SCHEMA = {
+    "type": "object",
+    "properties": {"step": {"type": "string"}},
+    "required": ["step"],
+    "additionalProperties": False,
+}
+
+
+def first_step_body(store: Store, user: dict, task_id: int) -> dict:
+    r = tasks.visible(store, user, task_id)
+    if r["user_id"] != user["id"]:
+        raise AiError("Only the member whose task it is asks for its first step.", 403)
+    kids = [k["title"] for k in store.all("SELECT title FROM tasks WHERE parent_id = ? AND status = 'open' ORDER BY"
+                                          " position, id LIMIT 20", task_id)]
+    text = f"<task>\n{r['title']}\n</task>"
+    if r["notes"].strip():
+        text += f"\n<notes>\n{r['notes'][:2000]}\n</notes>"
+    if kids:
+        text += "\n<subtasks>\n" + "\n".join(kids) + "\n</subtasks>"
+    return _messages_body(store, FIRST_STEP_SYSTEM, text, FIRST_STEP_SCHEMA, 512)
+
+
+def first_step(store: Store, user: dict, task_id: int, preview: bool = False) -> dict:
+    """Suggest one first step for a task. Nothing is saved: the member accepts or edits it."""
+    _require(may_use(user), "use AI")
+    body = first_step_body(store, user, task_id)
+    if preview:
+        return _preview(store, "POST", "/v1/messages", body)
+    step = _json_answer(_send(store, "POST", "/v1/messages", body)).get("step")
+    if not isinstance(step, str) or not step.strip():
+        raise _bad("step")
+    return {"preview": False, "taskId": task_id, "firstStep": " ".join(step.split())[:100]}
+
+
 # --- Test key ------------------------------------------------------------------------------------------
 
 def test_key(store: Store, user: dict, preview: bool = False) -> dict:
@@ -460,6 +507,11 @@ def mount(app, store: Store, current_user) -> None:
     @app.post("/api/ai/assist")
     def ai_assist(user: dict = Depends(current_user), text: str = Body(...), preview: bool = Body(False)):
         return assist(store, user, text, preview)
+
+    @app.post("/api/ai/first-step")
+    def ai_first_step(user: dict = Depends(current_user), taskId: int = Body(...), preview: bool = Body(False)):
+        """One physical first step under five minutes for a task of yours. Saves nothing."""
+        return first_step(store, user, taskId, preview)
 
     @app.post("/api/ai/filter")
     def ai_filter_route(user: dict = Depends(current_user), text: str = Body(...), preview: bool = Body(False)):

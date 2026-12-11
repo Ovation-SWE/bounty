@@ -78,7 +78,7 @@ def test_projects_tags_filters(owner):
 def test_penalty_once_and_debt_gates_apps(owner, client, store, app):
     token = pair_app(owner, client)
     h = {"Authorization": f"Bearer {token}"}
-    past = iso(now() - timedelta(hours=1))
+    past = iso(now() - timedelta(hours=3))  # past the default 2-hour rescue window
     t = owner.post("/api/tasks", json={"title": "Call mum", "points": 20, "due": past}).json()
     assert t["overdue"]
     assert scheduler.tick(store)["penalized"] == 1
@@ -88,7 +88,7 @@ def test_penalty_once_and_debt_gates_apps(owner, client, store, app):
 
 
 def test_custom_penalty_and_zero(owner, store):
-    past = iso(now() - timedelta(minutes=5))
+    past = iso(now() - timedelta(hours=3))  # past the default 2-hour rescue window
     owner.post("/api/tasks", json={"title": "x", "points": 20, "penalty": 0, "due": past})
     owner.post("/api/tasks", json={"title": "y", "points": 20, "penalty": 7, "due": past})
     scheduler.tick(store)

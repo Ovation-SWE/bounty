@@ -9,6 +9,7 @@
 import { closeDetail, detailOpen, openDetail, refreshDetail } from "./components/detail.js";
 import { openPalette } from "./components/palette.js";
 import { openQuickAdd } from "./components/quickAdd.js";
+import { openReplan } from "./components/replan.js";
 import { laterMenu } from "./components/taskRow.js";
 import { initDrag, place } from "./lib/dnd.js";
 import { actions as bulkActions, clearSelection, initSelect, selecting, selectedIds, siblings, toggle } from "./lib/select.js";
@@ -28,11 +29,13 @@ import settings, { setSettingsHooks } from "./views/settings.js";
 import today from "./views/today.js";
 import upcoming from "./views/upcoming.js";
 import insights from "./views/insights.js";
+import plan from "./views/plan.js";
+import { checkComeback } from "./components/comeback.js";
 
 applyPrefs();
 initSelect();
 initDrag();
-const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights };
+const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights, plan };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -94,7 +97,8 @@ function drawChrome() {
   const loose = state.tasks.filter((t) => t.status === "open" && !t.projectId).length;
   const lines = isMine() ? c.inbox || 0 : 0;
   const counts = { ...c, lines, inbox: loose + lines, all: state.tasks.filter((t) => t.status === "open").length + lines };
-  const badge = (key) => (key && counts[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : ""}` }, sr(", "), String(counts[key])) : null);
+  // No red counter for what's overdue: a calm one (a lapse shouldn't make the app something to avoid opening).
+  const badge = (key) => (key && counts[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : key === "overdue" ? " calm" : ""}` }, sr(key === "overdue" ? ", overdue " : ", "), String(counts[key])) : null);
 
   // sidebar: destinations, then projects and tags
   const sideLink = (name, label, ic, key, arg = null) => h("a", {
@@ -238,6 +242,7 @@ setHashHandler((p) => {
   if (p.name) show(p.name, p.arg);
   if (p.open?.add) { history.replaceState(null, "", link(route().name || "today")); openQuickAdd(); }
   if (p.open?.task) openDetail({ taskId: p.open.task }).catch((e) => toast(e.message));
+  if (p.open?.replan) { history.replaceState(null, "", link(route().name || "today")); openReplan(p.open.replan).catch((e) => toast(e.message)); }
 });
 
 onChange((what) => {
@@ -358,6 +363,7 @@ async function start() {
   $("#auth").hidden = true;
   $("#app").hidden = false;
   document.body.dataset.role = state.me.role;
+  await checkComeback().catch(() => {}); // before anything else: opening the app counts as being back
   await refresh(true).catch(() => {});
   startPolling();
   // Repeats and reminders follow each member's own timezone; save this device's the first time.
@@ -373,6 +379,7 @@ async function start() {
   go(name, p.arg, { replace: true });
   if (p.open?.add) openQuickAdd();
   if (p.open?.task) openDetail({ taskId: p.open.task }).catch(() => {});
+  if (p.open?.replan) openReplan(p.open.replan).catch(() => {});
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

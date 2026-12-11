@@ -8,6 +8,9 @@ import { byPosition, changed, projectById, projectTree, reviews, sectionsOf, sta
 import { $, add, ask, fill, fmtDuration, fmtPts, fmtTime, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
 import { DIFFICULTY, DURATIONS, PENALTIES, POINT_STEPS, atTime, chips, clockPicker, dayPicker, numberPicker, onDay, toggles } from "./pickers.js";
 import { remindersEditor } from "./reminders.js";
+import { openReplan } from "./replan.js";
+import { startButton } from "./work.js";
+import { aiCall, aiOn } from "../lib/ai.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
 
@@ -105,6 +108,8 @@ function taskView(t, focus) {
         ...fact("Penalty if missed", t.penalty ? `−${fmtPts(t.penalty)}${t.penalized ? " (charged)" : ""}` : null),
         ...fact("Priority", t.priority < 4 && `P${t.priority}`), ...fact("Planned", t.scheduledAt && fmtWhen(t.scheduledAt)),
         ...fact("Takes", t.durationMin && fmtDuration(t.durationMin)),
+        ...fact("Effort", t.effort && `${fmtDuration(t.effort)}${t.workedMin ? `, ${fmtDuration(t.workedMin)} done` : ""}`),
+        ...fact("Dread", t.dread && `${t.dread} of 5`), ...fact("First step", t.firstStep), ...fact("When", t.cue),
         ...fact("Project", t.project), ...fact("Section", sectionName(t)), ...fact("Sub-task of", parentTitle(t)),
         ...fact("Labels", t.tags.map((x) => `#${x}`).join(" ")),
         ...fact("From", t.offeredBy), ...fact("Finished", t.doneAt && fmtWhen(t.doneAt)),
@@ -141,7 +146,35 @@ function taskView(t, focus) {
   parent.value = t.parentId ? String(t.parentId) : "";
   parent.addEventListener("change", () => saveField("parentId", parent.value ? Number(parent.value) : null));
 
+  const replanBtn = h("button", { type: "button", class: t.overdue ? "primary" : "ghost", onclick: run(() => openReplan(t)) },
+    icon("repeat"), " Re-plan");
+  // The smallest next step (with an AI suggestion when it's on) and a cue: "when and where will you do it?"
+  const step = h("input", { name: "firstStep", value: t.firstStep || "", maxlength: 200, placeholder: "e.g. open the document",
+    "aria-label": "Smallest next step" });
+  step.addEventListener("change", () => saveField("firstStep", step.value));
+  const suggest = aiOn() ? h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+    const r = await aiCall("/api/ai/first-step", { taskId: t.id });
+    if (!r) return;
+    step.value = r.firstStep;
+    step.focus();
+    toast("Suggested. Edit it if you like; it's saved when you leave the box.");
+  }) }, icon("spark", "ico sm"), " Suggest") : null;
+  const cue = h("input", { name: "cue", value: t.cue || "", maxlength: 500, placeholder: "e.g. after lunch, at the desk. If dread hits, I will…",
+    "aria-label": "When and where" });
+  cue.addEventListener("change", () => saveField("cue", cue.value));
+  const askCue = !t.cue && ((t.dread || 0) >= 3 || (t.effort || 0) >= 60 || t.priority === 1);
+  const dread = chips("Dread", [[null, "—"], [1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]], t.dread || null,
+    (v) => saveField("dread", v));
+  const effort = numberPicker("Effort", t.effort ?? null, DURATIONS, (v) => saveField("effort", v),
+    { allowNone: true, fmt: fmtDuration, unit: "minutes" });
+  const starts = h("div", { class: "row wrap tight" }, startButton(t, { minutes: 5, label: "Start 5 minutes", cls: "primary small" }),
+    startButton(t, { minutes: 15 }), startButton(t, { minutes: 25 }));
   add(wrap, title,
+    h("div", { class: "pfields" },
+      pfield("Smallest next step", h("div", { class: "row" }, step, suggest)),
+      pfield("When and where", cue, askCue ? "· a plan for when and where helps with this one" : null),
+      pfield("Start", starts, "· stopping early is fine")),
+    t.overdue ? h("div", { class: "notice calm" }, h("p", {}, "Overdue. It happens: pick a new time, or make it smaller."), replanBtn) : null,
     h("div", { class: "pfields" },
       pfield("Due (deadline)", whenPicker(t, "due", "Deadline", "No deadline", saveField)),
       pfield("Points", numberPicker("Points", t.points, POINT_STEPS, (v) => v > 0 && saveField("points", v), { min: 0.01 }),
@@ -150,6 +183,8 @@ function taskView(t, focus) {
       pfield("Priority", prio),
       pfield("Repeat", repeat),
       pfield("Planned for", whenPicker(t, "scheduledAt", "Planned", "Not planned", saveField)),
+      pfield("Effort", effort, t.workedMin ? `· ${fmtDuration(t.workedMin)} worked so far` : "· how long the work takes"),
+      pfield("Dread", dread, "· 1 fine, 5 dreading it; it brings help, never pressure"),
       pfield("Takes", numberPicker("Takes", t.durationMin ?? null, DURATIONS, (v) => saveField("durationMin", v),
         { allowNone: true, fmt: fmtDuration, unit: "minutes" })),
       pfield("Project", project),
@@ -164,6 +199,7 @@ function taskView(t, focus) {
     h("div", { class: "row detail-actions" },
       canCheck(t) ? h("button", { type: "button", class: "primary", onclick: run(async () => { await complete(t); closeDetail(); }) },
         icon("check"), " Finish") : null,
+      t.due && !t.overdue ? replanBtn : null,
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "danger", onclick: run(async () => { if (await remove(t)) closeDetail(); }) }, icon("trash"), " Delete")),
     state.account.hasPartner ? h("p", { class: "muted small" }, `Easing a penalty, moving the due time later or deleting goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null);

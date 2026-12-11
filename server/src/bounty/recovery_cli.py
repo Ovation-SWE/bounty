@@ -1,0 +1,230 @@
+"""`bounty replan`, `bounty recovery` and the other pressure-and-recovery commands (docs/pressure-and-recovery-spec.md).
+
+Registered by cli.parser() with one call (`add_recovery_commands`). Same conventions as cli.py: --json prints one
+document, and a reviewer's --member reads a member's data (and sets their rescueHours).
+"""
+
+import json
+
+from .cli import CliError, api, fmt_due, fmt_task, out, parse_due
+
+
+def _value(key: str, raw: str):
+    """A setting's value from the command line: on/off (true/false), a number, null (the default), or text."""
+    low = raw.strip().lower()
+    if key == "weeklyReviewDay":
+        return low or None
+    if low in ("true", "on", "yes"):
+        return True
+    if low in ("false", "off", "no"):
+        return False
+    if low in ("null", "none", "default", ""):
+        return None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
+def cmd_recovery_show(args):
+    s = api(args)("GET", "/api/allowance/settings")
+    out(args, s, "\n".join(f"{k:20} {json.dumps(v)}" for k, v in s.items() if k != "canSetRescue"))
+
+
+def cmd_recovery_set(args):
+    v = _value(args.key, args.value)
+    s = api(args)("PUT", "/api/allowance/settings", json={args.key: v})
+    out(args, s, f"{args.key} = {json.dumps(s[args.key])}")
+
+
+def cmd_replan(args):
+    a = api(args)
+    if not (args.to or args.due or args.first_step is not None or args.cue is not None):
+        r = a("GET", f"/api/tasks/{args.id}/replan")
+        lines = [fmt_task(r["task"])]
+        if r["rescue"]:
+            lines.append(f"Re-plan before {fmt_due(r['rescueUntil'])} and there's no penalty.")
+        elif r["needsReviewer"]:
+            lines.append("A later time goes to your reviewer to approve.")
+        lines += [f"  --to {m['key']:9} {m['label']}, {fmt_due(m['at'])}" for m in r["landmarks"]]
+        out(args, r, "\n".join(lines))
+        return
+    body: dict = {}
+    if args.to:
+        body["landmark"] = args.to
+    elif args.due:
+        body["due"] = parse_due(args.due)
+    if args.first_step is not None:
+        body["firstStep"] = args.first_step
+    if args.cue is not None:
+        body["cue"] = args.cue
+    r = a("POST", f"/api/tasks/{args.id}/replan", json=body)
+    text = fmt_task(r["task"])
+    if r["change"]:
+        text += f"\nThe new time waits for your reviewer: {r['change']['summary']} (change request #{r['change']['id']})"
+    out(args, r, text)
+
+
+def cmd_comeback_show(args):
+    r = api(args)("GET", "/api/comeback")
+    if not r["show"]:
+        text = f"Last active {fmt_due(r['lastActive']) if r['lastActive'] else 'never'}; {r['open']} open, {r['overdue']} overdue."
+    else:
+        text = f"Welcome back. {r['daysAway']} days away; {r['open']} open, {r['overdue']} overdue."
+    if r["suggestion"]:
+        text += f"\n{r['suggestion']['text']}  (#{r['suggestion']['task']['id']})"
+    if r["overdue"]:
+        text += f"\nbounty comeback fresh-start  moves the {r['overdue']} overdue to {r['freshStart']['label'].lower()}"
+    out(args, r, text)
+
+
+def _moved_text(m: dict) -> str:
+    text = f"{m['moved']} moved"
+    if m["waiting"]:
+        text += f", {m['waiting']} waiting for your reviewer"
+    if m["failed"]:
+        text += f", {m['failed']} couldn't move"
+    return text + (f" (to {fmt_due(m['to'])})." if m.get("to") else ".")
+
+
+def cmd_comeback_fresh(args):
+    r = api(args)("POST", "/api/comeback/fresh-start", json={"idem_key": args.idem_key} if args.idem_key else {})
+    out(args, r, _moved_text(r))
+
+
+def cmd_week_show(args):
+    r = api(args)("GET", "/api/week/plan")
+    focus = set((r["focus"] or {}).get("taskIds", []))
+    lines = [f"Week of {r['week']}: pick up to {r['maxFocus']} (bounty week plan ID ...)."]
+    lines += [("* " if t["id"] in focus else "  ") + fmt_task(t) for t in r["candidates"][:15]]
+    if r["overdue"]:
+        lines.append(f"{r['overdue']} overdue: --move-overdue monday gives them a fresh start.")
+    out(args, r, "\n".join(lines))
+
+
+def cmd_week_plan(args):
+    cues = {}
+    for c in args.cue or []:
+        k, _, v = c.partition("=")
+        if not k.strip().isdigit():
+            raise CliError("--cue is ID=text, e.g. --cue 12='after lunch'")
+        cues[k.strip()] = v
+    body = {"taskIds": args.ids, "cues": cues}
+    if args.move_overdue:
+        body["moveOverdueTo"] = args.move_overdue
+    r = api(args)("POST", "/api/week/plan", json=body)
+    text = f"This week: {', '.join('#' + str(i) for i in r['focus']['taskIds']) or 'nothing picked'}."
+    if r["moved"]:
+        text += " " + _moved_text(r["moved"])
+    out(args, r, text)
+
+
+def fmt_session(w: dict | None) -> str:
+    if not w:
+        return "No session running."
+    if w["running"]:
+        left = max(0, w["plannedMin"] * 60 - w["elapsedSec"])
+        return f"Working on #{w['taskId']} {w['title'] or ''}: {left // 60}:{left % 60:02d} left of {w['plannedMin']} min (session {w['id']})."
+    return f"Session {w['id']} on #{w['taskId']} {w['title'] or ''}: {w['minutes']} min, {w['outcome']}."
+
+
+def cmd_start(args):
+    r = api(args)("POST", f"/api/tasks/{args.id}/start", json={"minutes": args.minutes})
+    out(args, r, ("Already running. " if r.get("alreadyRunning") else "Started. Stopping early is fine. ") + fmt_session(r))
+
+
+def cmd_stop(args):
+    a = api(args)
+    w = a("GET", "/api/work/current")
+    if not w:
+        raise CliError("No session is running.")
+    r = a("POST", f"/api/work/{w['id']}/stop", json={"outcome": args.outcome} if args.outcome else {})
+    text = fmt_session(r) + (f" {r['reliefMin']} min back on today's allowance." if r.get("reliefMin") else "")
+    out(args, r, text)
+
+
+def cmd_work(args):
+    a = api(args)
+    if args.history:
+        r = a("GET", "/api/work")
+        out(args, r, "\n".join(fmt_session(w) for w in r) or "No sessions yet.")
+    else:
+        r = a("GET", "/api/work/current")
+        out(args, r, fmt_session(r))
+
+
+SIGNALS = {"snoozes": "snoozed or postponed 3+ times in 2 weeks", "dread": "dreaded and untouched for a week",
+           "slipped": "the last two rounds went overdue"}
+
+
+def cmd_avoidance_ls(args):
+    r = api(args)("GET", "/api/avoidance")
+    lines = [f"#{c['task']['id']} {c['task']['title']}: {', '.join(SIGNALS[s] for s in c['signals'])}."
+             f" Help: {', '.join(c['offers'])}" for c in r]
+    out(args, r, "\n".join(lines) or "Nothing keeps slipping.")
+
+
+def cmd_avoidance_hide(args):
+    r = api(args)("POST", f"/api/avoidance/{args.id}/dismiss")
+    out(args, r, f"Hidden until {fmt_due(r['hiddenUntil'])}.")
+
+
+def cmd_stuck_on(args):
+    r = api(args)("POST", f"/api/tasks/{args.id}/stuck", json={"note": args.note or ""})
+    out(args, r, "Your reviewer knows. Not late, just stuck: they'll answer in the task's comments.")
+
+
+def cmd_stuck_ls(args):
+    r = api(args)("GET", "/api/stuck", params={"all": "true"} if args.all else None)
+    out(args, r, "\n".join(f"#{s['id']} {s['member']} is stuck on #{s['taskId']} {s['title']}"
+                           + (f": {s['note']}" if s["note"] else "") + (" (resolved)" if s["resolvedAt"] else "")
+                           for s in r) or "Nobody is stuck.")
+
+
+def cmd_stuck_resolve(args):
+    r = api(args)("POST", f"/api/stuck/{args.id}/resolve")
+    out(args, r, f"Resolved #{r['id']}.")
+
+
+def add_recovery_commands(cmd, actions) -> None:
+    act = actions(cmd("avoidance", None, "tasks that keep slipping, and the help on offer"), "action")
+    act("ls", cmd_avoidance_ls, "list them (a reviewer adds --member)")
+    act("hide", cmd_avoidance_hide, "hide a task's card for 7 days").add_argument("id", type=int)
+    act = actions(cmd("stuck", None, "tell your reviewer you're stuck on a task (no penalty, nothing changes)"), "action")
+    a = act("on", cmd_stuck_on, "say you're stuck on a task")
+    a.add_argument("id", type=int)
+    a.add_argument("--note")
+    act("ls", cmd_stuck_ls, "stuck signals: yours, and those of the members you review")\
+        .add_argument("--all", action="store_true", help="resolved ones too")
+    act("resolve", cmd_stuck_resolve, "mark one answered").add_argument("id", type=int)
+    c = cmd("start", cmd_start, "start a short work session on a task (stopping early is fine)")
+    c.add_argument("id", type=int)
+    c.add_argument("--minutes", type=int, choices=[5, 15, 25], default=5)
+    cmd("stop", cmd_stop, "end the running work session").add_argument("--outcome", choices=["done", "stopped"])
+    cmd("work", cmd_work, "the running work session").add_argument("--history", action="store_true", help="recent sessions")
+    act = actions(cmd("comeback", None, "the welcome-back screen after time away, and its fresh start"), "action")
+    act("show", cmd_comeback_show, "what welcome-back would show")
+    act("fresh-start", cmd_comeback_fresh, "move every overdue task to tomorrow morning")\
+        .add_argument("--idem-key", help="makes a retry count once")
+    act = actions(cmd("week", None, "the weekly fresh start: up to three things for the week"), "action")
+    act("show", cmd_week_show, "candidates and this week's picks")
+    a = act("plan", cmd_week_plan, "pick up to three tasks, give them cues, move the overdue ones")
+    a.add_argument("ids", type=int, nargs="*")
+    a.add_argument("--cue", action="append", help="ID=when and where (repeat it)")
+    a.add_argument("--move-overdue", help="a landmark (tomorrow, weekend, monday, month) or a time")
+    act = actions(cmd("recovery", None, "pressure and recovery settings: soft notices, the rescue window, the "
+                                        "welcome-back screen, the allowance"), "action")
+    act("show", cmd_recovery_show, "show the settings")
+    a = act("set", cmd_recovery_set, "change one (null resets it); a reviewer sets a member's rescueHours with --member")
+    a.add_argument("key")
+    a.add_argument("value")
+    c = cmd("replan", cmd_replan, "give a task a fresh start: a new time, the smallest next step, a cue "
+                                  "(without options: show the choices)")
+    c.add_argument("id", type=int)
+    c.add_argument("--to", help="a landmark: evening, tomorrow, weekend, monday, month")
+    c.add_argument("--due", help="or an exact time (same forms as bounty add --due)")
+    c.add_argument("--first-step", dest="first_step", help="the smallest next step")
+    c.add_argument("--cue", help="when and where you'll do it")
+
+
+__all__ = ["add_recovery_commands", "CliError"]

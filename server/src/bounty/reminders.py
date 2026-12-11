@@ -288,6 +288,8 @@ def snooze(store: Store, user: dict, reminder_id: int, minutes: int) -> dict:
             raise ReminderError("Location reminders can't be snoozed; they fire when you get there.")
         until = iso(utcnow() + timedelta(minutes=minutes))
         store.run("UPDATE reminders SET snoozed_until = ?, next_fire_at = ? WHERE id = ?", until, until, reminder_id)
+        from . import activity
+        activity.record(store, r["user_id"], user["id"], "snoozed", r["task_id"], minutes=minutes)
         return to_dict(store.one("SELECT * FROM reminders WHERE id = ?", reminder_id))
 
 
@@ -307,7 +309,21 @@ def fired(store: Store, user: dict, reminder_id: int, at: str | None = None) -> 
 
 # --- firing (the scheduler) -----------------------------------------------------------------------
 
+def cue_line(task) -> str:
+    """" When: after lunch at the desk. Smallest next step: open the doc." for a reminder body (or "")."""
+    bits = []
+    if task["cue"]:
+        bits.append(f"When: {task['cue'].rstrip('.')}.")
+    if task["first_step"]:
+        bits.append(f"Smallest next step: {task['first_step'].rstrip('.')}.")
+    return (" " + " ".join(bits)) if bits else ""
+
+
 def _body(task, now: datetime) -> str:
+    return _plain_body(task, now) + cue_line(task)
+
+
+def _plain_body(task, now: datetime) -> str:
     worth = f"Worth {points(task['points']):g} points" + (f", -{points(task['penalty']):g} if missed." if task["penalty"]
                                                          else ".")
     if not task["due"]:
