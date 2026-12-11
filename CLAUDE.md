@@ -35,7 +35,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 - `scripts/bench.py`: seeds ~20k tasks and times the app's calls. Run it on the NAS for real numbers.
 - `sdk/openapi.yaml`: the app-facing contract. `sdk/js` and `sdk/python` implement it with **identical semantics**. Change both together, with tests.
 - `skills/bounty-integrate/`: the Claude Code skill. `assets/` is a generated copy of the SDKs: run `scripts/sync-skill-assets.sh` after any SDK change.
-- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue) and place reminders (`Places.kt`: Play Services geofences, `play-services-location`). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
+- `android/`: a WebView shell with a WorkManager notification poller, plus native capture (share target, launcher shortcut, `Capture.kt` queue) place reminders (`Places.kt`: Play Services geofences, `play-services-location`), and Complete / Snooze buttons on reminder notifications (`Actions.kt`: the same calls as `sw.js` `act()`, with the session cookie, from WorkManager). Build it with `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
 
 ## Rules
 
@@ -46,7 +46,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 - **App tokens (`bty_app_`) only reach `/api/v1`. User tokens (`bty_usr_`) only reach `/api/*`. Invite tokens (`bty_inv_`) only reach `/api/inbox/{token}`.**
 - **Wallets are separate.** A member sees their own data; a reviewer also sees (reads, reviews) the members they review; nobody sees anything else. Reads take an optional `member` (user id) for a reviewer; writes check access by the row's `user_id`.
 - **Only the recipient's reviewer can attach a penalty to an offer.** Offers never touch the ledger or the task list until the recipient accepts.
-- **CLI parity.** Every user-facing feature in the web app has a `bounty` command, with `--json` output (one document on stdout).
+- **CLI parity.** Every user-facing feature in the web app has a `bounty` command, with `--json` output (one document on stdout). `tests/test_cli_parity.py` fails on any `/api` route not mapped to a command (or listed, with the reason, in `NOT_CLI`). `tests/test_sdk_parity.py` checks `sdk/openapi.yaml` against the server's `/api/v1` and that both SDKs call the same endpoints.
 - **User text goes through `textContent`** in the web app (the `h()` helper). Never use `innerHTML` with data.
 
 ## Before you commit

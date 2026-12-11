@@ -1,5 +1,6 @@
-"""`bounty remind`: a task's reminders from the command line (add, list, rm, snooze). Mounted by cli.parser()."""
+"""`bounty remind`: a task's reminders from the command line (add, list, edit, rm, snooze). Mounted by cli.parser()."""
 
+import argparse
 import re
 import uuid
 
@@ -69,6 +70,27 @@ def cmd_remind_list(args):
     out(args, rs, "\n".join(fmt_reminder(r) for r in rs) or "No reminders.")
 
 
+def cmd_remind_edit(args):
+    body = {}
+    if args.at is not None:
+        body["at"] = parse_due(args.at)
+    if args.every is not None:
+        body["repeatMin"] = parse_minutes(args.every) if args.every not in ("", "never") else None
+    if args.before is not None:
+        body["offsetMin"] = parse_minutes(args.before)
+    if args.anchor is not None:
+        body["anchor"] = args.anchor
+    for flag, key in (("lat", "lat"), ("lng", "lng"), ("radius", "radiusM"), ("place", "placeName")):
+        if getattr(args, flag) is not None:
+            body[key] = getattr(args, flag)
+    if args.leave is not None:
+        body["trigger"] = "leave" if args.leave else "arrive"
+    if not body:
+        raise CliError("Nothing to change: give --at, --every, --before, --anchor or a place's fields.")
+    r = api(args)("PATCH", f"/api/reminders/{args.id}", json=body)
+    out(args, r, "Changed " + fmt_reminder(r))
+
+
 def cmd_remind_rm(args):
     r = api(args)("DELETE", f"/api/reminders/{args.id}")
     out(args, r, f"Removed reminder #{args.id}.")
@@ -98,6 +120,18 @@ def add_remind_commands(cmd, actions) -> None:
     a.add_argument("task", type=int, nargs="?")
     a.add_argument("--kind", choices=["absolute", "relative", "location"])
     a.add_argument("--all", action="store_true", help="include reminders of finished tasks")
+    a = act("edit", cmd_remind_edit, "change a reminder (its kind stays; it fires again if its time is still ahead)")
+    a.add_argument("id", type=int)
+    a.add_argument("--at", help="a time reminder's new time")
+    a.add_argument("--every", help="repeat every 30m, 1h ... ('never' stops repeating)")
+    a.add_argument("--before", help="a relative reminder's new offset: 30m, 2h, 1d")
+    a.add_argument("--anchor", choices=["due", "scheduled"])
+    a.add_argument("--place")
+    a.add_argument("--lat", type=float)
+    a.add_argument("--lng", type=float)
+    a.add_argument("--radius", type=int)
+    a.add_argument("--leave", action=argparse.BooleanOptionalAction, default=None,
+                   help="fire on leaving (--no-leave: on arriving)")
     act("rm", cmd_remind_rm, "delete a reminder").add_argument("id", type=int)
     a = act("snooze", cmd_remind_snooze, "fire a reminder again later")
     a.add_argument("id", type=int)

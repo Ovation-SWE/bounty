@@ -58,6 +58,8 @@ def test_an_absolute_reminder_fires_once(owner, store, ntfy_log):
     assert got["nextFireAt"] is None and got["firedAt"] == iso(at)
     n = owner.get("/api/notifications").json()[0]
     assert n["title"] == "Reminder: Water plants" and n["url"] == f"/#task-{t['id']}"
+    # the Android poller's buttons: the task, the reminder and what can be done from the notification
+    assert n["task"] == t["id"] and n["reminder"] == r["id"] and n["actions"] == ["done", "snooze10", "snooze60"]
 
 
 def test_a_relative_reminder_fires_before_due_and_replaces_the_default(owner, store, ntfy_log):

@@ -792,6 +792,12 @@ def cmd_settings_set(args):
     out(args, s, f"{args.key} = {s.get(args.key)}")
 
 
+def cmd_notify_ls(args):
+    ns = api(args)("GET", "/api/notifications", params={"since": args.since})
+    out(args, ns, "\n".join(f"#{n['id']}  {n['at'][:16].replace('T', ' ')}  {n['title']}"
+                             + (f" — {n['body']}" if n.get("body") else "") for n in ns) or "No notifications.")
+
+
 def cmd_notify_test(args):
     out(args, api(args)("POST", "/api/notifications/test"), "Sent a test notification.")
 
@@ -1201,6 +1207,8 @@ def parser() -> argparse.ArgumentParser:
                                    "vapidSubject", "calendarUrl", "ntfyOwnerTopic", "ntfyPartnerTopic"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
+    act("ls", cmd_notify_ls, "your latest notifications, newest first").add_argument(
+        "--since", type=int, default=0, help="only those after this id")
     act("test", cmd_notify_test, "send yourself a test notification")
     c = cmd("export", cmd_export, "download everything (json) or your tasks (csv)")
     c.add_argument("--format", choices=["json", "csv"], default="json")

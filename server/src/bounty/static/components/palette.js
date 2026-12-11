@@ -5,7 +5,7 @@
 import { get } from "../lib/api.js";
 import { go } from "../lib/router.js";
 import { isMine, state } from "../lib/store.js";
-import { fill, fmtPts, fmtWhen, h, icon, run as runSafe } from "../lib/ui.js";
+import { fill, fmtPts, fmtWhen, h, icon, run as runSafe, showModal } from "../lib/ui.js";
 import { aiOn } from "../lib/ai.js";
 import { runAiFilter } from "./assist.js";
 import { openDetail } from "./detail.js";
@@ -39,7 +39,7 @@ export function openPalette(initial = "") {
   const input = h("input", { type: "search", placeholder: "Search tasks, or jump to…", "aria-label": "Search or run a command",
     autocomplete: "off", role: "combobox", "aria-expanded": "true", "aria-controls": "paletteList" });
   input.value = initial;
-  const list = h("ul", { class: "palette-list", id: "paletteList", role: "listbox" });
+  const list = h("ul", { class: "palette-list", id: "paletteList", role: "listbox", "aria-label": "Results" });
   dlg = h("dialog", { class: "palette", "aria-label": "Command palette" }, h("div", { class: "palette-in" }, icon("search"), input), list);
   dlg.addEventListener("close", () => { dlg.remove(); dlg = null; });
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
@@ -88,9 +88,10 @@ export function openPalette(initial = "") {
     if (e.key === "ArrowDown") { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
     else if (e.key === "Enter") { run(sel); e.preventDefault(); }
+    // A search field's own Escape only clears it: close the palette in one press.
+    else if (e.key === "Escape") { e.preventDefault(); dlg.close(); }
   });
-  document.body.append(dlg);
-  dlg.showModal();
+  showModal(dlg);
   update();
   input.focus();
 }

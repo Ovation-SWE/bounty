@@ -121,13 +121,14 @@ Open a task and add reminders under **Reminders** (or `bounty remind add`). A ta
 
 A task without time reminders of its own still gets your **default reminder** (Settings › Notifications: minutes before due, 60 unless you change it), exactly as before. Adding a time reminder replaces the default for that task; a place reminder doesn't.
 
-Reminders go wherever your notifications do. A web push reminder has **Complete** and **Snooze** buttons (10 minutes, and 1 hour where the browser shows a third button); they act with the browser's login. An ntfy reminder has an **Open task** button: an ntfy action that changes something would need a login token inside the message, and a public ntfy topic is readable by anyone who knows its name, so Bounty doesn't send one. When the next round of a repeating task is made, it gets the same reminders (a reminder at a time moves with the due time).
+Reminders go wherever your notifications do. A web push reminder has **Complete** and **Snooze** buttons (10 minutes, and 1 hour where the browser shows a third button); they act with the browser's login. An Android reminder has **Complete**, **Snooze 10 min** and **Snooze 1 h** buttons (a place reminder only **Complete**); they act with the app's login, and wait for a connection if there's none. An ntfy reminder has an **Open task** button: an ntfy action that changes something would need a login token inside the message, and a public ntfy topic is readable by anyone who knows its name, so Bounty doesn't send one. When the next round of a repeating task is made, it gets the same reminders (a reminder at a time moves with the due time).
 
 ```sh
 bounty remind add 12 --before 30m            # 30 minutes before task 12 is due
 bounty remind add 12 --at "tomorrow 9:00" --every 1h   # and every hour after, until it's done
 bounty remind add 12 --place Gym --lat 52.37 --lng 4.89 --radius 200 [--leave]
 bounty remind list [12] [--kind location] | rm 5 | snooze 5 --for 1h
+bounty remind edit 5 --before 2h              # change a reminder (its kind stays)
 ```
 
 **Place reminders on Android.** The Android app reads your place reminders each time it checks in (every 15 minutes, and right after you add one in the app) and registers up to 100 places with Android. The first time you have one, it asks for your location, then for "Allow all the time" so reminders fire with the app closed. Your location stays on the phone; only "this reminder fired" goes to the server. For reliable delivery, exempt Bounty from battery optimisation (Settings › Apps › Bounty › Battery › Unrestricted): Android may otherwise delay geofence events by several minutes, and some phone makers stop background apps altogether. Turning location off pauses them.
@@ -175,6 +176,16 @@ bounty ai filter "overdue work tasks"
 bounty ai key clear
 ```
 
+## Accessibility
+
+The web app works with a keyboard alone and with a screen reader.
+
+- **Keyboard:** Tab reaches every control, and the focused one always has a visible ring (light and dark). Press `?` for the shortcuts: `q` adds a task, `/` or Cmd/Ctrl+K searches, `g` then a letter goes to a screen, `j`/`k` move between tasks, `e` or Enter opens one, `x` selects it, `m` moves it, `d` reschedules it, `1`–`4` set its priority, Alt+↑/↓ reorder it, `z` undoes the last finish. `m` and `d` are also how you move a card on a board or a task on the calendar without dragging. Escape closes whatever is open (search, a dialog, the task pane, a menu) and puts focus back where you were.
+- **Screen readers:** buttons and links have names (a task's circle says "Finish *task title*"), the current screen is marked in the tab bar and the sidebar, and messages ("+40 points", "3 selected") are read out without moving focus. On a phone, the task pane is a dialog: the page behind it is out of reach until it closes.
+- **Display:** text meets WCAG AA contrast in both themes; Settings › Appearance picks light, dark or the system's choice. Animations stop when the system asks for reduced motion. On a touch screen every control is at least 44px tall, and the layout keeps clear of notches and the home indicator.
+
+`tests/test_a11y.py` checks the parts that can be checked without a browser (names, landmarks, focus rings, reduced motion, touch sizes, theme contrast). Headings inside some cards still skip a level (h1, then h3).
+
 ## Repository
 
 | Path | What |
@@ -201,7 +212,8 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 **Notifications.**
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
-- **Android app:** checks every 15 minutes, using your login. It also fires place reminders (see [Reminders](#reminders)).
+- **Android app:** checks every 15 minutes, using your login. Reminders have Complete and Snooze buttons. It also fires place reminders (see [Reminders](#reminders)).
+- **From the CLI:** `bounty notify ls` shows your latest notifications; `bounty notify test` sends one.
 
 **Android.** `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`), then install `app/build/outputs/apk/release/app-release.apk`. It asks for your server's address once.
 

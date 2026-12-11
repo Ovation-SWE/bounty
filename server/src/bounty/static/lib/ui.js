@@ -75,14 +75,39 @@ export function icon(name, cls = "ico") {
 
 // --- toast ------------------------------------------------------------------------------------------
 
-let toastTimer;
+/** Say `msg` to screen readers through the page's one polite live region (#live), without showing anything. */
+let liveTimer;
+export function announce(msg) {
+  const live = $("#live");
+  if (!live) return;
+  // Clear, then set on the next frame: the same text twice in a row is still read out.
+  live.textContent = "";
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => { live.textContent = msg; }, 60);
+}
+
+// A toast is shown for a few seconds (longer with an action), and stays while the pointer or focus is on it.
+// Its action (e.g. Undo) is also on the `z` key while it shows (app.js), for keyboard and screen reader users.
+let toastTimer, toastAct = null;
+const hideToast = () => { $("#toast").hidden = true; toastAct = null; };
 export function toast(msg, action) {
   const t = $("#toast");
-  fill(t, h("span", {}, msg),
-    action ? h("button", { type: "button", onclick: () => { t.hidden = true; action.run(); } }, action.label) : null);
+  const runIt = () => { hideToast(); announce(`${action.label}: done`); action.run(); };
+  fill(t, h("span", {}, msg), action ? h("button", { type: "button", onclick: runIt }, action.label) : null);
   t.hidden = false;
+  toastAct = action ? runIt : null;
+  announce(action ? `${msg}. ${action.label}: press Z.` : msg);
+  const wait = action ? 8000 : 3500;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, action ? 6000 : 3200);
+  toastTimer = setTimeout(hideToast, wait);
+  t.onpointerenter = t.onfocusin = () => clearTimeout(toastTimer);
+  t.onpointerleave = t.onfocusout = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, wait / 2); };
+}
+/** Run the showing toast's action, if it has one. True if it ran. */
+export function runToastAction() {
+  if (!toastAct || $("#toast").hidden) return false;
+  toastAct();
+  return true;
 }
 
 export const run = (fn) => async (e) => {
@@ -94,13 +119,26 @@ export const run = (fn) => async (e) => {
 
 // --- dialogs: in-page replacements for confirm() and prompt() ----------------------------------------
 
+/** Show a <dialog> modally (it traps focus and closes on Escape) and, when it closes, put focus back where it was,
+ *  unless something else (a dialog it opened, a new view) has taken focus since. */
+export function showModal(dlg) {
+  const prev = document.activeElement;
+  dlg.addEventListener("close", () => {
+    const a = document.activeElement;
+    if ((!a || a === document.body || dlg.contains(a) || !a.isConnected) && prev?.isConnected && prev !== document.body) prev.focus();
+  });
+  if (!dlg.isConnected) document.body.append(dlg);
+  dlg.showModal();
+  return dlg;
+}
+
 /** Ask a question in a <dialog>. Resolves to false (cancelled), true, or the typed text when `input` is set. */
 export function ask({ title, body = "", ok = "OK", danger = false, input = null, value = "" }) {
   return new Promise((resolve) => {
     const field = input ? h("input", { placeholder: input, value, "aria-label": input }) : null;
-    const dlg = h("dialog", { class: "ask", "aria-labelledby": "askTitle" },
+    const dlg = h("dialog", { class: "ask", "aria-label": title },
       h("form", { method: "dialog" },
-        h("h3", { id: "askTitle" }, title),
+        h("h3", {}, title),
         body ? h("p", { class: "muted" }, body) : null,
         field,
         h("div", { class: "row end" },
@@ -111,8 +149,7 @@ export function ask({ title, body = "", ok = "OK", danger = false, input = null,
       dlg.remove();
       resolve(yes ? (field ? field.value : true) : false);
     });
-    document.body.append(dlg);
-    dlg.showModal();
+    showModal(dlg);
     (field || dlg.querySelector("button[value=ok]")).focus();
   });
 }
@@ -120,7 +157,7 @@ export function ask({ title, body = "", ok = "OK", danger = false, input = null,
 /** Show a URL or secret once, with a copy button (instead of prompt()). */
 export function showOnce({ title, body, text }) {
   const out = h("input", { value: text, readonly: true, "aria-label": title });
-  const dlg = h("dialog", { class: "ask" }, h("form", { method: "dialog" },
+  const dlg = h("dialog", { class: "ask", "aria-label": title }, h("form", { method: "dialog" },
     h("h3", {}, title), h("p", { class: "muted" }, body), out,
     h("div", { class: "row end" },
       h("button", { type: "button", class: "ghost", onclick: async () => {
@@ -128,8 +165,7 @@ export function showOnce({ title, body, text }) {
       } }, "Copy"),
       h("button", { value: "ok", class: "primary" }, "Done"))));
   dlg.addEventListener("close", () => dlg.remove());
-  document.body.append(dlg);
-  dlg.showModal();
+  showModal(dlg);
   out.select();
 }
 

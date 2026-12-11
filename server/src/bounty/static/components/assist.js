@@ -6,15 +6,14 @@
 import { aiCall } from "../lib/ai.js";
 import { captureMany } from "../lib/capture.js";
 import { link } from "../lib/router.js";
-import { fill, fmtPts, fmtWhen, h, icon, repeatText, run } from "../lib/ui.js";
+import { fill, fmtPts, fmtWhen, h, icon, repeatText, run, showModal } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
 
 function sheet(label, ...kids) {
   const d = h("dialog", { class: "sheet quick", "aria-label": label }, h("form", { method: "dialog", class: "quick-form" }, ...kids));
   d.addEventListener("close", () => d.remove());
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
-  document.body.append(d);
-  d.showModal();
+  showModal(d);
   return d;
 }
 
