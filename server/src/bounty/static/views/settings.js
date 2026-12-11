@@ -171,14 +171,19 @@ const b64ToBytes = (s) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
-// The Android app's version, and its update check (older apps have neither: show nothing).
+// The native shell this page runs in, if any: the Android app (window.BountyAndroid) or the Mac app
+// (window.BountyMac). Both offer changeServer(), checkNow() and appVersion().
+const native = () => window.BountyAndroid || window.BountyMac || null;
+
+// The native app's version, and its update check (older apps have neither: show nothing).
 function appVersion() {
+  const app = native();
   let v;
-  try { v = JSON.parse(window.BountyAndroid.appVersion?.() ?? "null"); } catch { v = null; }
+  try { v = JSON.parse(app?.appVersion?.() ?? "null"); } catch { v = null; }
   if (!v) return "";
   return h("span", { class: "row wrap" }, h("span", {}, `App version ${v.name}.`),
-    v.updates && window.BountyAndroid.checkForUpdate
-      ? h("button", { type: "button", class: "ghost", onclick: () => window.BountyAndroid.checkForUpdate() }, "Check for updates")
+    v.updates && app.checkForUpdate
+      ? h("button", { type: "button", class: "ghost", onclick: () => app.checkForUpdate() }, "Check for updates")
       : "");
 }
 
@@ -188,15 +193,19 @@ async function notifications(el) {
   const card = h("div", { class: "card" }, h("h3", {}, "This device"), h("div", { class: "row wrap" }, btn,
     h("button", { type: "button", class: "ghost", onclick: run(async () => {
       await post("/api/notifications/test");
-      toast("Sent. Check ntfy, this browser's notifications, or the Android app.");
+      toast("Sent. Check ntfy, this browser's notifications, or the Android or Mac app.");
     }) }, "Send a test")), status);
   const update = async () => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    // The Mac app's web view can't receive web push even over HTTPS; it polls instead.
+    if (window.BountyMac || !("serviceWorker" in navigator) || !("PushManager" in window)) {
       btn.hidden = true;
-      if (window.BountyAndroid) {
-        fill(status, "The Android app checks for notifications every 15 minutes. ",
-          h("button", { type: "button", class: "ghost", onclick: () => window.BountyAndroid.changeServer() }, "Change server"),
-          appVersion());
+      const app = native();
+      if (app) {
+        fill(status, window.BountyMac
+          ? "The Mac app checks for notifications every minute, while it runs (it stays in the menu bar). "
+          : "The Android app checks for notifications every 15 minutes. ",
+        h("button", { type: "button", class: "ghost", onclick: () => app.changeServer() }, "Change server"),
+        appVersion());
       } else {
         status.textContent = "This browser can't receive push here. Web push needs HTTPS (Tailscale can provide it: tailscale serve) or localhost. ntfy works anywhere.";
       }

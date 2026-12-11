@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>Bounty</string>
+	<key>CFBundleDisplayName</key><string>Bounty</string>
+	<key>CFBundleIdentifier</key><string>app.bounty.mac</string>
+	<key>CFBundleExecutable</key><string>Bounty</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundleShortVersionString</key><string>__VERSION__</string>
+	<key>CFBundleVersion</key><string>__BUILD__</string>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key><string>Self-hosted. Your server, your data.</string>
+	<!-- Bounty servers are usually plain http over Tailscale or a home network. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key><true/>
+		<key>NSAllowsLocalNetworking</key><true/>
+	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Bounty listens only while you dictate, to type a task from what you say.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Bounty turns what you say into a task. Recognition runs on this Mac where macOS supports it.</string>
+	<!-- The GitHub repository updates come from (owner/name), filled in by scripts/build.sh. -->
+	<key>BountyUpdateRepo</key><string>__REPO__</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Bounty connects to your Bounty server on your home network or tailnet.</string>
+</dict>
+</plist>

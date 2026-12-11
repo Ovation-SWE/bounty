@@ -11,7 +11,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero.
 - **Apps own their prices.** Each app decides what costs points and how much. Bounty is the wallet.
 - **Self-hosted:** one small server (Mac or NAS) with SQLite. Other members reach it over Tailscale.
-- **Everywhere:** a web app (installable PWA), an Android app, the `bounty` CLI, and notifications by web push, Android or [ntfy](https://ntfy.sh).
+- **Everywhere:** a web app (installable PWA), an Android app, a Mac app, the `bounty` CLI, and notifications by web push, Android, Mac or [ntfy](https://ntfy.sh).
 
 ## Features
 
@@ -53,8 +53,8 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - JavaScript and Python SDKs, a Claude Code skill that wires Bounty into an app, and an OpenAPI contract.
 
 **Everywhere**
-- A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
-- Notifications by web push, Android and ntfy.
+- A web app (installable PWA), an Android app, a Mac app (menu bar wallet, ⌃⌥B capture), and a `bounty` CLI with `--json` output for every feature.
+- Notifications by web push, Android, Mac and ntfy.
 - Optional AI with your own Claude API key: free text or voice into proposed tasks, and lists asked for in plain English. Off until you add a key, and you see exactly what's sent first.
 
 **Your data**
@@ -89,14 +89,16 @@ Times are read in your timezone setting. To keep a line exactly as typed, use `b
 | Web app (desktop) | `q` or `c` opens quick add, `/` or Ctrl/Cmd+K searches, `g t` / `g u` / `g n` go to Today, Upcoming, Needs you. `?` lists them all. |
 | Installed web app | The "Capture" app shortcut opens `/#capture`, and Share > Bounty hands over text where the browser supports share targets. |
 | Android | Share text to **Bounty** from any app, or use the **Capture** launcher shortcut (long-press the icon; drag it out to pin it). No need to open Bounty first. |
+| Mac | Press **⌃⌥B** anywhere for a capture line over whatever app is in front (Enter adds, Esc closes; it shows how the line will be read as you type), or type into the line in the menu bar. |
 | Terminal | `bounty inbox add ...` |
 
 **Offline:** every capture is saved on the device first, with an `idem_key` and the time you typed it, then sent when Bounty is reachable. Retries count once, and "tomorrow" means the day after you typed it, not the day it synced.
 - Web: a queue in the browser, sent on reconnect or every 30 seconds. The page itself loads offline only over https or localhost, because browsers allow service workers only there.
 - Android: a background job that waits for a connection, so it works with the app closed and over plain http. If you're logged out it tells you.
+- Mac: lines wait in `~/Library/Application Support/Bounty/capture-queue.json` and go out on the next check (every minute, on waking from sleep), also over plain http. The menu bar says how many are waiting, and if you need to sign in.
 - CLI: unsent lines wait in `~/.config/bounty/queue.json`. They go out before your next `inbox add`, or with `bounty inbox sync`.
 
-A global shortcut that works outside the browser isn't something a web page can register. Bind `bounty inbox add` in your launcher instead (Raycast, Alfred, a macOS Shortcut).
+A global shortcut that works outside the browser isn't something a web page can register: use the Mac app's ⌃⌥B, or bind `bounty inbox add` in your launcher (Raycast, Alfred, a macOS Shortcut).
 
 ## Your data
 
@@ -199,6 +201,7 @@ The web app works with a keyboard alone and with a screen reader.
 | `sdk/python/` | Python SDK (`bounty-sdk`, needs httpx) |
 | `skills/bounty-integrate/` | Claude Code skill that adds Bounty to any app's source code |
 | `android/` | Android app: the web app, notifications with the app closed, and place reminders |
+| `macos/` | Mac app: the web app in a window, notifications, the wallet in the menu bar, and ⌃⌥B capture |
 | `deploy/` | Dockerfile and docker-compose for a NAS |
 
 ## Run it
@@ -216,11 +219,21 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
 - **Android app:** checks every 15 minutes, using your login. Reminders have Complete and Snooze buttons. It also fires place reminders (see [Reminders](#reminders)).
+- **Mac app:** checks every minute while it runs (closing the window leaves it in the menu bar), using your login. Reminders have Complete and Snooze buttons.
 - **From the CLI:** `bounty notify ls` shows your latest notifications; `bounty notify test` sends one.
 
 **Android.** Install `bounty.apk` from the [latest release](https://github.com/Ovation-SWE/bounty/releases/latest) (allow your browser or file manager to install apps when Android asks). It asks for your server's address once. After that it **updates itself**: every push to `main` that changes `android/` builds a new release (`.github/workflows/android.yml`), and the app checks for one every 6 hours and when you open it. It offers the update in a notification and a dialog; **Settings › This device › Check for updates** checks now. The first update asks you to allow installs from Bounty, then shows Android's confirm screen (and maybe a Play Protect prompt: "Install without scanning" is under "More details"). On Android 12 and later, updates after that install without a tap. Bounty restarts after an update; your data lives on your server.
 
 Updates only install over an app signed with the same key. CI signs with the release key in the repository secrets `ANDROID_KEYSTORE_B64` (the keystore, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. To build the same app locally, put that key's details in `android/keystore.properties` (gitignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and run `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`). Without it, local builds are signed with your debug key and can't update a release build, or be updated by one. Back the keystore up: lose it and every phone has to uninstall and reinstall once.
+
+**Mac.** Download `Bounty-mac.zip` from the newest `mac-…` [release](https://github.com/Ovation-SWE/bounty/releases), unzip it and move Bounty to Applications (the first time, right-click › Open), or build it with `macos/scripts/build.sh --install` (needs Xcode or its command line tools; macOS 14 or later), which copies it to /Applications and opens it. Either way it **updates itself when it starts**: every push to `main` that changes `macos/` publishes a release (`.github/workflows/mac.yml`, never marked "latest", which is Android's), and each launch looks for a newer one, checks its checksum and signature, swaps it in and restarts, with "Updating to Bounty 1.N…" at the bottom of the window. While running it checks every 6 hours and gets the next one ready for when you quit. **Bounty › Check for Updates…** (or Settings › Notifications) checks now. To update from somewhere else, `defaults write app.bounty.mac updateManifest https://…/mac-version.json`. On first launch it asks for your server's address (the same one you'd open in a browser, e.g. `http://nas.tailnet.ts.net:8777`), checks that a Bounty answers there, then shows the sign-in page. **Bounty › Change Server…** (or Settings › Notifications › Change server) links it to another one. What it adds to the web app:
+- **Notifications** while the app runs, even with the window closed: the same ones as ntfy and web push, with **Complete**, **Snooze 10 min** and **Snooze 1 h** on reminders. macOS asks once for permission.
+- **The menu bar:** your balance (with points awaiting review), overdue / today / needs-you counts, the daily goal, and a capture line.
+- **⌃⌥B** opens quick capture from any app, and **⌘1** to **⌘5** go to Today, Upcoming, Inbox, Needs you and Points.
+- **Speech to text** with Apple's recognizer, on the Mac where macOS supports the language: the microphone in quick add (shown with AI on, as in a browser) and in the ⌃⌥B line (**⌘D**, always; it stops after a pause and leaves the line for you to check). macOS asks once for the microphone and speech recognition.
+- Exports and attachments download to ~/Downloads; links to other sites open in your browser.
+
+Like the Android app it stores no token: native calls use the window's session cookie, so signing out in the window signs out everything. Builds are signed ad hoc unless you give a signing identity: `BOUNTY_SIGN_IDENTITY` for `build.sh`, or the secrets `MAC_CERT_P12_B64`, `MAC_CERT_PASSWORD` and `MAC_SIGN_IDENTITY` for CI (a Developer ID, or a self-signed code-signing certificate). With one signer, macOS keeps the microphone permission across updates (ad hoc, it asks again after each), and an installed copy accepts only updates signed the same way.
 
 ## The CLI
 
@@ -320,5 +333,6 @@ bounty.spend(5, "export: report.pdf")
 cd server && uv run pytest                  # server, ledger, scheduler, CLI
 cd sdk/python && uv run pytest              # SDK against a real in-process server
 cd sdk/js && npm test
+cd macos && swift test                      # Mac app (BOUNTY_TEST_SERVER + BOUNTY_TEST_TOKEN also run it against a server)
 scripts/sync-skill-assets.sh                # after changing an SDK (CI checks with --check)
 ```
