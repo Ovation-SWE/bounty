@@ -1,0 +1,78 @@
+name: Mac
+# Tests and builds the Mac app on every push to main that touches macos/ (or the web app it wraps settings for), and
+# publishes it as a GitHub release tagged mac-1.<build> with Bounty-mac.zip and mac-version.json. The installed app
+# looks for the newest mac-* release each time it starts and updates itself (macos/Sources/Bounty/Updater.swift).
+# These releases are never marked "latest": releases/latest is the Android app's update channel. Pull requests only
+# test and build.
+#
+# Signing: ad hoc by default. To keep one signer across updates (so macOS remembers the microphone permission), set
+# the secrets MAC_CERT_P12_B64 (a code-signing certificate and key, .p12, base64), MAC_CERT_PASSWORD and
+# MAC_SIGN_IDENTITY (its name). Once an installed copy is signed that way, it accepts only updates from that signer.
+on:
+  push:
+    branches: [main]
+    paths: ["macos/**", ".github/workflows/mac.yml"]
+  pull_request:
+    paths: ["macos/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  app:
+    runs-on: macos-15
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }  # the build number is the commit count
+
+      - name: Test
+        run: cd macos && swift test
+
+      - name: Signing certificate
+        if: github.event_name != 'pull_request'
+        env:
+          P12: ${{ secrets.MAC_CERT_P12_B64 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
+        run: |
+          if [ -z "$P12" ]; then echo "No MAC_CERT_P12_B64: signing ad hoc."; exit 0; fi
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p ci "$kc"
+          security set-keychain-settings "$kc"
+          security unlock-keychain -p ci "$kc"
+          echo "$P12" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          echo "BOUNTY_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "BOUNTY_SIGN_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+
+      - name: Build
+        env: { BOUNTY_UPDATE_REPO: "${{ github.repository }}" }
+        run: macos/scripts/build.sh --zip
+
+      - uses: actions/upload-artifact@v4
+        with: { name: Bounty-mac, path: macos/build/Bounty-mac.zip }
+
+      - name: Publish release
+        if: github.event_name != 'pull_request'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd macos/build
+          build=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" Bounty.app/Contents/Info.plist)
+          version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Bounty.app/Contents/Info.plist)
+          tag="mac-$version"
+          if gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "$tag is already released."; exit 0
+          fi
+          jq -n --argjson build "$build" --arg version "$version" \
+            --arg zip "https://github.com/${{ github.repository }}/releases/download/$tag/Bounty-mac.zip" \
+            --arg sha "$(shasum -a 256 Bounty-mac.zip | cut -d' ' -f1)" --argjson size "$(stat -f %z Bounty-mac.zip)" \
+            '{build: $build, version: $version, zip: $zip, sha256: $sha, size: $size}' > mac-version.json
+          cat mac-version.json
+          gh release create "$tag" Bounty-mac.zip mac-version.json --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" --title "Bounty for Mac $version" --latest=false \
+            --notes "Built from ${{ github.sha }}. Download Bounty-mac.zip, unzip, and move Bounty to Applications (the first time: right-click › Open). After that it updates itself each time it starts."
