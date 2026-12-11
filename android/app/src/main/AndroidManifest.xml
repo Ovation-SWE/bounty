@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Updates itself from GitHub releases (Updater.kt); Android still asks you once -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Bounty runs on your own machine, reached over Tailscale or the home network: often plain http -->
     <application
@@ -46,6 +48,8 @@
         <receiver android:name=".GeofenceReceiver" android:exported="false" />
         <!-- Complete / Snooze buttons on reminder notifications (Actions.kt) -->
         <receiver android:name=".ActionReceiver" android:exported="false" />
+        <!-- PackageInstaller's result for a self-update (Updater.kt) -->
+        <receiver android:name=".InstallReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
