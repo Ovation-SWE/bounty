@@ -72,6 +72,8 @@ def add(store: Store, user: dict, task_id: int, body) -> dict:
         cur = store.run("INSERT INTO comments (user_id, task_id, author_id, body, created) VALUES (?, ?, ?, ?, ?)",
                         t["user_id"], task_id, user["id"], body, iso())
         activity.record(store, t["user_id"], user["id"], "commented", task_id, commentId=cur.lastrowid)
+        from . import avoidance
+        avoidance.answered(store, task_id, user["id"])  # the reviewer's reply answers an "I'm stuck"
     other = t["user_id"] if user["id"] != t["user_id"] else members.reviewer_of(store, t["user_id"])
     if other is not None:
         notify.send(store, other, f"{user['name']} on “{t['title']}”", body[:200], f"/#review-{task_id}")

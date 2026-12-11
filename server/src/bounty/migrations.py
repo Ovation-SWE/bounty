@@ -383,11 +383,43 @@ def _rescue(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE tasks ADD COLUMN overdue_noticed INTEGER NOT NULL DEFAULT 0")
 
 
+def _work_sessions(conn: sqlite3.Connection) -> None:
+    """P3: work sessions (work.py), a five-minute start with permission to stop. `tasks.worked_min` is the sum of a
+    task's finished sessions, kept in step by work.py, so a list needs no join to show progress."""
+    conn.execute("""CREATE TABLE work_sessions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+        started TEXT NOT NULL,
+        planned_min INTEGER NOT NULL,
+        ended TEXT,
+        minutes INTEGER,
+        outcome TEXT CHECK (outcome IN ('done', 'stopped', 'expired')))""")
+    conn.execute("CREATE UNIQUE INDEX work_sessions_running ON work_sessions(user_id) WHERE ended IS NULL")
+    conn.execute("CREATE INDEX work_sessions_task ON work_sessions(task_id, ended)")
+    conn.execute("CREATE INDEX work_sessions_user ON work_sessions(user_id, started)")
+    conn.execute("ALTER TABLE tasks ADD COLUMN worked_min INTEGER NOT NULL DEFAULT 0")
+
+
+def _stuck(conn: sqlite3.Connection) -> None:
+    """P7: "I'm stuck" signals to the reviewer (avoidance.py). Resolved when the reviewer answers or marks it."""
+    conn.execute("""CREATE TABLE stuck (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        note TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL,
+        resolved_at TEXT)""")
+    conn.execute("CREATE INDEX stuck_user ON stuck(user_id, resolved_at)")
+    conn.execute("CREATE INDEX stuck_task ON stuck(task_id)")
+    conn.execute("CREATE INDEX activity_user_kind ON activity(user_id, kind, at)")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
-                                                     _pressure_foundation, _rescue]
+                                                     _pressure_foundation, _rescue, _work_sessions, _stuck]
 LATEST = len(STEPS)
 
 

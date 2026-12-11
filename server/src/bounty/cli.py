@@ -1012,6 +1012,17 @@ def cmd_ai_filter(args):
     out(args, r, f"{r['explanation']}  ({q or 'everything'})\n" + ("\n".join(fmt_task(t) for t in r["tasks"]) or "No tasks."))
 
 
+def cmd_ai_first_step(args):
+    a = api(args)
+    r = a("POST", "/api/ai/first-step", json={"taskId": args.id, "preview": args.preview})
+    if r.get("preview"):
+        out(args, r, json.dumps(r["request"], indent=2))
+        return
+    if args.save:
+        r["task"] = a("PATCH", f"/api/tasks/{args.id}", json={"firstStep": r["firstStep"]})
+    out(args, r, f"First step: {r['firstStep']}" + ("  (saved)" if args.save else ""))
+
+
 def add_ai_commands(cmd, actions) -> None:
     act = actions(cmd("ai", None, "optional Claude features: turn free text into tasks, ask for a list in English"),
                   "action")
@@ -1028,6 +1039,10 @@ def add_ai_commands(cmd, actions) -> None:
     a.add_argument("text", nargs="+")
     a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
     a.add_argument("--add", action="store_true", help="capture every proposal (with points: a task; without: the inbox)")
+    a = act("first-step", cmd_ai_first_step, "suggest one first step (under five minutes) for a task; --save keeps it")
+    a.add_argument("id", type=int)
+    a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
+    a.add_argument("--save", action="store_true", help="make it the task's first step")
     a = act("filter", cmd_ai_filter, "list tasks described in English, e.g. 'overdue work tasks'")
     a.add_argument("text", nargs="+")
     a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")

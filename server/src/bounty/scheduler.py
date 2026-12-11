@@ -16,7 +16,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from . import backup, changes, goals, ledger, notify, recovery, reminders, tasks
+from . import backup, changes, comeback, goals, ledger, notify, recovery, reminders, tasks
 from .db import Store, iso, now as utcnow, parse_time, points
 
 log = logging.getLogger("bounty.scheduler")
@@ -77,7 +77,7 @@ def tick(store: Store, now: datetime | None = None) -> dict:
                 mins = max(1, round((due - now).total_seconds() / 60))
                 notify.send(store, r["user_id"], f"Due soon: {r['title']}",
                             f"Due in {mins} min. Worth {points(r['points']):g} points"
-                            + (f", -{points(r['penalty']):g} if missed." if r["penalty"] else "."),
+                            + (f", -{points(r['penalty']):g} if missed." if r["penalty"] else ".") + reminders.cue_line(r),
                             reminders.task_url(r["id"]), extra=reminders.push_extra(r["id"], None))
                 reminded += 1
     reminded += reminders.fire_due(store, now)
@@ -85,6 +85,13 @@ def tick(store: Store, now: datetime | None = None) -> dict:
         goals.notify_reached(store, now)  # "daily goal reached", for members who turned it on
     except Exception:  # noqa: BLE001 - a goal notification must not stop the backup
         log.exception("goal notifications failed")
+    try:
+        from . import work
+        work.expire(store, now)  # sessions left running long past their plan
+        comeback.nudge(store, now)  # one gentle note after a few days away
+        comeback.week_prompt(store, now)  # the weekly (and monthly) fresh start
+    except Exception:  # noqa: BLE001 - must not stop the backup
+        log.exception("recovery notifications failed")
     made = None
     try:
         made = backup.daily(store, now)

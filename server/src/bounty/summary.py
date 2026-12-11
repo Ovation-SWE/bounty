@@ -4,13 +4,13 @@ and a revision to poll. Counting is done in SQL; no list is loaded to be counted
 The wallet and the list counts are about one member: yourself, or (with `member`) someone you review.
 "Needs you" is always about the person asking, across everyone they review:
     offers to accept or decline and captures to file (their own), plus
-    finished tasks to review and change requests to decide (of the members they review)
+    finished tasks to review, change requests to decide and "I'm stuck" signals (of the members they review)
 """
 
 import secrets
 from datetime import UTC, datetime, time, timedelta
 
-from . import apps, goals, ledger, tasks
+from . import apps, comeback, goals, ledger, tasks, work
 from .db import Store, iso, now as utcnow
 
 BOOT = secrets.token_hex(4)  # with Store.revision, tells a client the server restarted
@@ -54,6 +54,8 @@ def summary(store: Store, user: dict, when: datetime | None = None, member: int 
                           " WHERE v.reviewer_id = ? AND t.status = 'done'", me)["n"]
     to_decide = store.one("SELECT COUNT(*) AS n FROM changes c JOIN reviewers v ON v.user_id = c.user_id"
                           " WHERE v.reviewer_id = ? AND c.status = 'pending'", me)["n"]
+    stuck = store.one("SELECT COUNT(*) AS n FROM stuck s JOIN reviewers v ON v.user_id = s.user_id"
+                      " WHERE v.reviewer_id = ? AND s.resolved_at IS NULL", me)["n"]
     pairs = store.one("SELECT COUNT(*) AS n FROM pairs WHERE status = 'pending' AND created > ?",
                       iso((when or utcnow()) - timedelta(seconds=apps.PAIR_TTL)))["n"]
     if uid == me:
@@ -61,7 +63,7 @@ def summary(store: Store, user: dict, when: datetime | None = None, member: int 
     else:
         mine = (store.one("SELECT COUNT(*) AS n FROM offers WHERE user_id = ? AND status = 'pending'", me)["n"],
                 store.one("SELECT COUNT(*) AS n FROM inbox WHERE user_id = ? AND status = 'open'", me)["n"])
-    needs_you = sum(mine) + to_review + to_decide
+    needs_you = sum(mine) + to_review + to_decide + stuck
     return {
         "rev": revision(store),
         "wallet": ledger.wallet(store, uid),
@@ -70,8 +72,10 @@ def summary(store: Store, user: dict, when: datetime | None = None, member: int 
             "open": t["open"], "overdue": t["overdue"], "today": t["today"], "upcoming": t["upcoming"],
             "undated": t["undated"], "doneToday": t["done_today"], "review": t["review"],
             "inbox": inbox, "offers": offers, "offersSent": sent, "changes": changes, "pairs": pairs,
-            "toReview": to_review, "toDecide": to_decide, "needsYou": needs_you,
+            "toReview": to_review, "toDecide": to_decide, "stuck": stuck, "needsYou": needs_you,
         },
         "day": {"start": today, "end": tomorrow},
         "goal": goals.today(store, uid, when),  # {daily, doneToday, weekly, doneWeek, dayOff}
+        "weekFocus": comeback.focus(store, uid, when),  # this week's picks (up to three task ids), or null
+        "work": work.current(store, uid),  # the running work session, or null
     }

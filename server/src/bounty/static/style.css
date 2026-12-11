@@ -199,7 +199,7 @@ label.inline { display: inline-flex; align-items: center; gap: .4rem; color: var
 .group-head { display: flex; align-items: center; gap: .5rem; margin: .25rem 0 .4rem; min-height: 34px; }
 .group-head h2 { font-size: .95rem; margin: 0; }
 .group-head .count { color: var(--muted); font-size: .85rem; }
-.group.overdue .group-head h2 { color: var(--bad); }
+.group.overdue .group-head h2 { color: var(--warn); }
 .group.day .group-head { position: sticky; top: 56px; background: var(--bg); z-index: 2; }
 h2.label { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 1.25rem 0 .4rem; }
 
@@ -211,7 +211,7 @@ ul.tasks, ul.history, ul.apps, ul.plain, ul.streaks { list-style: none; padding:
 .task[data-swipe] { transition: none; }
 .task[data-swipe="done"] { background: color-mix(in srgb, var(--good) 18%, var(--card)); }
 .task[data-swipe="later"] { background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
-.task.overdue { border-color: color-mix(in srgb, var(--bad) 60%, var(--line)); }
+.task.overdue { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
 .task .body { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; padding: var(--row-pad) .25rem;
   display: block; min-height: var(--tap); border-radius: 8px; }
 .task .body.static { cursor: default; }
@@ -227,7 +227,7 @@ ul.tasks, ul.history, ul.apps, ul.plain, ul.streaks { list-style: none; padding:
 .check { width: var(--tap); height: var(--tap); flex: none; border: 0; background: transparent; padding: 0; display: grid; place-items: center; border-radius: 50%; }
 .check::before { content: ""; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); grid-area: 1 / 1; box-sizing: border-box; }
 .check.loose::before { border-style: dashed; }
-.task.overdue .check::before { border-color: var(--bad); }
+.task.overdue .check::before { border-color: var(--warn); }
 .check .tick { grid-area: 1 / 1; width: 14px; height: 14px; stroke-width: 3; opacity: 0; color: var(--accent); }
 .check:not(:disabled):hover .tick { opacity: 1; }
 .task.done .check::before, .task.approved .check::before { background: var(--good); border-color: var(--good); }
@@ -708,3 +708,13 @@ body { overflow-x: clip; }
   border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
 .notice.calm p { margin: 0; flex: 1 1 12rem; }
 .replan .chips .chip { display: inline-flex; gap: .3rem; align-items: baseline; }
+.work-bar { display: flex; align-items: center; gap: .6rem; padding: .45rem .9rem; margin: 0 0 .4rem;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; }
+.work-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-clock { font-variant-numeric: tabular-nums; font-weight: 600; }
+.task .start-btn { flex: none; align-self: center; }
+.task .meta .step { color: var(--muted); }
+.comeback-step { font-size: 1.1rem; font-weight: 600; margin: .4rem 0; }
+.plan-list { list-style: none; padding: 0; margin: .5rem 0; }
+.plan-list li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.plan-list li input:not([type=checkbox]) { width: 100%; margin-top: .4rem; }

@@ -29,11 +29,13 @@ import settings, { setSettingsHooks } from "./views/settings.js";
 import today from "./views/today.js";
 import upcoming from "./views/upcoming.js";
 import insights from "./views/insights.js";
+import plan from "./views/plan.js";
+import { checkComeback } from "./components/comeback.js";
 
 applyPrefs();
 initSelect();
 initDrag();
-const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights };
+const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights, plan };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -361,6 +363,7 @@ async function start() {
   $("#auth").hidden = true;
   $("#app").hidden = false;
   document.body.dataset.role = state.me.role;
+  await checkComeback().catch(() => {}); // before anything else: opening the app counts as being back
   await refresh(true).catch(() => {});
   startPolling();
   // Repeats and reminders follow each member's own timezone; save this device's the first time.

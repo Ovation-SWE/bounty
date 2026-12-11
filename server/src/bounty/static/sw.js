@@ -14,7 +14,8 @@ const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capt
   "/views/insights.js",
   "/components/layouts.js", "/lib/dnd.js", "/lib/select.js", "/views/filter.js",
   "/components/pickers.js", "/components/dock.js",
-  "/components/replan.js"];
+  "/components/replan.js", "/components/comeback.js", "/components/work.js", "/components/avoidance.js",
+  "/views/plan.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

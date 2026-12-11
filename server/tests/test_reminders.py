@@ -170,7 +170,8 @@ def test_location_reminders_are_never_fired_by_the_server(owner, store, ntfy_log
     assert r["nextFireAt"] is None and r["radiusM"] == 150 and r["trigger"] == "leave"
     for d in (0, 1, 60, 60 * 24 * 30):
         assert counts(store, now() + timedelta(minutes=d))["reminded"] == 0
-    assert ntfy_log == []
+    assert [n["title"] for n in ntfy_log] == ["Nothing is on fire"]  # 30 days on: the one gentle nudge, no reminder
+    ntfy_log.clear()
     assert owner.post(f"/api/reminders/{r['id']}/snooze", json={"minutes": 10}).status_code == 400
     listed = owner.get("/api/reminders", params={"kind": "location"}).json()
     assert [x["id"] for x in listed] == [r["id"]] and listed[0]["task"]["title"] == "Buy milk"

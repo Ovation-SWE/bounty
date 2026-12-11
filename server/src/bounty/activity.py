@@ -14,9 +14,16 @@ Kinds:
     deleted      deleted, or archived because it has points history (`data.archived`)
     commented    a comment was added (`data.commentId`)
     attached     a file was attached (`data.attachmentId`, `data.name`)
+    replanned    given a fresh start (recovery.replan: `data.due`, `data.waiting` when it went to the reviewer)
+    started      a work session began (`data.minutes` planned)
+    stopped      a work session ended (`data.minutes` worked, `data.outcome`: done, stopped or expired)
+    snoozed      a reminder of the task was snoozed (`data.minutes`)
+    postponed    its due time moved later (`data.from`, `data.to`)
+    stuck        the member said they're stuck on it (`data.note`)
 
 Hooks are one line each, at the lifecycle choke points: tasks.insert / complete / undo / review and
-changes.edit / delete / approve / _request, plus comments.add and attachments.add.
+changes.edit / delete / approve / _request, plus comments.add and attachments.add, recovery.replan, work.start / _end,
+reminders.snooze, tasks.update (postponed) and avoidance.stuck.
 """
 
 import json

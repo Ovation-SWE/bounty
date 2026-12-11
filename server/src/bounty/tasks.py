@@ -50,6 +50,7 @@ def to_dict(r) -> dict:
         "labels": list(tags), "priority": r["priority"], "scheduledAt": r["scheduled_at"],
         "durationMin": r["duration_min"], "position": r["position"],
         "effort": r["effort_min"], "dread": r["dread"], "cue": r["cue"], "firstStep": r["first_step"],
+        "workedMin": r["worked_min"],
     }
 
 
@@ -389,6 +390,8 @@ def update(store: Store, task_id: int, data: dict) -> dict:
                           *kids)
         if "tags" in d:
             labels.set_for_task(store, task_id, r["user_id"], json.loads(d["tags"]))
+        if cols.get("due") and r["due"] and parse_time(cols["due"]) > parse_time(r["due"]):
+            activity.record(store, r["user_id"], None, "postponed", task_id, **{"from": r["due"], "to": cols["due"]})
         if {"due", "scheduled_at"} & cols.keys():
             from . import reminders
             reminders.retime_task(store, task_id)  # relative reminders follow the task's time
