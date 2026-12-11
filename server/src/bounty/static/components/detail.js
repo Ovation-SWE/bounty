@@ -11,6 +11,7 @@ import { remindersEditor } from "./reminders.js";
 import { openReplan } from "./replan.js";
 import { startButton } from "./work.js";
 import { imStuck } from "./avoidance.js";
+import { bundlesEditor } from "./bundles.js";
 import { aiCall, aiOn } from "../lib/ai.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
@@ -195,6 +196,7 @@ function taskView(t, focus) {
     notes,
     moveButtons(t),
     remindersEditor(t),
+    bundlesEditor(t),
     t.offeredBy ? h("p", { class: "muted" }, `Offered by ${t.offeredBy}`) : null,
     t.penalized ? h("p", { class: "muted" }, `The penalty of ${fmtPts(t.penalty)} was charged.`) : null,
     h("div", { class: "row detail-actions" },

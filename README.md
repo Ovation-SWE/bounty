@@ -76,6 +76,7 @@ Built to help you get going again rather than to punish slipping. Everything her
 - **Plan the week.** Sunday evening (and the 1st), pick up to three things and say when you'll do each. `bounty week plan 12 15 --cue 12="Tue after lunch"`.
 - **Slipping tasks.** A task snoozed or postponed three times, dreaded and untouched for a week, or a habit missed twice gets a card on Today: make it smaller, split it, start five minutes, or ask your reviewer. **I'm stuck** tells your reviewer without any penalty.
 - **The allowance** (off by default; `bounty recovery set allowanceMode on`). Your apps get minutes a day instead of only points: 120 when things are calm, down to a floor of 20 as deadlines close in, from how much work is due by each deadline against your focus time (`focusMinPerDay`, `workWindow`, days off). It never falls within a day and falls at most a quarter from one day to the next. Work sessions give up to 30 minutes back. Past the allowance, points buy more time at a price that rises with pressure (`pointsExtend`), and debt no longer locks apps (`gateOnDebt` off). Apps see only the minutes and a short note, never your tasks. `bounty allowance explain`, `bounty pause --days 7` (a hard week: the full allowance, up to 14 days in any 30; your reviewer is told).
+- **Temptation bundles.** Tie an app's treat to a task ("podcasts while I clean the kitchen"): it's free, outside the allowance, only while a work session on that task runs. In the task pane, or `bounty bundle add 12 --app Narrate --item podcasts`.
 
 `scripts/pressure_sim.py --member NAME` replays your own history through the model (a table, the largest one-day drops, and an SVG) to tune the constants before you turn the allowance on.
 
@@ -298,6 +299,7 @@ bounty comeback show | fresh-start         bounty week show | plan 12 15 --cue 1
 bounty avoidance ls | hide 12              bounty stuck on 12 --note "no idea where to begin" | ls | resolve 3
 bounty allowance show | explain | usage     bounty pause --days 7 | --end
 bounty recovery show | set allowanceMode on
+bounty bundle add 12 --app Narrate --item podcasts | ls 12 | rm 3              # free while you work on #12
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.

@@ -238,7 +238,38 @@ def cmd_pause(args):
         out(args, r, f"Paused until {r['last']}. The full allowance; penalties and points are unchanged.")
 
 
+def _fmt_bundle(b: dict) -> str:
+    return f"#{b['id']:<4} {b['app']['name']}: {b['item'] or 'anything'}"
+
+
+def cmd_bundle_ls(args):
+    rows = api(args)("GET", f"/api/tasks/{args.task}/bundles")
+    out(args, rows, "\n".join(map(_fmt_bundle, rows)) or "No bundles on this task.")
+
+
+def cmd_bundle_add(args):
+    a = api(args)
+    apps = [x for x in a("GET", "/api/apps") if not x["revoked"]]
+    match = [x for x in apps if str(x["id"]) == args.app or x["name"].lower() == args.app.lower()]
+    if not match:
+        raise CliError(f"No paired app {args.app!r}. `bounty apps ls` lists them.")
+    b = a("POST", f"/api/tasks/{args.task}/bundles", json={"appId": match[0]["id"], "item": args.item or ""})
+    out(args, b, f"While you work on #{args.task}, {b['app']['name']}: {b['item'] or 'anything'} is free. ({_fmt_bundle(b)})")
+
+
+def cmd_bundle_rm(args):
+    r = api(args)("DELETE", f"/api/bundles/{args.id}")
+    out(args, r, f"Removed bundle #{args.id}.")
+
+
 def add_recovery_commands(cmd, actions) -> None:
+    act = actions(cmd("bundle", None, "temptation bundles: an app's item is free while you work on a task"), "action")
+    act("ls", cmd_bundle_ls, "a task's bundles").add_argument("task", type=int)
+    a = act("add", cmd_bundle_add, "bundle an app (and an item it names) with a task")
+    a.add_argument("task", type=int)
+    a.add_argument("--app", required=True, help="a paired app's name or id")
+    a.add_argument("--item", help="the app's own name for it (default: anything in the app)")
+    act("rm", cmd_bundle_rm, "remove a bundle").add_argument("id", type=int)
     act = actions(cmd("allowance", None, "today's app time, set by how tight your deadlines are"), "action")
     act("show", cmd_allowance_show, "minutes left today (a reviewer adds --member)")
     act("explain", cmd_allowance_explain, "why: the deadline that binds, its tasks, and the forecast")

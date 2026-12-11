@@ -450,12 +450,26 @@ def _allowance(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX usage_user_day ON usage(user_id, day)")
 
 
+def _bundles(conn: sqlite3.Connection) -> None:
+    """P6: temptation bundles (bundles.py): while a work session on the task runs, an app's item is free. `item` is
+    the app's own opaque name ('' for anything in that app); Bounty learns no prices."""
+    conn.execute("""CREATE TABLE bundles (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+        item TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX bundles_task ON bundles(task_id)")
+    conn.execute("CREATE INDEX bundles_user ON bundles(user_id)")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
                                                      _pressure_foundation, _rescue, _work_sessions, _stuck,
-                                                     _allowance]
+                                                     _allowance, _bundles]
 LATEST = len(STEPS)
 
 

@@ -83,7 +83,7 @@ components:
         priceFactor: {type: number, minimum: 1, description: "Present when points may buy time past the allowance. Multiply your own price by it; it rises with pressure."}
         bundles:
           type: array
-          description: "Free windows open now (temptation bundles). Usage reported with that session doesn't count."
+          description: "Free windows open now (temptation bundles): the member tied this app's item ('' = anything) to a task they're working on. The app may allow that item even when gate.allow is false. Usage reported with that session doesn't count, until the session ends."
           items:
             type: object
             properties:

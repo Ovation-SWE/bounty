@@ -31,7 +31,7 @@ A member can turn on a daily **allowance**: minutes a day, one pool shared by al
 
 With the allowance off, `enabled` is false and `gate` is the wallet rule (`allow` = balance > 0, `paid` = true), so an allowance-first app works either way. The wallet's `canSpend` follows the gate too, so apps that only read the wallet still obey it.
 
-**Temptation bundles.** `bundles: [{item, session, until}]` lists free windows open now: the member tied an app item to a task, and while they work on that task the item is free. Report usage of that item with `session` and it doesn't count. An app that ignores `bundles` still works.
+**Temptation bundles.** `bundles: [{item, session, until}]` lists free windows open now: the member tied an app item to a task, and while they work on that task the item is free. Allow that item even when `gate.allow` is false, and report its usage with `session` so it doesn't count. The window ends when the session does (or at `until`). An app that ignores `bundles` still works.
 
 ## SDK semantics (identical in JS and Python)
 

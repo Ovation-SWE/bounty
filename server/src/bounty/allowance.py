@@ -225,8 +225,9 @@ def end_pause(store: Store, user: dict, when: datetime | None = None) -> dict:
 # --- usage (what apps report) -------------------------------------------------------------------------------
 
 def free_session(store: Store, uid: int, app_id: int | None, item: str, session: str | None, at: datetime) -> bool:
-    """Does this usage fall in a temptation bundle's free window? (P6 fills this in.)"""
-    return False
+    """Does this usage fall in a temptation bundle's free window?"""
+    from . import bundles
+    return bundles.is_free(store, uid, app_id, item, session, at)
 
 
 def report(store: Store, app: dict, usage: list[dict]) -> dict:
@@ -317,8 +318,9 @@ def for_app(store: Store, app: dict, when: datetime | None = None) -> dict:
 
 
 def bundles_now(store: Store, uid: int, app: dict, when: datetime) -> list[dict]:
-    """Free windows open now for this app (P6 fills this in)."""
-    return []
+    """Free windows open now for this app (temptation bundles)."""
+    from . import bundles
+    return bundles.open_now(store, uid, app["id"], when)
 
 
 def can_spend(store: Store, uid: int, balance: float) -> bool:

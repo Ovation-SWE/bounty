@@ -205,3 +205,6 @@
 **Heads-up**
 : One notification when the forecast allowance falls 30% or more within a week, once per binding deadline.
 
+**Temptation bundle**
+: An app's item (`item`, the app's own name for it, or anything in the app) tied to a task: free while a work session on that task runs. Apps see it in `/api/v1/allowance` `bundles` with a `session`; usage reported with that session doesn't count toward the allowance. Never the ledger. API: `/api/tasks/{id}/bundles`, CLI: `bounty bundle`.
+

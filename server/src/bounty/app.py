@@ -525,9 +525,10 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     from . import recovery
     app.include_router(recovery.router(store, current_user))  # /api/allowance/settings, /api/tasks/{id}/replan
     app.include_router(comeback.router(store, current_user))  # /api/comeback, /api/active, /api/week/plan
-    from . import allowance, avoidance, work
+    from . import allowance, avoidance, bundles, work
     app.include_router(avoidance.router(store, current_user))  # /api/avoidance, I'm stuck: /api/tasks/{id}/stuck
     app.include_router(work.router(store, current_user))  # work sessions: /api/tasks/{id}/start, /api/work/*
+    app.include_router(bundles.router(store, current_user))  # temptation bundles: /api/tasks/{id}/bundles
     app.include_router(allowance.router(store, current_user, current_app))  # /api/allowance, /api/pause, /api/v1/allowance, /api/v1/usage
 
     if STATIC.is_dir():
