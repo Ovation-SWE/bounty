@@ -8,6 +8,7 @@ import { byPosition, changed, projectById, projectTree, reviews, sectionsOf, sta
 import { $, add, ask, fill, fmtDuration, fmtPts, fmtTime, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
 import { DIFFICULTY, DURATIONS, PENALTIES, POINT_STEPS, atTime, chips, clockPicker, dayPicker, numberPicker, onDay, toggles } from "./pickers.js";
 import { remindersEditor } from "./reminders.js";
+import { openReplan } from "./replan.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
 
@@ -141,7 +142,10 @@ function taskView(t, focus) {
   parent.value = t.parentId ? String(t.parentId) : "";
   parent.addEventListener("change", () => saveField("parentId", parent.value ? Number(parent.value) : null));
 
+  const replanBtn = h("button", { type: "button", class: t.overdue ? "primary" : "ghost", onclick: run(() => openReplan(t)) },
+    icon("repeat"), " Re-plan");
   add(wrap, title,
+    t.overdue ? h("div", { class: "notice calm" }, h("p", {}, "Overdue. It happens: pick a new time, or make it smaller."), replanBtn) : null,
     h("div", { class: "pfields" },
       pfield("Due (deadline)", whenPicker(t, "due", "Deadline", "No deadline", saveField)),
       pfield("Points", numberPicker("Points", t.points, POINT_STEPS, (v) => v > 0 && saveField("points", v), { min: 0.01 }),
@@ -164,6 +168,7 @@ function taskView(t, focus) {
     h("div", { class: "row detail-actions" },
       canCheck(t) ? h("button", { type: "button", class: "primary", onclick: run(async () => { await complete(t); closeDetail(); }) },
         icon("check"), " Finish") : null,
+      t.due && !t.overdue ? replanBtn : null,
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "danger", onclick: run(async () => { if (await remove(t)) closeDetail(); }) }, icon("trash"), " Delete")),
     state.account.hasPartner ? h("p", { class: "muted small" }, `Easing a penalty, moving the due time later or deleting goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null);

@@ -367,6 +367,7 @@ def update(store: Store, task_id: int, data: dict) -> dict:
     cols = {k: v for k, v in d.items() if k not in _PLACE_COLS and k != "tags"}
     if "due" in cols and cols["due"] != r["due"]:
         cols["reminded"] = 0
+        cols["overdue_noticed"] = 0
         if not r["penalized"] or cols["due"] is None:
             cols["penalized"] = 0
     with store.tx():

@@ -52,6 +52,7 @@ CLI = {
     "/api/tasks/{task_id}/done": "done", "/api/tasks/{task_id}/undo": "undo", "/api/tasks/{task_id}/move": "move",
     "/api/templates": "templates save", "/api/templates/{ref}": "templates rm",
     "/api/templates/{ref}/apply": "templates apply",
+    "/api/allowance/settings": "recovery set", "/api/tasks/{task_id}/replan": "replan",
 }
 
 NOT_CLI = {

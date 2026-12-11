@@ -1275,6 +1275,8 @@ def parser() -> argparse.ArgumentParser:
     add_insights_commands(cmd, actions)
     from .filter_cli import add_filter_commands  # filter, search, bulk, layout
     add_filter_commands(cmd, actions)
+    from .recovery_cli import add_recovery_commands  # replan, recovery settings, and the rest of pressure and recovery
+    add_recovery_commands(cmd, actions)
     return p
 
 

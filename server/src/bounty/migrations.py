@@ -378,11 +378,16 @@ def _pressure_foundation(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE users ADD COLUMN last_active TEXT")
 
 
+def _rescue(conn: sqlite3.Connection) -> None:
+    """P1: an overdue task in its rescue window gets one soft notice (recovery.py); this marks it sent."""
+    conn.execute("ALTER TABLE tasks ADD COLUMN overdue_noticed INTEGER NOT NULL DEFAULT 0")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
-                                                     _pressure_foundation]
+                                                     _pressure_foundation, _rescue]
 LATEST = len(STEPS)
 
 

@@ -124,6 +124,7 @@ label.inline { display: inline-flex; align-items: center; gap: .4rem; color: var
 .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: .7rem;
   color: var(--muted); text-decoration: none; position: relative; border: 0; background: none; border-radius: 0; min-height: var(--tap); }
 .tab.on { color: var(--accent); font-weight: 600; }
+.tab .count.calm { background: var(--card); color: var(--fg); box-shadow: 0 0 0 1px var(--muted); }
 .tab .count { position: absolute; top: 5px; left: calc(50% + 6px); background: var(--bad); color: var(--bad-fg); border-radius: 999px;
   font-size: .65rem; min-width: 16px; height: 16px; padding: 0 4px; display: grid; place-items: center; }
 .tab.add .ico { width: 26px; height: 26px; stroke-width: 2.2; }
@@ -701,3 +702,9 @@ body { overflow-x: clip; }
 .capture-points { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .capture-points .pts { width: 5rem; min-height: 32px; padding: .2rem .45rem; }
 @media (pointer: coarse) { .capture-points .pts { min-height: var(--tap); } }
+
+/* pressure and recovery: calm notices (no red), the re-plan sheet */
+.notice.calm { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .8rem; margin: .5rem 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
+.notice.calm p { margin: 0; flex: 1 1 12rem; }
+.replan .chips .chip { display: inline-flex; gap: .3rem; align-items: baseline; }

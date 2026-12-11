@@ -6,6 +6,8 @@ Those parts wait as a change request (pending -> approved | denied | cancelled |
 the same edit (title, notes, a stricter penalty, an earlier due time...) applies at once.
 
 A task is exposed while it is open, has a due time and a penalty, and the penalty hasn't been charged.
+Inside the task's rescue window (recovery.py: up to `rescueHours` after it fell due, the penalty not yet charged),
+moving its due time to a time still to come is a re-plan, not easing: it applies at once.
 Not covered: members without a reviewer, tasks without a penalty, the reviewer's own edits, and the first
 10 minutes of a task the member just made (typos). Spawned repeats and tasks the reviewer made get no grace.
 
@@ -101,7 +103,10 @@ def edit(store: Store, user: dict, task_id: int, data: dict) -> tuple[dict, dict
         if new < r["penalty"]:
             held["penalty"] = data["penalty"]
             parts.append(f"penalty {points(r['penalty']):g} → {points(new):g}")
-    if "due" in d and d["due"] != r["due"] and (d["due"] is None or parse_time(d["due"]) > parse_time(r["due"])):
+    from . import recovery
+    rescued = (recovery.in_rescue(store, r) and d.get("due") is not None and parse_time(d["due"]) > now())
+    if ("due" in d and d["due"] != r["due"] and not rescued
+            and (d["due"] is None or parse_time(d["due"]) > parse_time(r["due"]))):
         held["due"] = data["due"]
         parts.append(f"due {_local(store, r['user_id'], r['due'])} → {_local(store, r['user_id'], d['due'])}")
     if "rrule" in d and d["rrule"] != r["rrule"]:
