@@ -171,6 +171,17 @@ const b64ToBytes = (s) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
+// The Android app's version, and its update check (older apps have neither: show nothing).
+function appVersion() {
+  let v;
+  try { v = JSON.parse(window.BountyAndroid.appVersion?.() ?? "null"); } catch { v = null; }
+  if (!v) return "";
+  return h("span", { class: "row wrap" }, h("span", {}, `App version ${v.name}.`),
+    v.updates && window.BountyAndroid.checkForUpdate
+      ? h("button", { type: "button", class: "ghost", onclick: () => window.BountyAndroid.checkForUpdate() }, "Check for updates")
+      : "");
+}
+
 async function notifications(el) {
   const status = h("p", { class: "muted" });
   const btn = h("button", { type: "button", class: "ghost" }, "Enable notifications on this device");
@@ -184,7 +195,8 @@ async function notifications(el) {
       btn.hidden = true;
       if (window.BountyAndroid) {
         fill(status, "The Android app checks for notifications every 15 minutes. ",
-          h("button", { type: "button", class: "ghost", onclick: () => window.BountyAndroid.changeServer() }, "Change server"));
+          h("button", { type: "button", class: "ghost", onclick: () => window.BountyAndroid.changeServer() }, "Change server"),
+          appVersion());
       } else {
         status.textContent = "This browser can't receive push here. Web push needs HTTPS (Tailscale can provide it: tailscale serve) or localhost. ntfy works anywhere.";
       }

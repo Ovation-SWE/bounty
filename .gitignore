@@ -13,3 +13,6 @@ android/app/build/
 android/.kotlin/
 sdk/js/dist/
 .claude/worktrees/
+android/keystore.properties
+*.jks
+*.keystore

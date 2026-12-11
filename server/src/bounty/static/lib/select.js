@@ -1,4 +1,4 @@
-// Multi-select and the bulk bar. Long-press a row on a phone; shift-, cmd- or ctrl-click on a desktop, or `x` on
+// Multi-select and the bulk bar. Hold a row still and let go on a phone; shift-, cmd- or ctrl-click on a desktop, or `x` on
 // the focused row. While anything is selected a plain tap toggles rows instead of opening them; Esc clears.
 // Every bulk action is one POST /api/tasks/bulk: the server applies each task through its normal path and edits
 // that ease a penalty wait for the reviewer (the result says which).
@@ -183,38 +183,24 @@ function drawBar() {
 
 // --- gestures ------------------------------------------------------------------------------------------------
 
-let swallow = false;
+let swallowUntil = 0;
+/** A finger held still on a row and let go (lib/dnd.js): select it, and don't let the tap that follows open it. */
+export function pressSelect(id) {
+  swallowUntil = Date.now() + 500;
+  toggle(id, !sel.has(id));
+}
+
 export function initSelect() {
   // Clicks: modifier-click selects; while selecting, a tap toggles. Capture runs before the row's own handler.
+  // (On a phone, holding a row and letting go selects it: lib/dnd.js, which owns holds because holding then moving drags.)
   document.addEventListener("click", (e) => {
     const body = e.target.closest?.("#view .task[data-id] .body");
-    if (swallow) { swallow = false; if (body) { e.preventDefault(); e.stopPropagation(); } return; }
+    if (Date.now() < swallowUntil) { if (body) { e.preventDefault(); e.stopPropagation(); } return; }
     if (!body) return;
     const id = Number(body.closest(".task").dataset.id);
     if (e.shiftKey && last != null && selecting()) { e.preventDefault(); e.stopPropagation(); range(id); return; }
     if (e.shiftKey || e.metaKey || e.ctrlKey || selecting()) { e.preventDefault(); e.stopPropagation(); toggle(id); }
   }, true);
-
-  // Long-press on touch selects the row (and starts selecting).
-  let timer = 0, x0 = 0, y0 = 0;
-  document.addEventListener("touchstart", (e) => {
-    const li = e.target.closest?.("#view .task[data-id]");
-    if (!li || e.touches.length !== 1 || e.target.closest(".check, .fold")) return;
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      swallow = true;
-      toggle(Number(li.dataset.id), true);
-      navigator.vibrate?.(12);
-    }, 480);
-  }, { passive: true });
-  const cancel = () => clearTimeout(timer);
-  document.addEventListener("touchmove", (e) => {
-    if (Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > 8) cancel();
-  }, { passive: true });
-  document.addEventListener("touchend", cancel);
-  document.addEventListener("touchcancel", cancel);
-  document.addEventListener("contextmenu", (e) => { if (e.target.closest?.("#view .task[data-id]") && (selecting() || swallow)) e.preventDefault(); });
 }
 
 /** Rows in the same list as `li`, in order: for keyboard reordering. */

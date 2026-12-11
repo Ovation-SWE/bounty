@@ -1,6 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
+
+// The release key. Updates install over the old app only when both are signed with the same key, so CI and this
+// machine sign with one key: from the environment (CI, see .github/workflows/android.yml) or keystore.properties
+// (local, gitignored). With neither, release builds fall back to the debug key.
+val keyProps = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+}
+fun key(name: String, env: String): String? = System.getenv(env) ?: keyProps.getProperty(name)
+
+// Each build gets a larger versionCode (minutes since 1970), so an update always counts as newer.
+val code = (findProperty("versionCode") as String?)?.toInt() ?: (System.currentTimeMillis() / 60_000).toInt()
+val name = (findProperty("versionName") as String?) ?: "dev"
+// Where the app looks for updates: the latest GitHub release's assets (empty: no update checks).
+val updateUrl = (findProperty("updateUrl") as String?)
+    ?: "https://github.com/Ovation-SWE/bounty/releases/latest/download"
 
 android {
     namespace = "app.bounty"
@@ -10,15 +27,31 @@ android {
         applicationId = "app.bounty"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.currentTimeMillis() / 60_000).toInt()
-        versionName = "0.1"
+        versionCode = code
+        versionName = name
+        buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    signingConfigs {
+        val store = key("storeFile", "BOUNTY_KEYSTORE")
+        if (store != null) {
+            create("release") {
+                storeFile = file(store)
+                storePassword = key("storePassword", "BOUNTY_KEYSTORE_PASSWORD")
+                keyAlias = key("keyAlias", "BOUNTY_KEY_ALIAS")
+                keyPassword = key("keyPassword", "BOUNTY_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // A personal, sideloaded app: signed with the debug key so it installs as is.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

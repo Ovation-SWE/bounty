@@ -562,3 +562,142 @@ body.selecting .main-col { padding-bottom: calc(var(--tabbar) + env(safe-area-in
 @media (max-width: 639px) { .bulk-bar .bl { display: none; } .bulk-bar .spacer { display: none; } }
 dialog.pick .pick-list { list-style: none; padding: 0; margin: 0; max-height: 55vh; overflow-y: auto; }
 dialog.pick .pick-list button { width: 100%; justify-content: flex-start; border: 0; }
+
+/* --- gestures: tap-first pickers, cyclers on the row, the ball and the dock (pickers.js, dock.js, lib/dnd.js) --- */
+/* A task is something you pick up, not text: a long press must not select words or open the callout. */
+.task, .cal-chip, .chip, .dock, .drag-ghost, .drag-label, .clock, .cycler {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.task { -webkit-tap-highlight-color: transparent; }
+.task.lifted { transform: translateY(-2px); box-shadow: var(--shadow); z-index: 2; }
+/* nothing a drag draws may widen the page on a phone (it would zoom out and the dock would grow with it) */
+body { overflow-x: clip; }
+
+/* priority flag and points: click up, right-click down */
+.prio-btn, .pts-btn { flex: none; border: 0; background: transparent; padding: 0 .3rem; min-height: 32px; border-radius: 8px;
+  touch-action: none; color: var(--muted); }
+.prio-btn { width: 30px; opacity: .55; }
+.prio-btn:hover, .prio-btn:focus-visible, .task:hover .prio-btn { opacity: 1; }
+.prio-btn.p1 { color: var(--p1); opacity: 1; } .prio-btn.p2 { color: var(--p2); opacity: 1; } .prio-btn.p3 { color: var(--p3); opacity: 1; }
+.prio-btn.p1 .ico, .prio-btn.p2 .ico, .prio-btn.p3 .ico { fill: currentColor; }
+.pts-btn { color: var(--accent); }
+.pts-btn:hover, .prio-btn:hover { background: var(--bg2); }
+.bump { animation: bump .22s ease-out; }
+@keyframes bump { 40% { transform: scale(1.25); } }
+
+/* the ball */
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; margin: 0; list-style: none;
+  background: var(--card); border: 2px solid var(--accent-bg); border-radius: var(--radius); box-shadow: var(--shadow);
+  display: grid; place-items: center; overflow: hidden; width: 44px; height: 44px;
+  transition: width .18s ease-out, height .18s ease-out, border-radius .18s ease-out, transform .18s ease-out; }
+.drag-ghost.settled { transition: none; }
+.drag-ghost.ball { border-radius: 50%; background: var(--accent-bg); color: var(--accent-fg); }
+.drag-ghost.p1 { border-color: var(--p1); } .drag-ghost.p2 { border-color: var(--p2); } .drag-ghost.p3 { border-color: var(--p3); }
+.drag-ghost .ghost-title { grid-area: 1 / 1; padding: 0 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  font-weight: 550; transition: opacity .12s; }
+.drag-ghost .ball-pts { grid-area: 1 / 1; font-weight: 800; font-size: .85rem; opacity: 0; transition: opacity .12s; }
+.drag-ghost.ball .ghost-title { opacity: 0; } .drag-ghost.ball .ball-pts { opacity: 1; }
+.drag-label { position: fixed; left: 0; top: 0; z-index: 61; pointer-events: none; background: var(--fg); color: var(--bg);
+  padding: .3rem .6rem; border-radius: 8px; font-size: .82rem; font-weight: 600; max-width: min(320px, 70vw); box-shadow: var(--shadow); }
+.drag-label.idle { opacity: .7; font-weight: 400; }
+.task.nest-on { box-shadow: 0 0 0 2px var(--accent), inset 2.2rem 0 0 color-mix(in srgb, var(--accent) 14%, transparent); }
+.task.file-on { box-shadow: 0 0 0 2px dashed var(--focus); outline: 2px dashed var(--focus); }
+
+/* the dock: beside the list on a wide screen, the free half of a phone screen */
+.dock { position: fixed; z-index: 55; background: color-mix(in srgb, var(--card) 96%, transparent); border: 1px solid var(--line);
+  box-shadow: var(--shadow); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; flex-direction: column;
+  gap: .45rem; padding: .6rem; opacity: 0; transition: opacity .15s, transform .15s; overflow: hidden; }
+.dock.in { opacity: 1; transform: none; }
+.dock-row { display: flex; flex-wrap: wrap; gap: .3rem; }
+.dock-pad { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: .3rem; min-height: 40px; padding: .2rem .55rem;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font-size: .82rem; white-space: nowrap; }
+.dock-pad.drop-on { background: var(--accent-bg); color: var(--accent-fg); border-color: transparent; outline-color: transparent; transform: scale(1.06); }
+.dock-pad.armed { box-shadow: 0 0 0 2px var(--accent); font-weight: 700; }
+.dock-pad.on { background: var(--fg); color: var(--bg); }
+.dock-pad.good { color: var(--good); } .dock-pad.bad { color: var(--bad); }
+.dock-pad.good.drop-on { background: var(--good); color: #fff; } .dock-pad.bad.drop-on { background: var(--bad); color: var(--bad-fg); }
+.dock-pad.p1 .ico { color: var(--p1); fill: var(--p1); } .dock-pad.p2 .ico { color: var(--p2); fill: var(--p2); } .dock-pad.p3 .ico { color: var(--p3); fill: var(--p3); }
+.dock-pad.ghosty { border-style: dashed; color: var(--muted); }
+.dock-clock { display: grid; place-items: center; }
+.dock-clock .clock-face { width: min(190px, 30vh); }
+.dock-clock.drop-on { outline-color: transparent; }
+.dock-row.projects { max-height: 96px; overflow: hidden; }
+.dock-row.days { display: grid; grid-template-columns: repeat(3, 1fr); }
+.dock-pad.day { flex-direction: column; gap: 0; line-height: 1.1; padding: .25rem .2rem; }
+.dock-pad.day .dw { font-size: .72rem; color: var(--muted); }
+.dock-pad.day .dn { font-weight: 700; font-size: .95rem; }
+.dock-pad.day.drop-on .dw { color: inherit; }
+@media (min-width: 640px) {
+  .dock { top: 50%; right: 1rem; width: 320px; max-height: calc(100vh - 2rem); border-radius: 16px; transform: translate(12px, -50%); }
+  .dock.in { transform: translateY(-50%); }
+}
+@media (max-width: 639px) {
+  .dock { left: .5rem; right: .5rem; border-radius: 16px; max-height: 66vh; gap: .3rem; padding: .45rem; }
+  .dock.at-bottom { bottom: calc(.5rem + env(safe-area-inset-bottom)); transform: translateY(12px); }
+  .dock.at-top { top: calc(.5rem + env(safe-area-inset-top)); transform: translateY(-12px); }
+  .dock-pad { min-height: 38px; } /* drop targets, not taps: a little shorter so the whole dock fits */
+  .dock-row.days { grid-template-columns: repeat(5, 1fr); }
+  .dock-clock .clock-face { width: min(160px, 21vh); }
+}
+
+/* the clock */
+.clock { display: flex; flex-direction: column; align-items: center; gap: .25rem; margin: .4rem 0; border-radius: 12px; }
+.clock-face { width: 200px; max-width: 100%; height: auto; touch-action: none; cursor: pointer; }
+.clock-face .ring-pm { fill: var(--bg2); stroke: var(--line); }
+.clock-face .ring-am { fill: var(--card); stroke: var(--line); }
+.clock-face .ring-hub { fill: var(--bg2); }
+.clock-face .num { text-anchor: middle; fill: var(--fg); font-size: 13px; font-weight: 600; }
+.clock-face .num.am { font-size: 10px; fill: var(--muted); font-weight: 500; }
+.clock-face .band { text-anchor: middle; font-size: 8px; letter-spacing: .1em; fill: var(--muted); }
+.clock-face .hand { stroke: var(--accent-bg); stroke-width: 2.5; stroke-linecap: round; }
+.clock-face .knob { fill: var(--accent-bg); opacity: .85; }
+.clock-face .pin { fill: var(--accent-bg); }
+.clock-read { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* the detail pane's pickers */
+.pfields { display: grid; gap: .9rem; margin: .75rem 0; }
+.pfield-label { display: flex; align-items: baseline; gap: .5rem; font-size: .82rem; color: var(--muted); margin-bottom: .2rem; }
+.pick-chips { margin: 0; min-height: 0; gap: .3rem; }
+.chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+.chip.p1.on { background: var(--p1); border-color: var(--p1); color: #fff; }
+.chip.p2.on { background: var(--p2); border-color: var(--p2); color: #1b1300; }
+.chip.p3.on { background: var(--p3); border-color: var(--p3); color: #fff; }
+.chip .dot-color { margin-right: .3rem; }
+.chip.on .dot-color { box-shadow: 0 0 0 1.5px var(--bg); }
+.day-picker, .num-picker, .when-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.day-other, .when-exact, .num-exact { width: auto; min-height: 32px; padding: .2rem .45rem; font-size: .82rem; color: var(--muted); }
+.num-exact { width: 5.5rem; }
+.when-picker > .row { width: 100%; }
+.when-picker > .clock { width: 100%; }
+.repeat { gap: .35rem; }
+@media (pointer: coarse) {
+  .prio-btn, .pts-btn { min-height: var(--tap); min-width: 36px; }
+  .day-other, .when-exact, .num-exact { min-height: var(--tap); }
+}
+
+/* the dock's projects: pages of six, turned by holding the ball on an edge */
+.dock-projects { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; gap: .3rem; align-items: stretch; }
+.proj-edge { font-size: 1.3rem; font-weight: 700; padding: 0; color: var(--muted); }
+.proj-edge.off { visibility: hidden; }
+.proj-view { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: .25rem; }
+.proj-page { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
+.proj-page .dock-pad { min-width: 0; overflow: hidden; }
+.proj-page .dock-pad span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.proj-page.from-right { animation: from-right .2s ease-out; } .proj-page.from-left { animation: from-left .2s ease-out; }
+@keyframes from-right { from { transform: translateX(30%); opacity: 0; } }
+@keyframes from-left { from { transform: translateX(-30%); opacity: 0; } }
+.proj-dots { display: flex; justify-content: center; gap: 4px; min-height: 6px; }
+.proj-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.proj-dots span.on { background: var(--accent-bg); }
+@media (min-width: 640px) { .proj-page { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* many projects in the task pane: one row that scrolls sideways */
+.pick-chips.scroll-chips { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: .2rem; scrollbar-width: thin; }
+.pick-chips.scroll-chips .chip { flex: none; }
+
+/* quick add's points row, and a captured line's points chips in the inbox */
+.quick-points { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .25rem; }
+.task.capture { flex-wrap: wrap; padding: .25rem .5rem .5rem .75rem; }
+.task.capture .body { flex: 1 1 60%; }
+.capture-points { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.capture-points .pts { width: 5rem; min-height: 32px; padding: .2rem .45rem; }
+@media (pointer: coarse) { .capture-points .pts { min-height: var(--tap); } }

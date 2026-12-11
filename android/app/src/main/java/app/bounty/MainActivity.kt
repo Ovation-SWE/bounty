@@ -54,6 +54,9 @@ class MainActivity : ComponentActivity() {
         })
         askForNotifications()
         Notifier.schedule(this)
+        Updater.schedule(this)
+        if (intent?.getBooleanExtra(Updater.EXTRA_UPDATE, false) == true) Updater.checkNow(this)
+        else Updater.offerOnOpen(this)
         val server = Prefs.server(this)
         if (server == null) askForServer() else open(server, intent)
     }
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra(Updater.EXTRA_UPDATE, false)) Updater.checkNow(this)
         Prefs.server(this)?.let { open(it, intent) }
     }
 
@@ -155,6 +159,15 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun checkNow() = Notifier.checkNow(this@MainActivity)
+
+        /** The installed version, for Settings: {"name", "code", "updates"}. */
+        @JavascriptInterface
+        fun appVersion(): String = org.json.JSONObject()
+            .put("name", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE)
+            .put("updates", Updater.enabled).toString()
+
+        @JavascriptInterface
+        fun checkForUpdate() = runOnUiThread { Updater.checkNow(this@MainActivity) }
     }
 
     companion object {

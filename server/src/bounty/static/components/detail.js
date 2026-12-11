@@ -5,7 +5,8 @@
 import { get, post } from "../lib/api.js";
 import { canCheck, canUndo, complete, remove, save, undo } from "../lib/actions.js";
 import { byPosition, changed, projectById, projectTree, reviews, sectionsOf, state } from "../lib/store.js";
-import { $, add, ask, fill, fmtDuration, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
+import { $, add, ask, fill, fmtDuration, fmtPts, fmtTime, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
+import { DIFFICULTY, DURATIONS, PENALTIES, POINT_STEPS, atTime, chips, clockPicker, dayPicker, numberPicker, onDay, toggles } from "./pickers.js";
 import { remindersEditor } from "./reminders.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
@@ -74,7 +75,11 @@ export function refreshDetail() {
   const t = state.tasks.find((x) => x.id === showing.id);
   const pane = $("#detail");
   if (!t || pane.contains(document.activeElement) && document.activeElement.matches("input, textarea, select")) return;
+  // A tap on a chip saves and the pane redraws: put focus back on the same chip (same group, same text).
+  const a = pane.contains(document.activeElement) ? document.activeElement : null;
+  const key = a && [a.closest("[aria-label]")?.getAttribute("aria-label"), a.textContent];
   fill(pane, add(taskView(t), taskExtras(t)));
+  if (key) [...pane.querySelectorAll("button, [tabindex]")].find((x) => x.closest("[aria-label]")?.getAttribute("aria-label") === key[0] && x.textContent === key[1])?.focus();
 }
 
 function head(label, extra = null) {
@@ -116,48 +121,41 @@ function taskView(t, focus) {
   title.addEventListener("change", () => title.value.trim() && saveField("title", title.value.trim()));
   title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); title.blur(); } });
 
-  const due = h("input", { name: "due", type: "datetime-local", value: toLocalInput(t.due) });
-  due.addEventListener("change", () => saveField("due", fromLocalInput(due.value)));
-  const pts = h("input", { name: "points", type: "number", min: "0.01", step: "any", value: t.points, inputmode: "decimal" });
-  pts.addEventListener("change", () => Number(pts.value) > 0 && saveField("points", Number(pts.value)));
-  const pen = h("input", { name: "penalty", type: "number", min: "0", step: "any", value: t.penalty, inputmode: "decimal" });
-  pen.addEventListener("change", () => saveField("penalty", pen.value === "" ? null : Number(pen.value)));
-  const project = h("select", { name: "projectId" }, h("option", { value: "" }, "No project"),
-    projectTree().map(({ project: p, depth }) => h("option", { value: String(p.id) }, `${"– ".repeat(depth)}${p.name}`)));
-  project.value = t.projectId ? String(t.projectId) : "";
-  project.addEventListener("change", () => saveField("projectId", project.value ? Number(project.value) : null));
-  const section = h("select", { name: "sectionId", disabled: !t.projectId }, h("option", { value: "" }, "No section"),
-    sectionsOf(t.projectId).map((x) => h("option", { value: String(x.id) }, x.name)));
-  section.value = t.sectionId ? String(t.sectionId) : "";
-  section.addEventListener("change", () => saveField("sectionId", section.value ? Number(section.value) : null));
-  const parent = h("select", { name: "parentId" }, h("option", { value: "" }, "None (top level)"),
-    parentChoices(t).map((x) => h("option", { value: String(x.id) }, x.title)));
-  parent.value = t.parentId ? String(t.parentId) : "";
-  parent.addEventListener("change", () => saveField("parentId", parent.value ? Number(parent.value) : null));
-  const priority = h("select", { name: "priority" }, [1, 2, 3, 4].map((n) =>
-    h("option", { value: String(n) }, n === 4 ? "P4 (none)" : `P${n}${n === 1 ? " (highest)" : ""}`)));
-  priority.value = String(t.priority || 4);
-  priority.addEventListener("change", () => saveField("priority", Number(priority.value)));
-  const scheduled = h("input", { name: "scheduledAt", type: "datetime-local", value: toLocalInput(t.scheduledAt) });
-  scheduled.addEventListener("change", () => saveField("scheduledAt", fromLocalInput(scheduled.value)));
-  const duration = h("input", { name: "durationMin", type: "number", min: "0", max: "10080", step: "5", value: t.durationMin ?? "",
-    placeholder: "minutes", inputmode: "numeric" });
-  duration.addEventListener("change", () => saveField("durationMin", duration.value === "" ? null : Number(duration.value)));
-  const tags = h("input", { name: "tags", value: t.tags.join(" "), placeholder: "home quick", autocomplete: "off" });
-  tags.addEventListener("change", () => saveField("tags", tags.value));
   const notes = h("textarea", { name: "notes", rows: 4, placeholder: "Notes" });
   notes.value = t.notes;
   notes.addEventListener("change", () => saveField("notes", notes.value));
   const repeat = repeatPicker(t.repeat, {
-    dueOf: () => fromLocalInput(due.value),
+    dueOf: () => t.due,
     onChange: (r) => (r instanceof Error ? toast(r.message) : saveField("repeat", r)),
   });
+  const prio = chips("Priority", [[1, "P1", { cls: "p1" }], [2, "P2", { cls: "p2" }], [3, "P3", { cls: "p3" }], [4, "None"]],
+    t.priority || 4, (v) => saveField("priority", v));
+  const project = chips("Project", [[null, "Inbox"], ...projectTree().map(({ project: p, depth }) =>
+    [p.id, `${depth ? "› ".repeat(depth) : ""}${p.name}`, { dot: p.color ? `c-${p.color}` : "" }])],
+  t.projectId || null, (v) => saveField("projectId", v), { cls: "scroll-chips" }); // many projects scroll sideways
+  const secs = sectionsOf(t.projectId);
+  const section = t.projectId && secs.length ? chips("Section", [[null, "None"], ...secs.map((x) => [x.id, x.name])],
+    t.sectionId || null, (v) => saveField("sectionId", v)) : h("span", { class: "muted small" }, t.projectId ? "This project has no sections." : "Pick a project first.");
+  const parent = h("select", { name: "parentId", "aria-label": "Sub-task of" }, h("option", { value: "" }, "None (top level)"),
+    parentChoices(t).map((x) => h("option", { value: String(x.id) }, x.title)));
+  parent.value = t.parentId ? String(t.parentId) : "";
+  parent.addEventListener("change", () => saveField("parentId", parent.value ? Number(parent.value) : null));
 
   add(wrap, title,
-    h("div", { class: "fields" },
-      field("Due (deadline)", due), field("Points", pts), field("Penalty if missed", pen), field("Priority", priority),
-      field("Repeat", repeat, "wide"), field("Planned for", scheduled), field("Takes (minutes)", duration),
-      field("Project", project), field("Section", section), field("Sub-task of", parent), field("Labels", tags)),
+    h("div", { class: "pfields" },
+      pfield("Due (deadline)", whenPicker(t, "due", "Deadline", "No deadline", saveField)),
+      pfield("Points", numberPicker("Points", t.points, POINT_STEPS, (v) => v > 0 && saveField("points", v), { min: 0.01 }),
+        `${DIFFICULTY(t.points)}`),
+      pfield("Penalty if missed", numberPicker("Penalty if missed", t.penalty || null, PENALTIES, (v) => saveField("penalty", v), { allowNone: true })),
+      pfield("Priority", prio),
+      pfield("Repeat", repeat),
+      pfield("Planned for", whenPicker(t, "scheduledAt", "Planned", "Not planned", saveField)),
+      pfield("Takes", numberPicker("Takes", t.durationMin ?? null, DURATIONS, (v) => saveField("durationMin", v),
+        { allowNone: true, fmt: fmtDuration, unit: "minutes" })),
+      pfield("Project", project),
+      pfield("Section", section),
+      pfield("Sub-task of", parent, "· or drop it on a task in a list"),
+      pfield("Labels", labelPicker(t, saveField))),
     notes,
     moveButtons(t),
     remindersEditor(t),
@@ -171,6 +169,51 @@ function taskView(t, focus) {
     state.account.hasPartner ? h("p", { class: "muted small" }, `Easing a penalty, moving the due time later or deleting goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null);
   if (focus === "title") title.focus();
   return wrap;
+}
+
+/** A field in the pane: its name, its picker and maybe a hint. */
+function pfield(label, picker, hint = null) {
+  return h("div", { class: "pfield" }, h("div", { class: "pfield-label" }, h("span", {}, label), hint ? h("span", { class: "muted small" }, hint) : null), picker);
+}
+
+let clockOpen = null; // which field's clock is showing, kept while the pane redraws after a save
+
+/** A date-time by taps: day chips, then a time on an analog clock (shown by the time chip), or typed exactly. */
+function whenPicker(t, field, label, none, saveField) {
+  const iso = t[field];
+  const set = (d) => saveField(field, d ? d.toISOString() : null);
+  const days = dayPicker(label, iso, (k) => set(k ? onDay(iso, new Date(`${k}T00:00`)) : null), { none, other: false });
+  const clock = clockPicker(`${label}: time`, iso ? new Date(iso) : null, (hh, mm) => set(atTime(iso, hh, mm)));
+  clock.hidden = clockOpen !== field;
+  const timeBtn = h("button", { type: "button", class: `chip time-chip${clockOpen === field ? " on" : ""}`, "aria-expanded": String(clockOpen === field),
+    onclick: () => {
+      clockOpen = clock.hidden ? field : null;
+      clock.hidden = !clock.hidden;
+      timeBtn.setAttribute("aria-expanded", String(!clock.hidden));
+      timeBtn.classList.toggle("on", !clock.hidden);
+      if (!clock.hidden) clock.focus();
+    } }, icon("clock", "ico sm"), iso ? fmtTime(new Date(iso)) : "Time");
+  const exact = h("input", { name: field, type: "datetime-local", value: toLocalInput(iso), class: "when-exact", "aria-label": `${label}, exact date and time` });
+  exact.addEventListener("change", () => saveField(field, fromLocalInput(exact.value)));
+  return h("div", { class: "when-picker" }, days, h("div", { class: "row wrap tight" }, timeBtn, exact), clock);
+}
+
+/** Labels as toggles: every label you have, plus a new one. */
+function labelPicker(t, saveField) {
+  const on = new Set(t.tags);
+  const names = [...new Set([...state.structure.labels.map((l) => l.name), ...t.tags])];
+  const sendTags = () => saveField("tags", [...on].join(" "));
+  const box = toggles("Labels", names.map((n) => [n, `#${n}`]), (n) => on.has(n), (n, yes) => {
+    if (yes) on.add(n); else on.delete(n);
+    sendTags();
+  });
+  box.append(h("button", { type: "button", class: "chip dashed", onclick: run(async () => {
+    const name = await ask({ title: "New label", input: "Name, no spaces", ok: "Add" });
+    if (!name || !name.trim()) return;
+    on.add(name.trim().replace(/\s+/g, "-"));
+    sendTags();
+  }) }, icon("plus", "ico sm"), " New"));
+  return box;
 }
 
 function sectionName(t) {
@@ -201,9 +244,11 @@ function moveButtons(t) {
   if (sibs.length < 2 || i < 0) return null;
   const go = (to) => run(async () => { await post(`/api/tasks/${t.id}/move`, { index: to }); await changed(); });
   const where = projectById(t.projectId)?.name || "this list";
-  return h("div", { class: "row" }, h("span", { class: "muted small grow" }, `Order in ${where}`),
-    h("button", { type: "button", class: "ghost small", disabled: i === 0, onclick: go(i - 1) }, "Move up"),
-    h("button", { type: "button", class: "ghost small", disabled: i === sibs.length - 1, onclick: go(i + 1) }, "Move down"));
+  return h("div", { class: "row wrap" }, h("span", { class: "muted small grow" }, `Order in ${where} (or drag it in the list)`),
+    h("button", { type: "button", class: "ghost small", disabled: i === 0, onclick: go(0) }, "Top"),
+    h("button", { type: "button", class: "ghost small", disabled: i === 0, onclick: go(i - 1) }, "Up"),
+    h("button", { type: "button", class: "ghost small", disabled: i === sibs.length - 1, onclick: go(i + 1) }, "Down"),
+    h("button", { type: "button", class: "ghost small", disabled: i === sibs.length - 1, onclick: go(sibs.length - 1) }, "Bottom"));
 }
 
 function fact(label, value) {

@@ -68,3 +68,33 @@ def test_odd_words_stay_in_the_title():
 def test_no_timezone_means_utc():
     r = parse_line("x tomorrow 9am", NOW, None)
     assert r["due"] == "2026-12-09T09:00:00+00:00"
+
+
+def test_natural_points_penalty_priority():
+    for text in ("read 10 points", "read for 10 points", "read worth 10 pts", "read 10points", "read 10 p"):
+        r = p(text)
+        assert (r["points"], r["title"]) == (10, "read"), text
+    r = p("pay rent penalty of 5 high priority 20 points")
+    assert (r["penalty"], r["priority"], r["points"], r["title"]) == (5, 2, 20, "pay rent")
+    assert p("x 3 penalty")["penalty"] == 3 and p("x priority 1")["priority"] == 1 and p("x priority urgent")["priority"] == 1
+
+
+def test_natural_project_section_label():
+    r = p("fix sink in project Home section kitchen label diy tag quick")
+    assert (r["project"], r["section"], r["tags"], r["title"]) == ("Home", "kitchen", ["diy", "quick"], "fix sink")
+    assert p("my project")["project"] is None and p("my project")["title"] == "my project"
+
+
+def test_natural_days_and_times():
+    assert local(p("call mom tomorrow at 9 am")) == datetime(2026, 12, 9, 9, tzinfo=DEN)
+    assert p("call mom tomorrow at 9 am")["title"] == "call mom"
+    assert local(p("x tmrw morning")) == datetime(2026, 12, 9, 9, tzinfo=DEN)
+    assert local(p("x tonight")) == datetime(2026, 12, 8, 20, tzinfo=DEN)
+    assert local(p("x on fri at 6pm")) == datetime(2026, 12, 11, 18, tzinfo=DEN)
+    assert local(p("x next week")).date() == datetime(2026, 12, 14).date()  # the coming Monday
+    assert local(p("x this weekend")).date() == datetime(2026, 12, 12).date()
+    assert p("walk in 2 hours")["due"] == "2026-12-08T22:00:00+00:00"
+    assert local(p("x in a week")).date() == datetime(2026, 12, 15).date()
+    assert p("x every weekday 7am")["repeat"] == "weekly:MO,TU,WE,TH,FR"
+    assert p("x everyday")["repeat"] == "daily"
+    assert p("stand by me")["title"] == "stand by me" and p("in the morning")["due"] is None

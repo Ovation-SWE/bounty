@@ -31,8 +31,10 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Capture from anywhere: press `q` or `c` in the web app (Ctrl/Cmd+K opens search and commands), use the installed app's "Capture" shortcut, or on Android share text to Bounty or use the launcher shortcut. Offline captures queue on the device and sync later without duplicates.
 - Filters in a Todoist-style language, run on the server: `today | overdue`, `@Work & p1`, `#errand & next 7 days`, `!subtask & no date`, `points > 10`, `search: passport`, with `&`, `|`, `!`, parentheses, and `,` for several lists at once. Projects are `@project` (`@@project` with its sub-projects) and labels `#label`, the same as in one-line capture (Todoist has them the other way round). Save a filter with a name, colour and favourite; favourites sit in the sidebar. `bounty filter run 'today | overdue'`.
 - Search over task titles, notes and comments (SQLite FTS5): `/` in the web app, or `bounty search passport`.
-- Each project and saved filter is a list, a board (columns are sections, or a filter's groups, or priorities) or a calendar (month or week); the choice is kept on the server. On a desktop, drag tasks to reorder them, onto a column or section, onto a project in the sidebar, or onto a calendar day. Select several (shift/cmd-click or `x`; long-press on a phone) to complete, reschedule, move, prioritise, label or delete them at once (`bounty bulk`). Edits that ease a penalty still go to your reviewer.
-- One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. A line without points waits in an inbox until you set them. See [Quick capture](#quick-capture).
+- Each project and saved filter is a list, a board (columns are sections, or a filter's groups, or priorities) or a calendar (month or week); the choice is kept on the server. Drag tasks to reorder them, onto a column or section, onto a project in the sidebar, or onto a calendar day; drop one across the middle of another to make it a sub-task.
+- Most of a task is set without typing. Drag a task (with a mouse; on a phone hold it a moment, then move, or swipe it left) and it turns into a ball, and a dock of targets opens: finish, open, delete, a priority, a project, the next eight days and an analog clock (the angle is the time; inner ring AM, outer PM). Hover a day for a moment and it sticks, then carry on to the clock to set day and time in one drag; the Deadline / Plan for switch picks which date it sets. On each row the flag and the points are cyclers: click (tap) to raise the priority or step the points up an effort scale (1, 2, 3, 5, 8, 13, 20, 30, 50), right-click (shift-click, or flick down on a phone) to lower; both wrap around. In the task pane, dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for typing. Files dragged from the computer onto a row are attached to it.
+- Select several (shift/cmd-click or `x`; on a phone, hold a task and let go) to complete, reschedule, move, prioritise, label or delete them at once (`bounty bulk`). Edits that ease a penalty still go to your reviewer.
+- One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. Natural phrasing works too: `call mom tomorrow at 6 pm 10 points project home`. Everything you add lands in the Inbox unless you name a project; a line without points waits there, with a row of points to tap. **All tasks** shows every open task and every line still without points together, grouped by project, date or points. See [Quick capture](#quick-capture).
 
 **Points**
 - An append-only ledger: earn, revoke, penalty, spend and adjust. The balance is the sum, and mistakes are fixed with new entries.
@@ -64,17 +66,18 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 ## Quick capture
 
-Press + (or `q`) and type a line (or `bounty inbox add ...`). A word counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI.
+Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI. A row of points (1 to 50) under the line writes the points for you.
 
 | Write | Meaning |
 |---|---|
-| `40p`, `40pts` | points. A line with points becomes a task right away; without them it waits in the inbox. |
-| `!8` | penalty if missed |
-| `#label`, `@project`, `/section` | labels, a project and a section of it (made if new; names match ignoring case) |
-| `p1`, `p2`, `p3`, `p4` | priority (p1 highest; p4, the default, is none) |
-| `6pm`, `6:30pm`, `18:00`, `noon` | time of day (default 23:59) |
-| `today`, `tomorrow`, `fri`, `2026-12-24`, `12/24`, `+2h` | when. A weekday means the next one. |
-| `daily`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
+| `40p`, `40pts`, `40 points`, `for 40 points`, `worth 40 pts` | points. A line with points becomes a task right away; without them it waits in the Inbox for its points. |
+| `!8`, `penalty 8`, `penalty of 8`, `8 penalty` | penalty if missed |
+| `#label`, `@project`, `/section`; `label x`, `tag x`, `project x`, `in project x`, `section x` | labels, a project and a section of it (made if new; names match ignoring case; one word). Without a project a task goes to the Inbox. |
+| `p1`…`p4`, `priority 2`, `priority high`, `high priority` | priority (p1 or urgent highest; p4, low or none, the default) |
+| `6pm`, `6 pm`, `at 6:30pm`, `18:00`, `noon`, `midnight` | time of day (default 23:59) |
+| `today`, `tomorrow`, `tmrw`, `fri`, `on fri`, `by fri`, `next fri`, `2026-12-24`, `12/24`, `+2h`, `in 2 hours`, `in 3 days`, `in a week` | when. A weekday means the next one. |
+| `tonight`, `tomorrow morning` (`afternoon`, `evening`, `night`), `next week`, `this weekend` | 8pm today; 9am, 3pm, 6pm, 8pm on that day; the coming Monday; the coming Saturday |
+| `daily`, `everyday`, `every weekday`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
 | `mon wed fri` | two or more weekdays repeat weekly on those days |
 
 Times are read in your timezone setting. To keep a line exactly as typed, use `bounty inbox add --literal`.
@@ -215,7 +218,9 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 - **Android app:** checks every 15 minutes, using your login. Reminders have Complete and Snooze buttons. It also fires place reminders (see [Reminders](#reminders)).
 - **From the CLI:** `bounty notify ls` shows your latest notifications; `bounty notify test` sends one.
 
-**Android.** `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`), then install `app/build/outputs/apk/release/app-release.apk`. It asks for your server's address once.
+**Android.** Install `bounty.apk` from the [latest release](https://github.com/Ovation-SWE/bounty/releases/latest) (allow your browser or file manager to install apps when Android asks). It asks for your server's address once. After that it **updates itself**: every push to `main` that changes `android/` builds a new release (`.github/workflows/android.yml`), and the app checks for one every 6 hours and when you open it. It offers the update in a notification and a dialog; **Settings › This device › Check for updates** checks now. The first update asks you to allow installs from Bounty, then shows Android's confirm screen (and maybe a Play Protect prompt: "Install without scanning" is under "More details"). On Android 12 and later, updates after that install without a tap. Bounty restarts after an update; your data lives on your server.
+
+Updates only install over an app signed with the same key. CI signs with the release key in the repository secrets `ANDROID_KEYSTORE_B64` (the keystore, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. To build the same app locally, put that key's details in `android/keystore.properties` (gitignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and run `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`). Without it, local builds are signed with your debug key and can't update a release build, or be updated by one. Back the keystore up: lose it and every phone has to uninstall and reinstall once.
 
 ## The CLI
 

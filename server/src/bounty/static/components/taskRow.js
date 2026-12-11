@@ -1,11 +1,16 @@
 // One task in a list. Tap the circle to finish, tap the row to open it.
-// On touch: swipe right to finish, swipe left to reschedule.
+// On touch: swipe right to finish; swipe left and the task turns into a ball you drop on a day, the clock, a
+// priority or a project (lib/dnd.js). Hold it still to pick it up the same way (or let go to select it).
+// The flag and the points on the row are cyclers: click or tap steps up (priority up, points to the next step of
+// the effort scale), right-click, shift-click or a flick down steps down, and both wrap around at the ends.
 
-import { RESCHEDULE, canCheck, canUndo, complete, reschedule, undo } from "../lib/actions.js";
+import { RESCHEDULE, canCheck, canUndo, complete, reschedule, save, undo } from "../lib/actions.js";
+import { liftFromSwipe } from "../lib/dnd.js";
 import { isSelected } from "../lib/select.js";
 import { state } from "../lib/store.js";
-import { dayDiff, fmtDuration, fmtPts, fmtTime, fmtWhen, h, icon, repeatText, run } from "../lib/ui.js";
+import { dayDiff, fmtDuration, fmtPts, fmtTime, fmtWhen, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
+import { DIFFICULTY, PRIORITY_NAMES, cycler, pointsDown, pointsUp, priorityDown, priorityUp, settle } from "./pickers.js";
 
 /** `when`: "time" shows only the clock time (a list already grouped by day), "full" the day and time.
  *  `fold`: a button that shows or hides the task's sub-tasks (see views/common.js). `project`: show the project. */
@@ -41,10 +46,39 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     h("span", { class: "title" }, t.title), meta.childElementCount ? [sr(", "), meta] : null,
     isSelected(t.id) ? h("span", { class: "sr-only sel-note" }, ", selected") : null);
   const li = h("li", { class: `task ${t.status}${t.overdue ? " overdue" : ""}${isSelected(t.id) ? " selected" : ""}`, id: `task-${t.id}`, dataset: { id: t.id } },
-    fold, check, body, h("span", { class: "reward" }, fmtPts(t.points), sr(" points")));
+    fold, check, body, ...(checkable ? cyclers(t, check) : [h("span", { class: "reward" }, fmtPts(t.points), sr(" points"))]));
   if (checkable) swipe(li, t);
   return li;
 }
+
+// --- priority and points, a click away -----------------------------------------------------------------
+
+/** The flag (priority) and the points (difficulty) buttons. Quick clicks show at once and save once they stop. */
+function cyclers(t, check) {
+  let prio = t.priority || 4, pts = t.points;
+  const flag = h("button", { type: "button", class: `prio-btn p${prio}`, "aria-label": "Priority" }, icon("flag", "ico sm"));
+  const reward = h("button", { type: "button", class: "reward pts-btn" });
+  const showFlag = () => {
+    flag.className = `prio-btn cycler p${prio}`;
+    flag.setAttribute("aria-label", `Priority of ${t.title}: ${PRIORITY_NAMES[prio]}. Click to raise, right-click to lower.`);
+    flag.title = `${PRIORITY_NAMES[prio]} · click ↑ · right-click ↓`;
+    check.className = check.className.replace(/ p\d/g, "") + (prio < 4 ? ` p${prio}` : "");
+  };
+  const showPts = () => {
+    reward.replaceChildren(fmtPts(pts), sr(" points"));
+    reward.setAttribute("aria-label", `${fmtPts(pts)} points (${DIFFICULTY(pts)}) for ${t.title}. Click for more, right-click for fewer.`);
+    reward.title = `${DIFFICULTY(pts)} · click ↑ · right-click ↓`;
+  };
+  const savePrio = settle(() => prio !== t.priority && save(t, { priority: prio }, { quiet: true }).catch((e) => toastErr(e)));
+  const savePts = settle(() => pts !== t.points && save(t, { points: pts }, { quiet: true }).catch((e) => toastErr(e)));
+  cycler(flag, (dir) => { prio = dir > 0 ? priorityUp(prio) : priorityDown(prio); showFlag(); bump(flag); savePrio(); });
+  cycler(reward, (dir) => { pts = dir > 0 ? pointsUp(pts) : pointsDown(pts); showPts(); bump(reward); savePts(); });
+  showFlag(); showPts();
+  return [flag, reward];
+}
+
+const bump = (el) => { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); };
+const toastErr = (e) => toast(e.message);
 
 // --- swipe -------------------------------------------------------------------------------------------
 
@@ -56,6 +90,11 @@ function swipe(li, t) {
   }, { passive: true });
   li.addEventListener("touchmove", (e) => {
     if (!active) return;
+    if (li.classList.contains("lifted") || document.body.classList.contains("is-dragging")) {
+      // held and picked up (lib/dnd.js): the drag owns this touch now, not the swipe
+      active = false; dx = 0; li.style.transform = ""; delete li.dataset.swipe;
+      return;
+    }
     const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
     if (!locked) {
       if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { active = false; return; } // a scroll
@@ -63,6 +102,13 @@ function swipe(li, t) {
       locked = true;
     }
     dx = mx;
+    if (dx < -56) { // far enough to the left: the row lets go and becomes the ball under the finger
+      active = false;
+      li.style.transform = "";
+      delete li.dataset.swipe;
+      liftFromSwipe(li, e.touches[0].clientX, e.touches[0].clientY);
+      return;
+    }
     li.style.transform = `translateX(${dx}px)`;
     li.dataset.swipe = dx > 0 ? "done" : "later";
   }, { passive: true });
@@ -73,7 +119,6 @@ function swipe(li, t) {
     delete li.dataset.swipe;
     const w = li.offsetWidth * 0.3;
     if (dx > w) run(() => complete(t))();
-    else if (dx < -w) laterMenu(li, t);
   };
   li.addEventListener("touchend", end);
   li.addEventListener("touchcancel", end);
