@@ -5,6 +5,7 @@
 import { del, get, post } from "../lib/api.js";
 import { state } from "../lib/store.js";
 import { fill, fmtWhen, fromLocalInput, h, icon, run, toast } from "../lib/ui.js";
+import { chips } from "./pickers.js";
 
 const PRESETS = [
   ["at", "At a time…"], ["rel:0", "When it's due"], ["rel:10", "10 min before"], ["rel:30", "30 min before"],
@@ -54,7 +55,8 @@ export function remindersEditor(t) {
   if (!mine) return box;
 
   // --- add ---
-  const preset = h("select", { "aria-label": "New reminder" }, ...PRESETS.map(([v, l]) => h("option", { value: v }, l)));
+  // One tap adds a "before it's due" reminder; the other kinds open their few fields and an Add button.
+  const preset = { value: "" };
   const at = h("input", { type: "datetime-local", "aria-label": "Remind at" });
   const repeat = h("select", { "aria-label": "Repeat reminder" }, ...REPEATS.map(([v, l]) => h("option", { value: v }, l)));
   const n = h("input", { type: "number", min: "0", value: "2", class: "pts", "aria-label": "How long before" });
@@ -83,12 +85,12 @@ export function remindersEditor(t) {
 
   const sync = () => {
     const v = preset.value;
+    addBtn.hidden = !["at", "custom", "place"].includes(v);
     atRow.hidden = v !== "at";
     customRow.hidden = v !== "custom";
     placeRow.hidden = v !== "place";
     noDue.hidden = !(v.startsWith("rel:") || v === "custom") || Boolean(t.due);
   };
-  preset.addEventListener("change", sync);
 
   const body = () => {
     const v = preset.value;
@@ -102,15 +104,25 @@ export function remindersEditor(t) {
     return { kind: "location", lat: Number(lat.value), lng: Number(lng.value), radiusM: Number(radius.value) || 150,
       trigger: trigger.value, placeName: place.value.trim() };
   };
-  const addBtn = h("button", { type: "button", class: "ghost", onclick: run(async () => {
+  const addBtn = h("button", { type: "button", class: "ghost", onclick: run(() => addIt()) }, icon("plus", "ico sm"), " Add");
+  async function addIt() {
     const b = body();
     await post(`/api/tasks/${t.id}/reminders`, { ...b, idem_key: crypto.randomUUID?.() || String(Date.now() + Math.random()) });
     toast("Reminder added");
     if (b.kind === "location") window.BountyAndroid?.checkNow?.(); // in the Android app: set the geofence now
     await load();
-  }) }, icon("plus", "ico sm"), " Add");
+  }
+  const quick = chips("Add a reminder", [...PRESETS.map(([v, l]) => [v, l.replace("Custom, before it's due…", "Custom…").replace("At a place (Android)…", "At a place…")])],
+    "", run(async (v) => {
+      preset.value = v;
+      sync();
+      if (!v.startsWith("rel:")) return;
+      if (!t.due) return; // noDue says why
+      await addIt();
+      preset.value = ""; quick.set(""); sync();
+    }));
 
-  box.append(h("div", { class: "row wrap" }, preset, addBtn), atRow, customRow, placeRow, noDue);
+  box.append(quick, atRow, customRow, placeRow, noDue, h("div", { class: "row" }, addBtn));
   sync();
   return box;
 }

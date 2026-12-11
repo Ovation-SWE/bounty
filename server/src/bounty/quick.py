@@ -2,16 +2,21 @@
 
 Plain rules, no guessing. A word is taken only when it matches one of these exactly (any case):
 
-    40p  40pt  40pts      points
-    !8                    penalty if missed
+    40p  40pt  40pts      points; also "40 points", "40 pts", "for 40 points", "worth 40 points"
+    !8                    penalty if missed; also "penalty 8", "penalty of 8", "8 penalty"
     #label  @project      labels (any number) and a project (one); a new name makes a new one
-    /section              a section of that project (one)
-    p1  p2  p3  p4        priority (p1 highest; p4, the default, is none)
-    6pm  6:30pm  18:00  noon          time of day (default 23:59, like the CLI)
-    today  tomorrow  mon..sun  monday..sunday   a day; a weekday means the next one
+                          also "label home", "tag home", "project work", "in project work" (one word)
+    /section              a section of that project (one); also "section errands"
+    p1  p2  p3  p4        priority (p1 highest; p4, the default, is none); also "priority 2", "priority high",
+                          "high priority" (urgent 1, high 2, medium 3, low 4)
+    6pm  6:30pm  18:00  noon  midnight   time of day (default 23:59, like the CLI); also "6 pm", "at 6pm"
+    today  tomorrow  tmrw  mon..sun  monday..sunday   a day; a weekday means the next one ("on fri", "by fri",
+                          "next fri" too); "tonight" is today at 8pm; "morning" 9am, "afternoon" 3pm,
+                          "evening" 6pm, "night" 8pm right after a day ("tomorrow morning")
+    next week  this weekend   the coming Monday, the coming Saturday
     2026-12-24  12/24     a date (M/D rolls to next year once it has passed)
-    +30m  +2h  +3d        from now
-    daily  weekly  monthly  every day  every 2 days  every mon  every:2  weekly:MO,WE  monthly:15
+    +30m  +2h  +3d        from now; also "in 30 minutes", "in 2 hours", "in 3 days", "in a week"
+    daily  weekly  monthly  every day  everyday  every weekday  every 2 days  every mon  every:2  weekly:MO,WE
     mon wed fri           two or more weekdays repeat weekly on those days
 
 Whatever is left is the title. Everything is read in the member's timezone and returned as UTC.
@@ -32,7 +37,14 @@ for i, names in enumerate([("mon", "monday"), ("tue", "tues", "tuesday"), ("wed"
     for n in names:
         WEEKDAYS[n] = i
 
-PTS = re.compile(r"^(\d+(?:\.\d+)?)(?:p|pt|pts)$")
+PTS = re.compile(r"^(\d+(?:\.\d+)?)(?:p|pt|pts|point|points)$")
+NUM = re.compile(r"^\d+(?:\.\d+)?$")
+NAME = re.compile(r"^[\w-]+$")
+POINT_WORDS = {"p", "pt", "pts", "point", "points"}
+PRIORITY_WORDS = {"urgent": 1, "high": 2, "medium": 3, "normal": 4, "low": 4, "none": 4}
+PART_OF_DAY = {"morning": time(9), "afternoon": time(15), "evening": time(18), "night": time(20)}
+UNITS = {"min": "minutes", "mins": "minutes", "minute": "minutes", "minutes": "minutes", "hr": "hours", "hrs": "hours",
+         "hour": "hours", "hours": "hours", "day": "days", "days": "days", "week": "weeks", "weeks": "weeks"}
 PEN = re.compile(r"^!(\d+(?:\.\d+)?)$")
 TAG = re.compile(r"^#([\w-]+)$")
 PROJ = re.compile(r"^@([\w-]+)$")
@@ -50,6 +62,8 @@ EVERY_N = re.compile(r"^(\d{1,3})$")
 def _clock(tok: str) -> time | None:
     if tok == "noon":
         return time(12)
+    if tok == "midnight":
+        return time(0)
     if m := T12.match(tok):
         h, mi = int(m[1]), int(m[2] or 0)
         if 1 <= h <= 12 and mi < 60:
@@ -90,9 +104,119 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
             used[i] = True
         recognized.append(" ".join(toks[i] for i in idx))
 
+    def word(j: int) -> str:
+        return low[j].rstrip(".;:!?") if 0 <= j < len(toks) and not used[j] else ""
+
+    def is_day(w: str) -> bool:
+        return w in WEEKDAYS or w in ("today", "tomorrow", "tmrw", "tmr") or bool(ISO_DATE.match(w) or M_D.match(w))
+
+    day_at = -2  # where the last day word was, so "tomorrow morning" can read "morning"
     i = 0
     while i < len(toks):
         t = low[i]
+        nx, nx2 = word(i + 1), word(i + 2)
+        before = word(i - 1)
+        # --- natural phrases (two or three words) ---
+        if NUM.match(t) and nx in POINT_WORDS and out["points"] is None and float(t) > 0:
+            out["points"] = float(t)  # "10 points", "for 10 points", "worth 10 pts"
+            take(*([i - 1] if before in ("for", "worth") else []), i, i + 1)
+            i += 2
+            continue
+        if t == "penalty" and out["penalty"] is None and (NUM.match(nx) or (nx == "of" and NUM.match(nx2))):
+            n = 2 if NUM.match(nx) else 3
+            out["penalty"] = float(low[i + n - 1])
+            take(*range(i, i + n))
+            i += n
+            continue
+        if NUM.match(t) and nx == "penalty" and out["penalty"] is None:
+            out["penalty"] = float(t)
+            take(i, i + 1)
+            i += 2
+            continue
+        if t in ("project", "proj") and out["project"] is None and NAME.match(toks[i + 1].rstrip(",.;") if nx else ""):
+            out["project"] = toks[i + 1].rstrip(",.;")  # "project work", "in project work"
+            take(*([i - 1] if before in ("in", "to", "into", "for", "under") else []), i, i + 1)
+            i += 2
+            continue
+        if t == "section" and out["section"] is None and nx and NAME.match(toks[i + 1].rstrip(",.;")):
+            out["section"] = toks[i + 1].rstrip(",.;")
+            take(*([i - 1] if before in ("in", "to", "into", "under") else []), i, i + 1)
+            i += 2
+            continue
+        if t in ("label", "tag") and nx and NAME.match(toks[i + 1].rstrip(",.;")):
+            out["tags"].append(toks[i + 1].rstrip(",.;"))
+            take(i, i + 1)
+            i += 2
+            continue
+        if t == "priority" and out["priority"] is None and (nx in PRIORITY_WORDS or nx in ("1", "2", "3", "4")):
+            out["priority"] = PRIORITY_WORDS.get(nx) or int(nx)
+            take(i, i + 1)
+            i += 2
+            continue
+        if t in PRIORITY_WORDS and nx == "priority" and out["priority"] is None:
+            out["priority"] = PRIORITY_WORDS[t]
+            take(i, i + 1)
+            i += 2
+            continue
+        if NUM.match(t) and "." not in t and nx in ("am", "pm") and clock is None and (c := _clock(t + nx)):
+            clock = c  # "6 pm"
+            take(*([i - 1] if before == "at" else []), i, i + 1)
+            i += 2
+            continue
+        if t in ("at", "on", "by") and (_clock(nx) or is_day(nx) or (NUM.match(nx) and nx2 in ("am", "pm"))):
+            used[i] = True  # "at 6pm", "on fri", "by tomorrow": the next word is read as usual
+            i += 1
+            continue
+        if t == "in" and (NUM.match(nx) or nx in ("a", "an")) and nx2 in UNITS and rel is None:
+            n = 1 if nx in ("a", "an") else float(nx)
+            unit = UNITS[nx2]
+            rel = timedelta(days=7 * n) if unit == "weeks" else timedelta(**{unit: n})
+            take(i, i + 1, i + 2)
+            i += 3
+            continue
+        if t == "next" and nx == "week" and date is None:
+            date = local_now.date() + timedelta(days=(7 - local_now.weekday()) or 7)  # the coming Monday
+            take(i, i + 1)
+            i += 2
+            continue
+        if t == "next" and nx in WEEKDAYS:
+            used[i] = True  # "next fri": the coming Friday, read below
+            i += 1
+            continue
+        if t == "this" and nx == "weekend" and date is None:
+            date = local_now.date() + timedelta(days=(5 - local_now.weekday()) % 7)  # the coming Saturday
+            take(i, i + 1)
+            i += 2
+            continue
+        if t == "every" and nx == "weekday" and rule is None:
+            rule = recur.normalize("weekly:MO,TU,WE,TH,FR")
+            take(i, i + 1)
+            i += 2
+            continue
+        if t == "everyday" and rule is None:
+            rule = "daily"
+            take(i)
+            i += 1
+            continue
+        if t == "tonight" and date is None:
+            date = local_now.date()
+            clock = clock or time(20)
+            take(i)
+            i += 1
+            continue
+        if t in ("tmrw", "tmr") and date is None:
+            date = local_now.date() + timedelta(days=1)
+            take(i)
+            day_at = i
+            i += 1
+            continue
+        if t in PART_OF_DAY and day_at == i - 1 and clock is None:
+            clock = PART_OF_DAY[t]
+            take(i)
+            i += 1
+            continue
+        if t in WEEKDAYS or t in ("today", "tomorrow"):
+            day_at = i
         if m := PTS.match(t):
             if out["points"] is None and float(m[1]) > 0:
                 out["points"] = float(m[1])

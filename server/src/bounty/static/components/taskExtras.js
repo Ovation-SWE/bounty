@@ -12,7 +12,7 @@ let activityOpen = false; // kept while the pane redraws
 export const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
 
 /** Upload one file as the request body, reporting progress (0..1). Resolves to the attachment. */
-function upload(taskId, file, onProgress, commentId = null) {
+export function upload(taskId, file, onProgress, commentId = null) {
   const q = new URLSearchParams({ name: file.name || "file", ...(commentId ? { comment: commentId } : {}) });
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();

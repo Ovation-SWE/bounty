@@ -20,7 +20,7 @@ import { go, link, parse, register, route, setHashHandler, setRouteHandler, show
 import { isMine, onChange, projectTree, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
 import { $, fill, fmtPts, h, icon, runToastAction, showModal, toast } from "./lib/ui.js";
 import activity from "./views/activity.js";
-import { anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
+import { all, anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import { filter, query, search } from "./views/filter.js";
 import needs from "./views/needs.js";
 import points from "./views/points.js";
@@ -32,7 +32,7 @@ import insights from "./views/insights.js";
 applyPrefs();
 initSelect();
 initDrag();
-const VIEWS = { today, upcoming, browse, inbox, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights };
+const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -76,9 +76,10 @@ setSettingsHooks({
 
 function navItems() {
   return [
-    ...(isMine() ? [["inbox", "Inbox", "inbox", "inbox"]] : []),
+    ["inbox", "Inbox", "inbox", "inbox"],
     ["today", "Today", "today", "today"],
     ["upcoming", "Upcoming", "upcoming", "upcoming"],
+    ["all", "All tasks", "list", "all"],
     ["needs", "Needs you", "bell", "needsYou"],
     ["browse", "Browse", "browse", null],
     ["points", "Points", "points", null],
@@ -89,7 +90,11 @@ function drawChrome() {
   const c = state.summary?.counts || {};
   const cur = route().name;
   const sr = (t) => h("span", { class: "sr-only" }, t); // so a link reads "Today, 2", not "Today2"
-  const badge = (key) => (key && c[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : ""}` }, sr(", "), String(c[key])) : null);
+  // The inbox holds every task without a project plus the captured lines; "all" every open task and line.
+  const loose = state.tasks.filter((t) => t.status === "open" && !t.projectId).length;
+  const lines = isMine() ? c.inbox || 0 : 0;
+  const counts = { ...c, lines, inbox: loose + lines, all: state.tasks.filter((t) => t.status === "open").length + lines };
+  const badge = (key) => (key && counts[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : ""}` }, sr(", "), String(counts[key])) : null);
 
   // sidebar: destinations, then projects and tags
   const sideLink = (name, label, ic, key, arg = null) => h("a", {
@@ -122,7 +127,7 @@ function drawChrome() {
   $("#tabbar").replaceChildren(
     tab("today", "Today", "today", "overdue"), tab("upcoming", "Upcoming", "upcoming"),
     h("button", { type: "button", class: "tab add", "aria-label": isMine() ? "Add a task" : "Offer a task", onclick: () => openQuickAdd() }, icon("plus")),
-    tab("browse", "Browse", "browse", isMine() ? "inbox" : null), tab("points", "Points", "points"));
+    tab("browse", "Browse", "browse", isMine() ? "lines" : null), tab("points", "Points", "points"));
 
   const w = state.summary?.wallet;
   const who = reviewing();
@@ -158,8 +163,7 @@ $("#viewing").addEventListener("change", async (e) => {
   drawChrome();
   await refresh(true).catch((err) => toast(err.message));
   const r = route();
-  if (!isMine() && r.name === "inbox") go("today", null, { replace: true });
-  else render(VIEWS[r.name], r.name, r.arg);
+  render(VIEWS[r.name], r.name, r.arg);
 });
 
 $("#sideAdd").append(icon("plus"), h("span", { class: "label" }, "Add task"));
@@ -199,7 +203,7 @@ async function render(view, name, arg, { keepScroll = false } = {}) {
   cleanup = null;
   $("#viewTitle").textContent = view.title(arg);
   document.title = `${view.title(arg)} · Bounty`;
-  const back = view.back?.(arg) || (["project", "tag", "anytime", "inbox", "habits", "finished"].includes(name) ? "#browse" : null);
+  const back = view.back?.(arg) || (["project", "tag", "anytime", "inbox", "all", "habits", "finished"].includes(name) ? "#browse" : null);
   $("#back").hidden = !back;
   if (back) $("#back").href = back;
   drawChrome();
@@ -264,7 +268,7 @@ document.addEventListener("keydown", (e) => {
   if (e.altKey) { taskKeys(e); return; }
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
-    const dest = { t: "today", u: "upcoming", n: "needs", b: "browse", p: "points", s: "settings", i: "inbox", h: "habits", f: "finished" }[e.key];
+    const dest = { t: "today", u: "upcoming", n: "needs", b: "browse", p: "points", s: "settings", i: "inbox", a: "all", h: "habits", f: "finished" }[e.key];
     if (dest) { e.preventDefault(); go(dest); }
     return;
   }
@@ -318,7 +322,7 @@ function moveSelection(step) {
 }
 
 function showKeys() {
-  const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox"],
+  const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i / a", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox, All tasks"],
     ["j / k", "Move between tasks"], ["e or Enter", "Open the task"], ["x", "Select the task (shift-click: a range)"],
     ["m / d", "Move / reschedule the task or the selection (also on a board or calendar)"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
     ["Delete", "Delete the task or the selection"], ["z", "Undo (the action in the last message)"],

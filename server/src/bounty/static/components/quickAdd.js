@@ -1,6 +1,7 @@
 // Quick add: one line, read by the server as you type ("gym mon wed fri 6pm 40p #health").
 // What it understood shows as chips; tap one to adjust it in the full form ("More options").
-// A line without points waits in the inbox. Looking at a member you review, you get "Offer a task" here instead;
+// Points are a row of chips under the line (a tap writes "8p" into it). A line without points waits in the
+// inbox until you give it some. Looking at a member you review, you get "Offer a task" here instead;
 // any member can offer another one a task (openOffer).
 
 import { get, post } from "../lib/api.js";
@@ -10,6 +11,10 @@ import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, showMo
 import { Speech, aiOn } from "../lib/ai.js";
 import { runAssist } from "./assist.js";
 import { repeatPicker } from "./repeat.js";
+import { POINT_STEPS, chips as chipRow } from "./pickers.js";
+
+// Points as the line says them: "8p", "8 pts", "8 points", "for 8 points" (what quick.py reads; not "8pm" or "p1").
+const POINTS_IN_LINE = /(?:\b(?:for|worth)\s+)?(?<![\w.])\d+(?:\.\d+)?\s*(?:points?|pts?|p)(?!\w)/gi;
 
 let dlg = null;
 
@@ -38,11 +43,17 @@ function shell(title, form) {
 }
 
 function ownerDialog(prefill) {
-  const line = h("input", { name: "line", placeholder: "gym mon wed fri 6pm 40p #health @home p2", autocomplete: "off",
+  const line = h("input", { name: "line", placeholder: "call mom tomorrow at 6 pm 10 points project home", autocomplete: "off",
     maxlength: 300, "aria-label": "New task", enterkeyhint: "done" });
   line.value = prefill;
   const chips = h("div", { class: "chips", "aria-live": "polite" });
-  const hint = h("p", { class: "muted small" }, "Type it the way you'd say it. No points? It waits in your inbox.");
+  const hint = h("p", { class: "muted small" }, "Type it the way you'd say it. It goes to your Inbox unless you name a project (\u201cproject home\u201d or @home); without points it waits there for them.");
+  // A tap on a points chip rewrites the points in the line, so what you see is what's saved.
+  const ptsRow = chipRow("Points", POINT_STEPS.map((v) => [v, `${fmtPts(v)}`]), null, (v) => {
+    line.value = `${line.value.replace(POINTS_IN_LINE, " ").replace(/\s+/g, " ").trim()} ${v}p`.trim();
+    preview();
+  });
+  const ptsBox = h("div", { class: "quick-points" }, h("span", { class: "muted small" }, "Points"), ptsRow);
   const more = h("div", { class: "more", hidden: true });
   const moreBtn = h("button", { type: "button", class: "ghost small" }, "More options");
   let parsed = null, expanded = false, f = null;
@@ -55,9 +66,10 @@ function ownerDialog(prefill) {
       more.hidden = false;
       moreBtn.hidden = true;
       line.hidden = true;
-      chips.hidden = hint.hidden = true;
+      chips.hidden = hint.hidden = ptsBox.hidden = true;
     }
-    (f.el.querySelector(`[name=${focusName}]`) || f.el.querySelector("[name=title]")).focus();
+    const target = focusName === "repeatKind" ? f.el.querySelector(".repeat [role=radio][tabindex='0']") : f.el.querySelector(`[name=${focusName}]`);
+    (target || f.el.querySelector("[name=title]")).focus();
   };
   moreBtn.addEventListener("click", () => expand("points"));
 
@@ -65,7 +77,7 @@ function ownerDialog(prefill) {
   const preview = () => {
     clearTimeout(timer);
     const text = line.value.trim();
-    if (!text) { chips.replaceChildren(); parsed = null; return; }
+    if (!text) { chips.replaceChildren(); parsed = null; ptsRow.set(null); return; }
     timer = setTimeout(async () => {
       const mine = ++seq;
       try {
@@ -73,6 +85,7 @@ function ownerDialog(prefill) {
         if (mine !== seq) return;
         parsed = r;
         fill(chips, ...chipsFor(r, expand));
+        ptsRow.set(r.points ?? null);
       } catch { /* offline: the line is still captured as typed */ }
     }, 200);
   };
@@ -82,7 +95,7 @@ function ownerDialog(prefill) {
   const form = h("form", { method: "dialog", class: "quick-form" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, "Add a task"),
       h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"))),
-    line, chips, hint, more,
+    line, chips, ptsBox, hint, more,
     h("div", { class: "row end" }, moreBtn, ...aiButtons(line, () => dlg.close(), () => expanded), h("span", { class: "spacer" }),
       h("button", { class: "primary", value: "add" }, "Add")));
 
@@ -94,6 +107,7 @@ function ownerDialog(prefill) {
       line.value = "";
       chips.replaceChildren();
       parsed = null;
+      ptsRow.set(null);
       dlg.close();
       await capture(text);
       return;
@@ -186,11 +200,12 @@ function fullForm(p, line) {
   const tags = h("input", { name: "tags", value: (v.tags || []).join(" "), autocomplete: "off" });
   const notes = h("textarea", { name: "notes", rows: 2 });
   const repeat = repeatPicker(v.repeat, { dueOf: () => fromLocalInput(due.value) });
-  repeat.querySelector("select").name = "repeatKind";
   const lab = (l, i, cls = "") => h("label", { class: `field ${cls}` }, h("span", {}, l), i);
+  // The repeat picker is chips (buttons), which can't sit in a <label>: a group named by its own aria-label.
+  const group = (l, i, cls = "") => h("div", { class: `field ${cls}` }, h("span", { "aria-hidden": "true" }, l), i);
   return {
     el: h("div", { class: "fields" }, lab("Title", title, "wide"), lab("Points", points), lab("Due", due),
-      lab("Penalty if missed", penalty), lab("Priority", priority), lab("Repeat", repeat, "wide"), lab("Project", project),
+      lab("Penalty if missed", penalty), lab("Priority", priority), group("Repeat", repeat, "wide"), lab("Project", project),
       lab("Section", section), lab("Labels", tags),
       lab("Notes", notes, "wide")),
     values() {

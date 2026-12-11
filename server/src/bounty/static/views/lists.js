@@ -1,4 +1,4 @@
-// Browse and the lists it leads to: inbox, no date, a project (by section) or no project, a label, finished, habits.
+// Browse and the lists it leads to: inbox (no project), all tasks, no date, a project (by section), a label, finished, habits.
 
 import { del, get, patch, post, scoped } from "../lib/api.js";
 import { queued } from "../lib/capture.js";
@@ -10,6 +10,7 @@ import { templateBar } from "../components/templates.js";
 import { goalCard } from "./insights.js";
 import { board, calendar, layoutSwitch } from "../components/layouts.js";
 import { filterLinks } from "./filter.js";
+import { POINT_STEPS } from "../components/pickers.js";
 
 const colorDot = (c) => h("span", { class: `dot-color${c ? ` c-${c}` : ""}`, "aria-hidden": "true" });
 
@@ -23,10 +24,10 @@ export const browse = {
     const labels = [...state.structure.labels].sort((a, b) => (b.favorite - a.favorite) || a.position - b.position);
     fill(main,
       h("nav", { class: "browse", "aria-label": "Lists" },
-        isMine() ? linkRow("#inbox", "Inbox", { ico: "inbox", count: c.inbox || null }) : null,
+        linkRow("#inbox", "Inbox", { ico: "inbox", count: ((isMine() ? c.inbox || 0 : 0) + count((t) => !t.projectId)) || null }),
+        linkRow("#all", "All tasks", { ico: "list", count: (open.length + (isMine() ? c.inbox || 0 : 0)) || null }),
         linkRow("#needs", "Needs you", { ico: "bell", count: c.needsYou || null }),
         linkRow("#anytime", "No date", { ico: "browse", count: c.undated || null }),
-        linkRow("#project", "No project", { ico: "folder", count: count((t) => !t.projectId) }),
         linkRow("#habits", "Habits", { ico: "flame" }),
         linkRow("#insights", "Insights", { ico: "chart" }),
         linkRow("#finished", "Finished", { ico: "check" })),
@@ -145,33 +146,93 @@ export const tag = filtered((t) => `#${t || ""}`, (t, tg) => t.tags.includes(tg)
 
 // --- inbox: captured lines waiting for points ----------------------------------------------------------
 
+// --- inbox: everything not in a project ------------------------------------------------------------------
+// Whatever you add lands here unless you name a project: tasks with no project, and lines you captured without
+// points (each with a row of points chips: one tap makes it a task). Drop a task on "Inbox" in the drag dock to
+// bring it back here.
+
+/** A captured line that still needs points: tap a points chip to make it a task, or type them, or discard it. */
+export function captureRow(i) {
+  const fileWith = run(async (points) => {
+    await post(`/api/capture/${i.id}/file`, { points });
+    toast(`Filed: ${i.text} · ${points} pts`);
+    await changed();
+  });
+  const pts = h("input", { type: "number", min: "0.01", step: "any", placeholder: "pts", class: "pts", inputmode: "decimal",
+    "aria-label": `Exact points for ${i.text}` });
+  pts.addEventListener("keydown", (e) => { if (e.key === "Enter" && Number(pts.value) > 0) fileWith(Number(pts.value)); });
+  return h("li", { class: "task inbox capture" },
+    h("div", { class: "body static" }, h("span", { class: "title" }, i.text),
+      h("div", { class: "meta" }, h("span", { class: "status" }, "needs points"))),
+    h("button", { type: "button", class: "icon-btn", "aria-label": `Discard ${i.text}`, onclick: run(async () => {
+      await del(`/api/capture/${i.id}`); toast("Discarded"); await changed();
+    }) }, icon("trash")),
+    h("div", { class: "capture-points" },
+      h("div", { class: "chips pick-chips", role: "group", "aria-label": `Points for ${i.text}` },
+        POINT_STEPS.map((v) => h("button", { type: "button", class: "chip", onclick: () => fileWith(v) }, String(v)))),
+      pts));
+}
+
 export const inbox = {
   title: () => "Inbox",
   async render(main) {
-    if (!isMine()) { fill(main, empty("The inbox is each member's own. Switch back to your lists to see yours.")); return; }
-    const items = await get("/api/capture");
-    const n = queued();
-    fill(main, 
-      h("p", { class: "muted subtitle" }, "Lines you captured without points. Set the points to make them tasks."),
+    const loose = openTasks().filter((t) => !t.projectId).sort(byPosition);
+    const items = isMine() ? await get("/api/capture") : [];
+    const n = isMine() ? queued() : 0;
+    fill(main,
+      h("p", { class: "muted subtitle" }, "Everything you add that isn't in a project. Drag a task to move it into one."),
       n ? h("p", { class: "muted", role: "status" }, `${n} waiting to sync`) : null,
-      items.length ? h("ul", { class: "tasks" }, items.map((i) => {
-        const pts = h("input", { type: "number", min: "0.01", step: "any", placeholder: "pts", class: "pts", inputmode: "decimal",
-          "aria-label": `Points for ${i.text}` });
-        const file = run(async () => {
-          if (!pts.value) { pts.focus(); throw new Error("Set the points first."); }
-          await post(`/api/capture/${i.id}/file`, { points: Number(pts.value) });
-          toast("Filed");
-          await changed();
-        });
-        pts.addEventListener("keydown", (e) => { if (e.key === "Enter") file(e); });
-        return h("li", { class: "task inbox" },
-          h("div", { class: "body static" }, h("span", { class: "title" }, i.text)),
-          h("div", { class: "row tight" }, pts,
-            h("button", { type: "button", class: "primary", onclick: file }, "File"),
-            h("button", { type: "button", class: "icon-btn", "aria-label": `Discard ${i.text}`, onclick: run(async () => {
-              await del(`/api/capture/${i.id}`); toast("Discarded"); await changed();
-            }) }, icon("trash"))));
-      })) : empty("Inbox zero. Captured lines without points land here."));
+      items.length ? h("section", { class: "group" }, h("div", { class: "group-head" }, h("h2", {}, "Needs points"),
+        h("span", { class: "count" }, items.length)), h("ul", { class: "tasks" }, items.map(captureRow))) : null,
+      section(items.length ? "Tasks" : null, loose, { drop: "section:0:0", order: byPosition, project: false }),
+      !items.length && !loose.length ? empty("Inbox zero. Anything you add without a project lands here.") : null);
+  },
+};
+
+// --- all: every open task and every captured line, together ----------------------------------------------
+
+const ALL_KEY = "bountyAllGroup";
+const allGroup = () => { try { return localStorage.getItem(ALL_KEY) || "project"; } catch { return "project"; } };
+
+export const all = {
+  title: () => "All tasks",
+  async render(main) {
+    const ts = openTasks();
+    const items = isMine() ? await get("/api/capture") : [];
+    const by = allGroup();
+    const seg = h("div", { class: "seg", role: "group", "aria-label": "Group by" },
+      [["project", "Project"], ["date", "Date"], ["points", "Points"]].map(([v, l]) => h("button", { type: "button",
+        class: by === v ? "on" : "", "aria-pressed": String(by === v), onclick: () => {
+          try { localStorage.setItem(ALL_KEY, v); } catch { /* fine */ }
+          // the app renders a view off-page, then moves it in: redraw the same way, into #view
+          const box = h("div");
+          all.render(box).then(() => fill(document.getElementById("view"), ...box.childNodes)).catch((e) => toast(e.message));
+        } }, l)));
+    const needs = items.length ? h("section", { class: "group" }, h("div", { class: "group-head" }, h("h2", {}, "No points yet"),
+      h("span", { class: "count" }, items.length)), h("ul", { class: "tasks" }, items.map(captureRow))) : null;
+    let groups = [];
+    if (by === "project") {
+      groups.push(["Inbox", ts.filter((t) => !t.projectId).sort(byPosition), "section:0:0"]);
+      for (const { project: p, depth } of projectTree()) {
+        groups.push([`${"› ".repeat(depth)}${p.name}`, ts.filter((t) => t.projectId === p.id).sort(byPosition), `project:${p.id}`]);
+      }
+    } else if (by === "date") {
+      const day = (t) => { const d = new Date(t.due); return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(new Date().toDateString())) / 86400000); };
+      const dated = ts.filter((t) => t.due).sort(byDue);
+      groups = [["Overdue", dated.filter((t) => t.overdue)], ["Today", dated.filter((t) => !t.overdue && day(t) <= 0)],
+        ["Tomorrow", dated.filter((t) => !t.overdue && day(t) === 1)], ["Next 7 days", dated.filter((t) => !t.overdue && day(t) > 1 && day(t) <= 7)],
+        ["Later", dated.filter((t) => !t.overdue && day(t) > 7)], ["No date", ts.filter((t) => !t.due).sort(byPosition)]];
+    } else {
+      const sorted = [...ts].sort((a, b) => b.points - a.points || byDue(a, b));
+      groups = [["Epic · 20 and up", sorted.filter((t) => t.points >= 20)], ["Hard · 8 to 13", sorted.filter((t) => t.points >= 8 && t.points < 20)],
+        ["Medium · 3 to 5", sorted.filter((t) => t.points >= 3 && t.points < 8)], ["Easy · under 3", sorted.filter((t) => t.points < 3)]];
+    }
+    const total = ts.length + items.length;
+    fill(main,
+      h("div", { class: "project-bar" }, h("span", { class: "muted grow" }, `${total} open: dated or not, with points or still without`), seg),
+      needs,
+      ...groups.map(([title, list, drop]) => section(title, list, { drop, project: by !== "project", order: byPosition })),
+      total ? null : empty("Nothing open. Add a task with + or q."));
   },
 };
 
