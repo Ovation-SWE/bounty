@@ -10,6 +10,7 @@ import { DIFFICULTY, DURATIONS, PENALTIES, POINT_STEPS, atTime, chips, clockPick
 import { remindersEditor } from "./reminders.js";
 import { openReplan } from "./replan.js";
 import { startButton } from "./work.js";
+import { imStuck } from "./avoidance.js";
 import { aiCall, aiOn } from "../lib/ai.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
@@ -200,6 +201,7 @@ function taskView(t, focus) {
       canCheck(t) ? h("button", { type: "button", class: "primary", onclick: run(async () => { await complete(t); closeDetail(); }) },
         icon("check"), " Finish") : null,
       t.due && !t.overdue ? replanBtn : null,
+      state.account.hasPartner ? h("button", { type: "button", class: "ghost", onclick: run(() => imStuck(t)) }, "I'm stuck") : null,
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "danger", onclick: run(async () => { if (await remove(t)) closeDetail(); }) }, icon("trash"), " Delete")),
     state.account.hasPartner ? h("p", { class: "muted small" }, `Easing a penalty, moving the due time later or deleting goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null);

@@ -51,7 +51,7 @@ def test_a_repeat_overdue_twice_in_a_row(owner, store):
     owner.post("/api/tasks", json={"title": "gym", "points": 5, "due": iso(now() - timedelta(days=2, hours=1)),
                                    "repeat": "daily"})
     scheduler.tick(store)  # round 1 overdue; round 2 made
-    store.run("UPDATE tasks SET due = ? WHERE status = 'open'", iso(now() - timedelta(hours=1)))
+    store.run("UPDATE tasks SET due = ? WHERE status = 'open' AND spawned = 0", iso(now() - timedelta(hours=1)))
     assert owner.get("/api/avoidance").json() == []
     scheduler.tick(store)  # round 2 overdue too; round 3 made
     cards = owner.get("/api/avoidance").json()
