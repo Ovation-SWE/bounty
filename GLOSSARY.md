@@ -114,7 +114,7 @@
 : The sum of a member's own ledger entries. It can be negative (**debt**).
 
 **canSpend**
-: balance > 0. When it's false, every paired app must stop paid usage. This is the **hard gate**.
+: balance > 0. When it's false, every paired app must stop paid usage. This is the **hard gate**. With the **allowance** on, the wallet's `canSpend` follows the allowance **gate** instead, so apps that only read the wallet obey it too.
 
 **Pending**
 : Points paid for a member's tasks still awaiting their reviewer's review. They are already included in the balance, and a rejection takes them back.
@@ -142,3 +142,66 @@
 
 **Import key**
 : A key derived from an imported row's content, kept in `import_keys`, so re-importing the same file adds nothing twice.
+
+## Pressure and recovery
+
+**Overdue**
+: An open task past its due time. The app's word for it everywhere (headings, notices, badges). Notices about it are calm (`softFail`): what happened to the task, never to the person, and one action (Re-plan).
+
+**Rescue window**
+: `rescueHours` (default 2) after a task's due time. Re-planning it in that window (a new time, smaller, or a cue) avoids the penalty, and a later due time in the window doesn't wait for the reviewer. One soft notice is sent when the task goes overdue. A member with a reviewer can't change it; the reviewer can.
+
+**Re-plan**
+: Give an overdue (or any) task a fresh start: a landmark (this evening, tomorrow morning, the weekend, Monday, the 1st) or an exact time, the smallest next step, and a cue. Through `changes.py`, like any edit. API: `/api/tasks/{id}/replan`, CLI: `bounty replan`.
+
+**Effort**
+: Minutes a task needs (`effort`, e.g. `~45m` in one-line capture). Feeds **pressure**; without it, `durationMin`, else `defaultEffortMin` (30).
+
+**Dread**
+: How much a member dreads a task, 1 to 5 (`d4` in one-line capture). Earns help (the avoidance card), never weight in pressure.
+
+**First step**
+: The smallest next step of a task (`firstStep`, `> open the doc` in one-line capture). Shown on the row and in notices. AI can suggest one (`/api/ai/first-step`).
+
+**Cue**
+: When and where the member will do a task ("Tuesday after lunch, at my desk"). Shown in its reminders.
+
+**Work session**
+: A short timed start on a task (5, 15 or 25 minutes); stopping early is fine. Finished minutes add to the task's `workedMin` (lowering its remaining effort) and, with the allowance on, give time back today. Never touches the ledger. API: `/api/tasks/{id}/start`, `/api/work/*`.
+
+**Welcome back**
+: After `comebackDays` away (no writes), the app opens with a calm summary and two choices: start five minutes on one thing, or a **fresh start** that moves every overdue task to tomorrow morning. `last_active` moves on writes only. API: `/api/comeback`.
+
+**Week plan**
+: Up to three tasks picked for the week, each with a cue, on `weeklyReviewDay` (and the 1st of the month). API: `/api/week/plan`.
+
+**Avoidance card**
+: Offered on Today for a task that keeps slipping (snoozed or postponed 3 times in 14 days, dreaded and untouched for a week, or a repeat whose last two rounds were penalized): shrink it, split it, start five minutes, or ask the reviewer for help. Hidden for 7 days on request. API: `/api/avoidance`.
+
+**I'm stuck**
+: A member tells their reviewer they're stuck on a task: a notification and an item in Needs you, no penalty, nothing changes. The reviewer answers in the task's comments. API: `/api/tasks/{id}/stuck`, `/api/stuck`.
+
+**Pressure (load)**
+: How tight a member's deadlines are, 0 to 1 (`pressure.py`). For each deadline in the next `horizonDays`, the weighted remaining effort of everything due by then over the focus time until then (`focusMinPerDay` within `workWindow`, none on days off, vacations or pauses); the largest is the load, and that deadline is the **binding** one, its tasks the reasons. Overdue work counts against 30 minutes. Old undated tasks add a little (up to 0.15). Priority weights it (P1 1.5 to P4 0.8); dread and points don't.
+
+**Allowance**
+: Minutes a day of app time, one pool shared by all a member's apps (`allowanceMode`, off by default): `floor + (default - floor) * (1 - load) ^ curve`. Within a day it only rises; from one day to the next it falls by at most `maxDropPerDay`. Work sessions give minutes back (`reliefCapMin` a day). API: `/api/allowance`, `/api/v1/allowance`; CLI: `bounty allowance`.
+
+**Band**
+: How the allowance reads to an app: `open`, `tight` (below three quarters of the way from the floor to the default) or `floor`.
+
+**Gate**
+: `{allow, reason, paid}` in `/api/v1/allowance`, worked out on the server. With the allowance on: allowed while minutes remain (`allowance`); after that, while the balance is above 0, points buy more (`points`, `paid`) if `pointsExtend`; otherwise `allowanceUsed`. Debt locks apps only with `gateOnDebt`. With the allowance off: the wallet rule.
+
+**priceFactor**
+: `1 + priceK * load`, in `/api/v1/allowance` when points may buy time past the allowance. An app multiplies its own price by it; Bounty still never learns prices.
+
+**Usage**
+: Time an app reports (`POST /api/v1/usage {seconds, item, idem_key, at, session?}`). Always accepted, counted once per `idem_key`, on the member's local day of `at`. Never touches the ledger.
+
+**Hard week (pause)**
+: Up to 14 days in any 30 when the allowance is full and no capacity is counted. The reviewer is told. Penalties and the ledger are unchanged. API: `/api/pause`, CLI: `bounty pause`.
+
+**Heads-up**
+: One notification when the forecast allowance falls 30% or more within a week, once per binding deadline.
+

@@ -129,4 +129,5 @@ def spend(store: Store, app: dict, spends: list[dict]) -> dict:
             if ledger.record(store, app["userId"], "spend", pts, app_id=app["id"], item=str(s.get("item") or ""),
                              device=str(s.get("device") or ""), idem_key=f"app{app['id']}:{key}", at=at):
                 recorded += 1
-    return {**ledger.wallet(store, app["userId"]), "recorded": recorded}
+    from . import allowance
+    return {**allowance.app_wallet(store, app["userId"]), "recorded": recorded}

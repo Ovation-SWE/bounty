@@ -415,11 +415,47 @@ def _stuck(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX activity_user_kind ON activity(user_id, kind, at)")
 
 
+def _allowance(conn: sqlite3.Connection) -> None:
+    """P5: the daily allowance (allowance.py). `allowance_days` holds each local day's budget (it only rises within
+    the day) and the minutes given back; `snapshot` is the pressure computation behind it, kept for calibration.
+    `pauses` are hard weeks. `usage` is what paired apps report (POST /api/v1/usage), local `day` fixed at receipt."""
+    conn.execute("""CREATE TABLE allowance_days (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        budget_min INTEGER NOT NULL,
+        load REAL NOT NULL,
+        bonus_min INTEGER NOT NULL DEFAULT 0,
+        snapshot TEXT NOT NULL DEFAULT '{}',
+        computed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, day))""")
+    conn.execute("""CREATE TABLE pauses (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        first_day TEXT NOT NULL,
+        last_day TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX pauses_user ON pauses(user_id, first_day)")
+    conn.execute("""CREATE TABLE usage (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        app_id INTEGER REFERENCES apps(id) ON DELETE SET NULL,
+        item TEXT NOT NULL DEFAULT '',
+        seconds INTEGER NOT NULL,
+        at TEXT NOT NULL,
+        day TEXT NOT NULL,
+        idem_key TEXT NOT NULL UNIQUE,
+        session TEXT,
+        free INTEGER NOT NULL DEFAULT 0)""")
+    conn.execute("CREATE INDEX usage_user_day ON usage(user_id, day)")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
-                                                     _pressure_foundation, _rescue, _work_sessions, _stuck]
+                                                     _pressure_foundation, _rescue, _work_sessions, _stuck,
+                                                     _allowance]
 LATEST = len(STEPS)
 
 

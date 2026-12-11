@@ -12,10 +12,26 @@ The full contract is in `sdk/openapi.yaml` in the Bounty repository.
 | `GET /api/v1/wallet` | Returns `{balance, canSpend, pending, asOf}`. `canSpend` = balance > 0. |
 | `POST /api/v1/spend {spends:[{points, item, idem_key, at?, device?}]}` | Returns `{...wallet, recorded}`. Always accepted, even past zero. A repeated `idem_key` is ignored. |
 | `GET /api/v1/me` | Returns `{id, name}` for this app. |
+| `GET /api/v1/allowance` | Returns `{enabled, day, budgetMin, usedMin, remainingMin, band, message, validUntil, gate:{allow, reason, paid}, priceFactor?, bundles}`. Check `gate.allow` first. |
+| `POST /api/v1/usage {usage:[{seconds, item, idem_key, at?, session?}]}` (or one report) | Returns `{...allowance, recorded}`. Always accepted; a repeated `idem_key` is ignored. |
 
 Errors are `{detail: "sentence for the user"}`. A 401 means the app isn't paired, or the user revoked it.
 
-Points have 2 decimal places. The balance can be negative (debt from penalties, rejected tasks or offline use). A negative balance locks every app until the user earns their way back above zero.
+Points have 2 decimal places. The balance can be negative (debt from penalties, rejected tasks or offline use). Without the allowance, a negative balance locks every app until the user earns their way back above zero.
+
+## Allowance first
+
+A member can turn on a daily **allowance**: minutes a day, one pool shared by all their apps, set by how tight their deadlines are (it shrinks as deadlines close in, never below a floor, and only rises within a day). With it on, the order is:
+
+1. **Gate on `gate.allow`** (from `GET /api/v1/allowance`, or the SDK's `gate()`). `reason` is `allowance`, `points`, `noPoints`, `allowanceUsed` or `debt`.
+2. **Report usage**: every minute or so of real use, on stop and on exit, `POST /api/v1/usage` (SDK `reportUsage(seconds, item)`). It is always accepted.
+3. **Points are an optional price layer.** When `gate.paid` is true the minutes are used up and points buy more: charge your own price times `priceFactor` (it rises with pressure) with the usual spend. When `paid` is false, don't charge points.
+4. **Cache until `validUntil`** (the member's next midnight). Offline, subtract your unsent usage from `remainingMin`; past `validUntil`, assume no minutes until Bounty answers.
+5. **`message`** is generic and safe to show ("Tightening: 2 tasks due soon."). Bounty never tells an app what the member is working on.
+
+With the allowance off, `enabled` is false and `gate` is the wallet rule (`allow` = balance > 0, `paid` = true), so an allowance-first app works either way. The wallet's `canSpend` follows the gate too, so apps that only read the wallet still obey it.
+
+**Temptation bundles.** `bundles: [{item, session, until}]` lists free windows open now: the member tied an app item to a task, and while they work on that task the item is free. Report usage of that item with `session` and it doesn't count. An app that ignores `bundles` still works.
 
 ## SDK semantics (identical in JS and Python)
 
@@ -30,6 +46,18 @@ Bounty(url, token, storage/store, device, prefix="/api/v1", auth=true)
   .pair(appName)          Pairing {code, poll(), wait()}; sets .token when approved
 
 Wallet: balance, queued, available = balance - queued, canSpend = available > 0, pending, asOf, offline
+
+  .allowance()            flush queued usage, then fetch the allowance; offline: cached {offline:true}, or null
+  .cachedAllowance()      last allowance minus queued usage, no network   (Python: cached_allowance)
+  .gate()                 allowance first: {allow, reason, paid}; never fetched: the wallet rule
+  .reportUsage(seconds, item, {key, at, session})   queue, then try to send; never loses a report
+                                                    (Python: report_usage)
+  .flushUsage()           send queued usage in batches of 500   (Python: flush_usage)
+
+Allowance: the server's fields, plus queuedMin (unsent usage without a session), offline, expired (past
+validUntil: remainingMin 0). With queued usage, offline or expired, gate is worked out locally: allowance off ->
+wallet rule; server said debt and no points -> debt; remainingMin > 0 -> allowance; priceFactor present and points
+available -> points (paid); else allowanceUsed.
 
 Meter(bounty, minutesPerPoint | pointsPerMinute, item, flushEvery=60s, onExhausted, clock)
   .start()        gate + begin wall-time metering; false (and onExhausted) if nothing to spend
@@ -50,6 +78,8 @@ Use this when the app has its own server. The server exposes:
 ```
 GET  <prefix>/wallet  -> forwards GET /api/v1/wallet with the stored token
 POST <prefix>/spend   -> forwards POST /api/v1/spend unchanged (client idem_keys pass through)
+GET  <prefix>/allowance -> forwards GET /api/v1/allowance
+POST <prefix>/usage   -> forwards POST /api/v1/usage unchanged
 ```
 - When Bounty can't be reached, answer **503**. Both SDKs treat 502–504 as offline and keep the spends queued.
 - When the app isn't paired, answer **401**.

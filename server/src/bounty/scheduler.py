@@ -90,6 +90,8 @@ def tick(store: Store, now: datetime | None = None) -> dict:
         work.expire(store, now)  # sessions left running long past their plan
         comeback.nudge(store, now)  # one gentle note after a few days away
         comeback.week_prompt(store, now)  # the weekly (and monthly) fresh start
+        from . import allowance
+        allowance.heads_up(store, now)  # the allowance tightens within a week
     except Exception:  # noqa: BLE001 - must not stop the backup
         log.exception("recovery notifications failed")
     made = None

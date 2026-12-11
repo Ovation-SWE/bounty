@@ -7,8 +7,11 @@ description: Add Bounty to an app, so that using the app (or parts of it) costs 
 
 Bounty is a self-hosted todo app. Finishing a task earns points, and paired apps spend those points. **The app owns its prices.** It decides what costs points and how much (for example "listening: 1 point per 3 minutes"). Bounty is only a wallet: it records `{points, item}` and reports the balance.
 
+Bounty also has an optional **allowance**: minutes a day, shared by all the user's apps, that shrink as their deadlines close in. Integrate **allowance first**: gate on `gate.allow` from the allowance, report usage, and keep points as a price layer for time past the allowance (`gate.paid`). With the allowance off, the same gate falls back to the balance, so one integration covers both.
+
 You are adding to an app in the current repository:
-- a **gate** that refuses paid usage while the balance is 0 or below
+- a **gate** that refuses usage when `gate.allow` is false (allowance used up, or the balance is 0 or below)
+- **usage reports** of real use (`reportUsage`)
 - a **meter** or **charge** that spends points as the app is used
 - **pairing**, a **settings** entry and **token storage**
 - **offline** behaviour
@@ -49,13 +52,13 @@ Vendor it: copy the files from this skill's `assets/` folder. The SDKs are small
 
 Follow `references/patterns.md` for the chosen shape. These rules are not negotiable:
 
-1. **Gate every start path.** That includes resume, autoplay, keyboard shortcuts, remote and native commands, and anything else that starts usage. Missing one leaves a free path around the gate. Check with `bounty.canSpend()` / `meter.start()`.
-2. **Meter real use, not wall time**, when the app has a better clock (an audio clock, active-session time). Feed it with `meter.tick(seconds)`.
+1. **Gate every start path.** That includes resume, autoplay, keyboard shortcuts, remote and native commands, and anything else that starts usage. Missing one leaves a free path around the gate. Check with `bounty.gate()` (allowance first), and charge points with the meter only while `gate.paid` is true.
+2. **Meter real use, not wall time**, when the app has a better clock (an audio clock, active-session time). Report it with `bounty.reportUsage(seconds, item)` about once a minute; when paid, also feed `meter.tick(seconds)` (with the price times `priceFactor`).
 3. **Stop on exhaustion.** In `onExhausted`, call the app's own pause or stop function, the one that also saves state. Don't only flip a flag.
 4. **Flush** on stop, pause, page hide and exit: `meter.flush()` / `meter.stop()`.
-5. **Show the reason** with the app's existing message UI, e.g. "Out of Bounty points: finish a task to earn more." Add an action that opens Bounty if the app supports one.
+5. **Show the reason** with the app's existing message UI: the allowance's `message`, or "Today's time is used up. A short work session in Bounty gives some back." / "Out of Bounty points: finish a task to earn more." Never say "you lost" or "failed". Add an action that opens Bounty if the app supports one.
 6. **Unconfigured means ungated.** If Bounty isn't set up or paired, the app behaves exactly as before.
-7. **Offline:** the SDK queues spends and gates on the cached balance minus queued spends. If the app has its own offline layer (a service worker, a fetch shim), make it answer the proxy's wallet and spend calls from a local cache and queue, and send the queue on reconnect.
+7. **Offline:** the SDK queues spends and usage, and gates on the cached allowance (until `validUntil`) minus queued usage, or the cached balance minus queued spends. If the app has its own offline layer (a service worker, a fetch shim), make it answer the proxy's wallet and spend calls from a local cache and queue, and send the queue on reconnect.
 8. **Server-side backstop** (proxy shape): refuse the costly endpoint with HTTP 402 and a readable message while the cached wallet can't spend. Refresh the cache at most every 30 s.
 9. **Pairing UI:** a Bounty section in Settings with the server URL, a "Pair" button that shows the 6-digit code and waits for approval, status, balance and "Unpair". Mirror it in the CLI if the app has one.
 10. Keep the change **additive**: no breaking API changes, and new settings default to off.
@@ -63,7 +66,7 @@ Follow `references/patterns.md` for the chosen shape. These rules are not negoti
 ## 5. Test
 
 - Unit-test the gate and the meter against a fake Bounty, using a mock transport or fake `fetch` as in the SDK tests.
-- Cover: unconfigured is ungated, exhausted stops, spends are idempotent on retry, offline queues and then flushes once.
+- Cover: unconfigured is ungated, exhausted stops (allowance used up, and points at zero), paid only when `gate.paid`, spends and usage are idempotent on retry, offline queues and then flushes once.
 - Run the app's full test suite, and fix anything you broke.
 - If a Bounty server is reachable, test end to end:
   1. `bounty serve`, then `bounty add "x" -p 1` and `bounty done <id>`.
@@ -72,7 +75,7 @@ Follow `references/patterns.md` for the chosen shape. These rules are not negoti
 ## 6. Hand over
 
 Tell the user:
-- what costs points, where the price is set, and how to change it
+- how the allowance gates it (turn it on in Bounty's settings, or `bounty recovery set allowanceMode on`), what costs points past it, where the price is set, and how to change it
 - how to pair: the app shows a code, and they approve it in Bounty's Apps tab or with `bounty apps approve CODE`
 - which paths are gated, and what happens offline
 

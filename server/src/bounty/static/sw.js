@@ -1,5 +1,5 @@
 // Bounty service worker: offline app shell and push notifications. The API is never cached.
-const CACHE = "bounty-v14";
+const CACHE = "bounty-v15";
 // The app shell, precached so a repeat visit (or no network) starts instantly. Keep in step with the modules.
 const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capture-queue.js", "/style.css", "/icon.svg",
   "/manifest.webmanifest",
@@ -15,7 +15,7 @@ const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capt
   "/components/layouts.js", "/lib/dnd.js", "/lib/select.js", "/views/filter.js",
   "/components/pickers.js", "/components/dock.js",
   "/components/replan.js", "/components/comeback.js", "/components/work.js", "/components/avoidance.js",
-  "/views/plan.js"];
+  "/views/plan.js", "/views/allowance.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

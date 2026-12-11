@@ -505,8 +505,9 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.get("/api/v1/wallet")
     def v1_wallet(app_: dict = Depends(current_app)):
-        """The wallet of the member who paired this app, and no one else's."""
-        return ledger.wallet(store, app_["userId"])
+        """The wallet of the member who paired this app, and no one else's. With the allowance on, canSpend
+        follows its gate (allowance.py), so apps that only know the wallet obey it too."""
+        return allowance.app_wallet(store, app_["userId"])
 
     @app.post("/api/v1/spend")
     def v1_spend(app_: dict = Depends(current_app), spends: list[dict[str, Any]] = Body(..., embed=True)):
@@ -524,9 +525,10 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     from . import recovery
     app.include_router(recovery.router(store, current_user))  # /api/allowance/settings, /api/tasks/{id}/replan
     app.include_router(comeback.router(store, current_user))  # /api/comeback, /api/active, /api/week/plan
-    from . import avoidance, work
+    from . import allowance, avoidance, work
     app.include_router(avoidance.router(store, current_user))  # /api/avoidance, I'm stuck: /api/tasks/{id}/stuck
     app.include_router(work.router(store, current_user))  # work sessions: /api/tasks/{id}/start, /api/work/*
+    app.include_router(allowance.router(store, current_user, current_app))  # /api/allowance, /api/pause, /api/v1/allowance, /api/v1/usage
 
     if STATIC.is_dir():
         app.mount("/", Static(directory=STATIC, html=True), name="web")

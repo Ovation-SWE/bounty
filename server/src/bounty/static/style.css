@@ -718,3 +718,14 @@ body { overflow-x: clip; }
 .plan-list { list-style: none; padding: 0; margin: .5rem 0; }
 .plan-list li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .plan-list li input:not([type=checkbox]) { width: 100%; margin-top: .4rem; }
+
+/* the allowance (views/allowance.js) */
+.allow-bar .allow-left { fill: var(--line); }
+.allow-bar .allow-used { fill: var(--accent); }
+.allow-bar .allow-bonus { fill: var(--good); opacity: 0.6; }
+.allow-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.allow-dot { fill: var(--accent); }
+.allow-floor { stroke: var(--warn); stroke-dasharray: 4 3; }
+.give-back li { gap: 0.5rem; align-items: center; }
+p.lead { font-size: 1.25rem; font-weight: 600; margin: 0.25rem 0 0.5rem; }
+.field.check { flex-direction: row; align-items: center; gap: 0.5rem; }
