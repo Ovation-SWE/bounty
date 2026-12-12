@@ -2,13 +2,13 @@
 
 import { api, del, get, patch, post } from "../lib/api.js";
 import { go, link } from "../lib/router.js";
-import { prefs, setPref } from "../lib/prefs.js";
 import { isAdmin, state } from "../lib/store.js";
 import { add, ask, fill, h, icon, run, showOnce, toast } from "../lib/ui.js";
 import { calendar, data } from "./settingsData.js";
 import { aiPage } from "./ai.js";
 import { goalsPage } from "./insights.js";
 import { recoveryPage } from "./allowance.js";
+import { appearancePage } from "./themes.js";
 
 const PAGES = [
   ["account", "Account", "user"],
@@ -41,7 +41,7 @@ export default {
     const show = page || (wide ? "account" : null);
     if (show) {
       if (!page) nav.querySelector(`a[href="${link("settings", show)}"]`)?.classList.add("on");
-      await ({ account, members, notifications, appearance, calendar, data, ai: aiPage, goals: goalsPage, recovery: recoveryPage })[show](body);
+      await ({ account, members, notifications, appearance: appearancePage, calendar, data, ai: aiPage, goals: goalsPage, recovery: recoveryPage })[show](body);
     }
   },
 };
@@ -238,15 +238,3 @@ async function notifications(el) {
   if (isAdmin()) add(el, await serverSettings(["ntfyServer", "ntfyToken"], "ntfy server (for everyone)"));
 }
 
-// --- appearance ---------------------------------------------------------------------------------------
-
-function appearance(el) {
-  const p = prefs();
-  const radios = (name, opts) => h("div", { class: "seg", role: "radiogroup", "aria-label": name },
-    ...opts.map(([v, l]) => h("button", { type: "button", role: "radio", "aria-checked": String(p[name] === v), class: p[name] === v ? "on" : "",
-      onclick: () => { setPref(name, v); appearance(el); } }, l)));
-  fill(el, h("div", { class: "card" },
-    h("h3", {}, "Theme"), radios("theme", [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]]),
-    h("h3", { class: "mt" }, "Density"), radios("density", [["comfortable", "Comfortable"], ["compact", "Compact"]]),
-    h("p", { class: "muted small mt" }, "Saved on this device only.")));
-}

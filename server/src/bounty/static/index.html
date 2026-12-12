@@ -13,9 +13,12 @@
 <link rel="modulepreload" href="/app.js">
 <script>
   // Apply the saved theme before first paint, so a dark-mode user never sees a white flash.
-  try { const p = JSON.parse(localStorage.getItem("bountyPrefs") || "{}");
-    if (p.theme && p.theme !== "auto") document.documentElement.dataset.theme = p.theme;
-    if (p.density) document.documentElement.dataset.density = p.density; } catch {}
+  // Any theme but Bounty's own comes as the variables lib/prefs.js cached the last time it painted.
+  try { const r = document.documentElement, p = JSON.parse(localStorage.getItem("bountyPrefs") || "{}");
+    const vars = JSON.parse(localStorage.getItem("bountyTheme") || "null");
+    if (vars) { for (const k in vars) r.style.setProperty(k, vars[k]); r.dataset.theme = vars["color-scheme"]; }
+    else if (p.theme === "light" || p.theme === "dark") r.dataset.theme = p.theme;
+    if (p.density) r.dataset.density = p.density; } catch {}
 </script>
 </head>
 <body>
