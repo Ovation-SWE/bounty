@@ -126,3 +126,13 @@ def test_planned_for():
     bad = p("x plan:someday plan:sat@25pm")
     assert bad["scheduledAt"] is None and bad["title"] == "x plan:someday plan:sat@25pm"
     assert p("buy milk")["scheduledAt"] is None
+
+
+def test_a_line_from_quick_adds_buttons_reads_back():
+    """quickLine.js writes this when a task without points was set up with quick add's buttons."""
+    r = p("Renew passport 2027-01-05 18:30 weekly:TU plan:2027-01-02@09:00 @Errands /town #admin p2 !5 ~60m d3 > find it")
+    assert (r["title"], r["project"], r["section"], r["tags"], r["priority"], r["penalty"]) == (
+        "Renew passport", "errands", "town", ["admin"], 2, 5)
+    assert (r["effort"], r["dread"], r["firstStep"], r["repeat"]) == (60, 3, "find it", "weekly:TU")
+    assert local(r) == datetime(2027, 1, 5, 18, 30, tzinfo=DEN)
+    assert datetime.fromisoformat(r["scheduledAt"]).astimezone(DEN) == datetime(2027, 1, 2, 9, tzinfo=DEN)

@@ -26,3 +26,10 @@ def test_theme_js():
     r = subprocess.run(["node", "--test", str(Path(__file__).with_name("theme.test.mjs"))],
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node isn't installed")
+def test_quick_line_js():
+    r = subprocess.run(["node", "--test", str(Path(__file__).with_name("quickline.test.mjs"))],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr

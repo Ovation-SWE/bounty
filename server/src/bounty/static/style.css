@@ -304,11 +304,63 @@ dialog.sheet { padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); }
   dialog.sheet { margin: auto 0 0; width: 100%; max-width: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; max-height: 92vh; animation: up .18s ease-out; }
 }
 .quick-form h3 { margin: 0; }
-.quick-form textarea[name=line] { font-size: 1.05rem; margin-top: .5rem; resize: none; overflow-y: hidden; max-height: 50vh; }
+/* quick add: the line in a box with what it understood as pills, a row of buttons, one panel at a time */
+@media (min-width: 640px) { dialog.quick:has(.qa) { width: min(620px, calc(100% - 1.5rem)); } }
+.qa { display: grid; gap: .6rem; }
+.qa-head { gap: .75rem; }
+.qa-count { white-space: nowrap; }
+.qa-box { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); padding: .45rem .75rem .55rem; cursor: text;
+  transition: border-color .12s, box-shadow .12s; }
+.qa-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.qa-input { border: 0; background: transparent; padding: .3rem 0; font-size: 1.15rem; line-height: 1.4; resize: none; overflow-y: hidden;
+  max-height: 50vh; min-height: 2.2rem; }
+.qa-box .qa-input:focus-visible { outline: none; }
+.qa-input::placeholder { color: var(--muted); }
+.qa-pills { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .35rem; cursor: default; }
+.qa-pill { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 999px; background: var(--bg2);
+  font-size: .85rem; overflow: hidden; max-width: 100%; }
+.qa-pill-main { border: 0; background: transparent; min-height: 30px; padding: .15rem .2rem .15rem .7rem; border-radius: 0; font: inherit;
+  display: inline-flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+span.qa-pill-main { padding-right: .2rem; }
+.qa-pill-x { border: 0; background: transparent; min-height: 30px; padding: 0 .5rem 0 .3rem; border-radius: 0; color: var(--muted); }
+.qa-pill-x:hover { color: var(--fg); }
+.qa-pill.accent { background: color-mix(in srgb, var(--accent) 15%, var(--card)); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.qa-pill.accent .qa-pill-x { color: inherit; }
+.qa-pill.p1 { color: color-mix(in srgb, var(--p1) 60%, var(--fg)); border-color: var(--p1); }
+.qa-pill.p2 { color: color-mix(in srgb, var(--p2) 60%, var(--fg)); border-color: var(--p2); }
+.qa-pill.p3 { color: color-mix(in srgb, var(--p3) 60%, var(--fg)); border-color: var(--p3); }
+.qa-help { margin: -.2rem .15rem 0; }
+.qa-tools { display: flex; flex-wrap: wrap; gap: .35rem; padding: 2px; margin: 0 -2px; }
+/* a phone: one row that scrolls sideways, fading out at the edge so the rest are findable */
+@media (max-width: 639px) {
+  .qa-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+    mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 2rem; }
+}
+.qa-tools::-webkit-scrollbar { display: none; }
+.qa-tool { flex: none; min-height: 36px; padding: .3rem .75rem; border-radius: 999px; font-size: .88rem; background: transparent;
+  color: var(--muted); gap: .4rem; position: relative; }
+.qa-tool:hover { color: var(--fg); background: var(--bg2); }
+.qa-tool.set { color: var(--fg); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.qa-tool.set::after { content: ""; position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-bg); }
+.qa-tool[aria-expanded="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.qa-panel { display: grid; gap: .6rem; padding: .75rem; border-radius: var(--radius); background: var(--bg2); border: 1px solid var(--line); }
+.qa-panel .chip { background: var(--card); }
+.qa-panel .chip.on { background: var(--fg); }
+.qa-note { margin: 0; }
+.qa-times { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.qa-times .pick-chips { flex: 1 1 auto; }
+.qa-time, .qa-num { width: 7.5rem; min-height: 34px; padding: .25rem .5rem; }
+.qa-label { width: 100%; max-width: 16rem; }
+.qa-panel .day-picker { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.qa-panel .day-other { width: auto; min-height: 34px; padding: .25rem .5rem; }
+.qa-foot { flex-wrap: wrap; }
+.qa-add { min-width: 7.5rem; }
+.qa-keys kbd { font-size: .72rem; }
+@media (hover: none), (max-width: 639px) { .qa-keys { display: none; } }
 /* The actions stay in reach however long the text or the list of proposals gets. */
 .quick-form > .row.end:last-child { position: sticky; bottom: calc(-1rem - env(safe-area-inset-bottom)); z-index: 1; background: var(--card);
   margin: 0 -1.1rem calc(-1rem - env(safe-area-inset-bottom)); padding: .6rem 1.1rem calc(.6rem + env(safe-area-inset-bottom)); }
-@media (max-width: 639px) { .quick-form textarea[name=line] { max-height: 35vh; max-height: 35dvh; } }
+@media (max-width: 639px) { .qa-input { max-height: 35vh; max-height: 35dvh; } }
 dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top: 12vh; overflow: hidden; }
 .palette-in { display: flex; align-items: center; gap: .5rem; padding: .4rem .9rem; border-bottom: 1px solid var(--line); color: var(--muted); }
 .palette-in input { border: 0; background: transparent; font-size: 1.05rem; outline: none; }
@@ -401,7 +453,8 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 /* Touch screens: every control is at least 44px tall (the compact sizes above are for a mouse). */
 @media (pointer: coarse) {
   button.small, .chip, .later-menu button, .seg button, .bulk-bar button, .toast button, .viewing, .wallet,
-  .small-select, .button-link, .side-link, .palette-list li, .cal-num, .group-head button, .goal-mini { min-height: var(--tap); }
+  .small-select, .button-link, .side-link, .palette-list li, .cal-num, .group-head button, .goal-mini,
+  .qa-tool, .qa-pill-main, .qa-pill-x, .qa-time, .qa-num, .qa-panel .day-other { min-height: var(--tap); }
   .wkday span { width: var(--tap); height: var(--tap); }
   .checkline input, .row > input[type=checkbox] { width: 24px; height: 24px; }
   .task .fold { width: var(--tap); }
