@@ -158,13 +158,30 @@ def test_assist_proposals_are_read_by_quick(keyed, anthropic, store):
 
 @pytest.mark.parametrize("reply", [
     "not json at all", "[1, 2]", {"tasks": "Call mom"}, {"tasks": [{"title": "x"}], "note": ""},
-    {"tasks": [{"line": 5}], "note": ""}, {"tasks": [{"line": "x"}] * 21, "note": ""}, {"tasks": [], "note": 3},
+    {"tasks": [{"line": 5}], "note": ""}, {"tasks": [{"line": "x"}] * (ai.MAX_PROPOSALS + 1), "note": ""}, {"tasks": [], "note": 3},
 ])
 def test_malformed_assist_answers_are_refused(keyed, anthropic, reply):
     anthropic.reply = reply
     r = keyed.post("/api/ai/assist", json={"text": "stuff"})
     assert r.status_code == 502 and "nothing was used" in r.json()["detail"]
     assert keyed.get("/api/tasks").json() == [] and keyed.get("/api/capture").json() == []
+
+
+def test_assist_takes_a_long_rant(keyed, anthropic):
+    rant = "ugh so much to do, " * 2000 + "call the dentist tomorrow"  # ~40k characters, sent whole
+    anthropic.reply = {"tasks": [{"line": f"Task {i}"} for i in range(60)], "note": ""}
+    r = keyed.post("/api/ai/assist", json={"text": rant})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["proposals"]) == 60
+    sent = json.loads(anthropic.calls[-1].content)
+    assert rant in sent["messages"][0]["content"] and sent["max_tokens"] == ai.ASSIST_MAX_TOKENS
+
+
+def test_text_past_the_context_window_is_explained(keyed, anthropic):
+    anthropic.response = httpx.Response(400, json={"type": "error", "error": {
+        "type": "invalid_request_error", "message": "prompt is too long: 300000 tokens > 200000 maximum"}})
+    r = keyed.post("/api/ai/assist", json={"text": "x"})
+    assert r.status_code == 413 and "Split it" in r.json()["detail"]
 
 
 def test_refusal_and_truncation(keyed, anthropic):
