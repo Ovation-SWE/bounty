@@ -21,11 +21,11 @@ here; anything malformed is refused with a clear error rather than half-used.
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 
-from . import inbox, recur, tasks
+from . import goals, inbox, ledger, recur, tasks
 from .db import Store, iso, now, parse_time
 from .tasks import TaskError
 
@@ -55,7 +55,10 @@ MAX_PROPOSALS = 200
 ASSIST_MAX_TOKENS = 32000  # room for many task lines from a long text
 
 SENDS = ("When you use an AI feature, Bounty sends Anthropic what you typed or said, today's date and time, your "
-         "timezone, and the names of your projects and tags. It never sends your tasks, notes, points or history. "
+         "timezone, and the names of your projects and tags. It never sends your notes. "
+         "Assist also sends, so it can set dates and points the way you do: your recent tasks' titles with their "
+         "points and effort, how many tasks are due or planned on each of the next three weeks' days, your days "
+         "off, your daily goal, and your average points earned and spent per day. "
          "First step sends the one task you ask about: its title, notes and sub-task titles. "
          "Test key sends only the model name.")
 
@@ -238,33 +241,110 @@ def _context(store: Store, user_id: int | None) -> str:
 
 # --- Assist ------------------------------------------------------------------------------------------
 
-ASSIST_SYSTEM = """You turn what someone wrote or said into tasks for Bounty, a todo app.
+CALENDAR_DAYS = 21  # how far ahead Assist sees the member's load, day by day
+EXAMPLES = 40       # recent tasks sent as the member's points scale
+STATS_DAYS = 90     # the window for the points stats
+
+
+def _pts(cents: int | float | None) -> str:
+    return f"{(cents or 0) / 100:g}"
+
+
+def _assist_context(store: Store, user_id: int | None) -> str:
+    """What Assist needs to set due dates, planned dates and points like the member would: a day-by-day
+    calendar (load and days off) and their points scale. No notes; task titles only as points examples."""
+    base = _context(store, user_id)
+    if user_id is None:
+        return base
+    tz = tasks.zone(store, user_id)
+    t = now()
+    today = t.astimezone(tz).date()
+    start, end = goals.day_start(today, tz), goals.day_start(today + timedelta(days=CALENDAR_DAYS), tz)
+    load: dict[str, dict[str, int]] = {}
+    for col, key in (("due", "due"), ("scheduled_at", "planned")):
+        expr, args = goals.day_sql(col, tz, start, end)
+        for r in store.all(f"SELECT {expr} AS d, COUNT(*) AS n FROM tasks WHERE user_id = ? AND status = 'open'"
+                           f" AND {col} >= ? AND {col} < ? GROUP BY d", *args, user_id, iso(start), iso(end)):
+            load.setdefault(r["d"], {})[key] = r["n"]
+    off = goals.days_off(store, user_id)
+    overdue = store.one("SELECT COUNT(*) AS n FROM tasks WHERE user_id = ? AND status = 'open' AND due < ?",
+                        user_id, iso(t))["n"]
+    cal = []
+    for i in range(CALENDAR_DAYS):
+        d = today + timedelta(days=i)
+        n = load.get(d.isoformat(), {})
+        name = " (today)" if i == 0 else " (tomorrow)" if i == 1 else ""
+        cal.append(f"{d.isoformat()} {d.strftime('%a')}{name}: {n.get('due', 0)} due, {n.get('planned', 0)} planned"
+                   + (", DAY OFF" if off(d) else ""))
+
+    since = iso(t - timedelta(days=STATS_DAYS))
+    vals = sorted(r["points"] for r in store.all(
+        "SELECT points FROM tasks WHERE user_id = ? AND points > 0 AND created >= ?", user_id, since))
+    q = lambda f: _pts(vals[min(len(vals) - 1, int(f * len(vals)))])  # noqa: E731
+    stats = (f"{len(vals)} tasks in the last {STATS_DAYS} days: lowest {_pts(vals[0])}, 25% {q(.25)}, median {q(.5)},"
+             f" 75% {q(.75)}, highest {_pts(vals[-1])}" if vals else "no tasks with points yet")
+    month = iso(t - timedelta(days=30))
+    flow = {r["kind"]: r["p"] for r in store.all(
+        "SELECT kind, COALESCE(SUM(points), 0) AS p FROM entries WHERE user_id = ? AND at >= ? AND kind IN"
+        " ('earn', 'spend') GROUP BY kind", user_id, month)}
+    examples = []
+    for r in store.all("SELECT title, points, effort_min, rrule FROM tasks WHERE user_id = ? AND points > 0"
+                       " AND status != 'archived' ORDER BY created DESC, id DESC LIMIT ?", user_id, EXAMPLES):
+        bits = [f"{_pts(r['points'])}p"] + ([f"~{r['effort_min']}m"] if r["effort_min"] else []) \
+            + (["repeats"] if r["rrule"] else [])
+        examples.append(f"- {' '.join(r['title'].split())[:120]}: {', '.join(bits)}")
+    return (f"{base}\n"
+            f"Days off (weekdays): {', '.join(store.user_setting(user_id, 'daysOff', [])) or '(none)'}\n"
+            f"Daily goal: {store.user_setting(user_id, 'goalDaily', goals.DEFAULT_DAILY)} tasks done a day\n"
+            f"Overdue open tasks: {overdue}\n\n"
+            f"Calendar, the next {CALENDAR_DAYS} days (open tasks due and planned on each day):\n" + "\n".join(cal) +
+            f"\n\nPoints: {stats}.\n"
+            f"Last 30 days: earned {_pts(flow.get('earn', 0) / 30)} a day on average, spent"
+            f" {_pts(-flow.get('spend', 0) / 30)} a day; balance now {ledger.balance(store, user_id):g}.\n"
+            "Recent tasks and their points (the member's own scale):\n" + ("\n".join(examples) or "(none yet)"))
+
+
+ASSIST_SYSTEM = """You turn what someone wrote or said (often a long, rambling brain dump) into tasks for Bounty, a
+todo app where finishing a task earns its points, and points pay for time in other apps.
 Each task is ONE line in Bounty's quick-add syntax. Bounty's own parser reads each line, so follow the syntax exactly.
 
+Three different things, don't mix them up:
+- DUE (the deadline): missing it can cost a penalty. Only when the person says or clearly implies a deadline
+  ("by friday", "before March", "rent is due on the 1st", "dentist at 3pm tomorrow").
+- PLANNED (plan:): when the person means to do it. It costs nothing if it slips. Use it when they say when they'll
+  do it ("I'll do the taxes saturday morning"), and to spread work out: a task with a deadline more than a day
+  away, or a vague "this week" / "soon" task, gets a planned day before its due day, on a light day (few tasks due
+  or planned in the calendar below), never on a DAY OFF unless they said so. Don't plan repeating tasks.
+- POINTS: what finishing it earns. Give EVERY task points, on the member's own scale (the recent tasks below):
+  match similar tasks there; more for longer, harder or more dreaded work. Stay inside their usual range and keep
+  a quick chore well below a big job. With no history: 5 for a few minutes, 10 to 20 for about an hour, 30 to 60
+  for half a day or more. Points the person states win.
+
 Syntax (a word is recognised only when it matches exactly; everything else is the title):
-- Due day: today, tomorrow, a weekday (mon..sun or monday..sunday: the next one), or a date 2027-02-28.
-- Time of day: 6pm, 6:30pm, 18:00, noon. Without a time a due day means 23:59.
-- From now: +30m, +2h, +3d.
+- Due day: today, tomorrow, or a date 2027-02-28 (prefer the date form, read from the calendar below).
+- Due time of day: 6pm, 6:30pm, 18:00, noon. Without a time a due day means 23:59.
+- From now: +30m, +2h, +3d (a due time).
+- Planned: plan:2027-02-20 or plan:2027-02-20@2pm (one token, no spaces; without @time it means 9am).
 - Repeats: daily, every 2 days, weekly, monthly, every mon, weekly:MO,WE,FR, monthly:15.
   TWO OR MORE weekday words in one line make a weekly repeat on those days ("gym mon wed fri").
-  So a one-off task gets at most one weekday word, or a date.
+  So a one-off task never has a weekday word: use the date.
+- Points: 40p (always). Penalty if missed: !8, only when the person names one.
+- Effort: ~30m, ~2h, when the person says how long it takes or it's obvious.
 - Project: @Name (one, no spaces). Tags: #name (any number, no spaces).
-- Points: 40p. Penalty if missed: !8.
 - Priority: p1 (highest), p2, p3; only when the person says it's urgent or important. No word means none.
 
 Rules:
 - One line per separate task. Keep the person's own words for the title, short and in sentence case.
 - Put the title first and the syntax after it. Never let title words look like syntax: no weekday names, no
-  today/tomorrow/daily/weekly/monthly/every/noon, no times or dates, nothing starting with #, @, ! or +, and no
-  number followed by p in the title.
-- Work dates out from "Now" below. "before March" means a due date on the last day of February; "this weekend"
-  means the coming sat. If no day is implied, give no due day.
+  today/tomorrow/daily/weekly/monthly/every/noon/due/plan, no times or dates, nothing starting with #, @, !, ~ or +,
+  and no number followed by p in the title.
+- Work dates out from "Now" and the calendar below. "before March" means due on the last day of February; "this
+  weekend" means the coming Saturday. Never put a planned day after the due day.
 - "three times a week" means a repeat on three spread-out weekdays, e.g. mon wed fri.
 - Use @project and #tags only from the existing names listed below (same spelling), and only when they clearly
   fit. Never invent new ones.
-- Never add points or a penalty unless the person stated them: without points the line waits in their inbox
-  and they set the points themselves.
-- If part of the text isn't a task, leave it out and say so briefly in "note". Otherwise "note" is "".
+- If part of the text isn't a task (venting, background), leave it out. "note" is one or two short sentences:
+  what you left out, and anything the person should check (e.g. a guessed deadline). Otherwise "".
 """
 
 ASSIST_SCHEMA = {
@@ -284,7 +364,7 @@ def assist_body(store: Store, text: str, user_id: int | None = None) -> dict:
     text = str(text or "").strip()
     if not text:
         raise AiError("Type or say what you need to do.")
-    user_text = f"{_context(store, user_id)}\n\n<text>\n{text}\n</text>"
+    user_text = f"{_assist_context(store, user_id)}\n\n<text>\n{text}\n</text>"
     return _messages_body(store, ASSIST_SYSTEM, user_text, ASSIST_SCHEMA, ASSIST_MAX_TOKENS)
 
 

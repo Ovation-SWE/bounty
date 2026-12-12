@@ -112,3 +112,17 @@ def test_effort_and_dread_are_exact_words_only():
     r = p("a > b")
     assert (r["title"], r["firstStep"]) == ("a", "b")
     assert p("a->b")["firstStep"] is None and p("a ->b")["title"] == "a ->b"
+
+
+def test_planned_for():
+    plan = lambda r: datetime.fromisoformat(r["scheduledAt"]).astimezone(DEN)  # noqa: E731
+    r = p("report fri plan:wed@2pm 20p")
+    assert r["title"] == "report" and plan(r) == datetime(2026, 12, 9, 14, tzinfo=DEN)
+    assert local(r) == datetime(2026, 12, 11, 23, 59, tzinfo=DEN) and r["repeat"] is None
+    assert plan(p("tidy plan:tomorrow")) == datetime(2026, 12, 9, 9, tzinfo=DEN)  # 9am without a time
+    assert plan(p("tidy plan:tue")) == datetime(2026, 12, 15, 9, tzinfo=DEN)  # today's 9am has passed
+    assert plan(p("x plan:2027-01-05@18:30")) == datetime(2027, 1, 5, 18, 30, tzinfo=DEN)
+    assert plan(p("x plan:1/5")) == datetime(2027, 1, 5, 9, tzinfo=DEN)
+    bad = p("x plan:someday plan:sat@25pm")
+    assert bad["scheduledAt"] is None and bad["title"] == "x plan:someday plan:sat@25pm"
+    assert p("buy milk")["scheduledAt"] is None

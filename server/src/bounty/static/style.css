@@ -305,6 +305,10 @@ dialog.sheet { padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); }
 }
 .quick-form h3 { margin: 0; }
 .quick-form textarea[name=line] { font-size: 1.05rem; margin-top: .5rem; resize: none; overflow-y: hidden; max-height: 50vh; }
+/* The actions stay in reach however long the text or the list of proposals gets. */
+.quick-form > .row.end:last-child { position: sticky; bottom: calc(-1rem - env(safe-area-inset-bottom)); z-index: 1; background: var(--card);
+  margin: 0 -1.1rem calc(-1rem - env(safe-area-inset-bottom)); padding: .6rem 1.1rem calc(.6rem + env(safe-area-inset-bottom)); }
+@media (max-width: 639px) { .quick-form textarea[name=line] { max-height: 35vh; max-height: 35dvh; } }
 dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top: 12vh; overflow: hidden; }
 .palette-in { display: flex; align-items: center; gap: .5rem; padding: .4rem .9rem; border-bottom: 1px solid var(--line); color: var(--muted); }
 .palette-in input { border: 0; background: transparent; font-size: 1.05rem; outline: none; }
@@ -356,6 +360,9 @@ dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top:
 .proposals .proposal { align-items: flex-start; padding: .6rem .7rem; }
 .proposals .proposal input { margin-top: .3rem; }
 .proposals .proposal .chips { min-height: 0; margin-bottom: 0; }
+.proposals .proposal label.grow { min-width: 0; overflow-wrap: anywhere; }
+.proposal-pts { display: flex; align-items: center; gap: .3rem; flex: none; }
+.proposals .proposal .proposal-pts input { width: 4.5rem; margin-top: 0; padding: .35rem .45rem; text-align: right; }
 .icon-btn.on { color: var(--bad); background: var(--bg2); }
 .row > input[type=checkbox] { flex: none; }
 

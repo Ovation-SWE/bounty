@@ -95,6 +95,7 @@ Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase c
 | `tonight`, `tomorrow morning` (`afternoon`, `evening`, `night`), `next week`, `this weekend` | 8pm today; 9am, 3pm, 6pm, 8pm on that day; the coming Monday; the coming Saturday |
 | `daily`, `everyday`, `every weekday`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
 | `mon wed fri` | two or more weekdays repeat weekly on those days |
+| `plan:sat`, `plan:tomorrow@2pm`, `plan:2027-01-05@18:30` | planned for: when you mean to do it (9am without a time). Unlike the due time it costs nothing if it slips. |
 
 Times are read in your timezone setting. To keep a line exactly as typed, use `bounty inbox add --literal`.
 
@@ -177,7 +178,7 @@ bounty settings set calendarUrl https://<machine>.<tailnet>.ts.net:8443
 
 Off until you add a Claude API key (from the Anthropic Console) in Settings › AI, or with `bounty ai key set`. The model runs at Anthropic, not on your server. While AI is off, Bounty never contacts Anthropic and no AI buttons appear.
 
-- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep. Lines with points become tasks; the rest wait in your inbox. Claude never adds points you didn't say.
+- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. There is no length limit: dump everything on your mind and Claude picks out the tasks. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep and adjust their points. Claude sets each task's due date (only for a real deadline), a planned date (spread over your lighter days, never a day off) and points on your own scale: it sees your recent tasks' titles and points, how many tasks are due or planned on each of the next three weeks' days, your days off and goal, and your points earned and spent per day. Lines with points become tasks; the rest wait in your inbox.
 - **Voice:** where the browser can transcribe speech, quick add shows a microphone. The browser does the transcription (Chrome uses Google's servers for it), then the text goes to Assist.
 - **Ask AI:** in search (Cmd/Ctrl+K), type "overdue work tasks" or "everything tagged errand this week" and choose **Ask AI**. Claude turns it into a task query and you see the matches.
 
