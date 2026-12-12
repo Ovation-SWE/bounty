@@ -95,6 +95,7 @@ function ownerDialog(prefill) {
     const text = line.value.trim();
     const long = text.length > LINE_MAX;
     hint.textContent = long ? longTip : tip;
+    if (!expanded) chips.hidden = ptsBox.hidden = long; // a rant has no points or dates of its own: room for the text
     if (!text || long) { chips.replaceChildren(); parsed = null; ptsRow.set(null); return; }
     timer = setTimeout(async () => {
       const mine = ++seq;
@@ -196,6 +197,7 @@ function chipsFor(r, expand) {
   return [
     r.points != null ? chip(`${fmtPts(r.points)} pts`, "points", "accent") : chip("+ points", "points", "dashed"),
     r.due ? chip(fmtWhen(r.due), "due") : chip("+ date", "due", "dashed"),
+    r.scheduledAt ? chip(`▸ ${fmtWhen(r.scheduledAt)}`, "scheduledAt") : null,
     r.repeat ? chip(`↻ ${repeatText(r.repeat)}`, "repeatKind") : null,
     r.penalty != null ? chip(`−${fmtPts(r.penalty)} if missed`, "penalty") : null,
     r.priority ? chip(`P${r.priority}`, "priority", `p${r.priority}`) : null,
@@ -212,6 +214,7 @@ function fullForm(p, line) {
   const points = h("input", { name: "points", type: "number", min: "0.01", step: "any", value: v.points ?? "", placeholder: "inbox if empty", inputmode: "decimal" });
   const penalty = h("input", { name: "penalty", type: "number", min: "0", step: "any", value: v.penalty ?? "", placeholder: "half the points", inputmode: "decimal" });
   const due = h("input", { name: "due", type: "datetime-local", value: toLocalInput(v.due) });
+  const planned = h("input", { name: "scheduledAt", type: "datetime-local", value: toLocalInput(v.scheduledAt) });
   const project = h("input", { name: "project", list: "projectList", value: v.project || "", autocomplete: "off" });
   const section = h("input", { name: "section", value: v.section || "", autocomplete: "off", placeholder: "none" });
   const priority = h("select", { name: "priority" }, [1, 2, 3, 4].map((n) => h("option", { value: String(n) }, n === 4 ? "P4 (none)" : `P${n}`)));
@@ -224,7 +227,7 @@ function fullForm(p, line) {
   const group = (l, i, cls = "") => h("div", { class: `field ${cls}` }, h("span", { "aria-hidden": "true" }, l), i);
   return {
     el: h("div", { class: "fields" }, lab("Title", title, "wide"), lab("Points", points), lab("Due", due),
-      lab("Penalty if missed", penalty), lab("Priority", priority), group("Repeat", repeat, "wide"), lab("Project", project),
+      lab("Planned for", planned), lab("Penalty if missed", penalty), lab("Priority", priority), group("Repeat", repeat, "wide"), lab("Project", project),
       lab("Section", section), lab("Labels", tags),
       lab("Notes", notes, "wide")),
     values() {
@@ -233,6 +236,8 @@ function fullForm(p, line) {
       const out = { title: title.value.trim(), points: points.value === "" ? null : Number(points.value),
         due: fromLocalInput(due.value), repeat: r, project: project.value.trim(), tags: tags.value, notes: notes.value,
         priority: Number(priority.value) };
+      if (planned.value) out.scheduledAt = fromLocalInput(planned.value);
+      if (v.effort) out.effort = v.effort;
       if (section.value.trim()) out.section = section.value.trim();
       if (penalty.value !== "") out.penalty = Number(penalty.value);
       return out;

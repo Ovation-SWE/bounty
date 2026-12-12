@@ -109,6 +109,30 @@ def test_ai_context_is_the_members_own(owner, partner, anthropic):
     assert "PalStuff" in text and "SecretProject" not in text
 
 
+def test_assist_sees_the_calendar_and_points_scale(owner, partner, anthropic):
+    owner.post("/api/tasks", json={"title": "Owner secret chore", "points": 99})
+    partner.post("/api/tasks", json={"title": "Wash the car", "points": 12.5, "effort": 45})
+    partner.post("/api/tasks", json={"title": "Do the taxes", "points": 60, "due": "2030-01-01T00:00:00Z"})
+    assert partner.patch("/api/goals", json={"daysOff": ["sun"]}).status_code == 200
+    owner.patch("/api/ai", json={"key": KEY})
+    text = partner.post("/api/ai/assist", json={"text": "walk", "preview": True}).json()["request"]["body"][
+        "messages"][0]["content"]
+    assert "- Wash the car: 12.5p, ~45m" in text and "- Do the taxes: 60p" in text
+    assert "Owner secret chore" not in text and "99p" not in text
+    assert "lowest 12.5" in text and "highest 60" in text
+    assert "(today)" in text and "(tomorrow)" in text and "Sun" in text and "DAY OFF" in text
+    assert text.count(" due, ") == ai.CALENDAR_DAYS
+
+
+def test_assist_lines_carry_planned_dates_and_points(keyed, anthropic):
+    anthropic.reply = {"tasks": [{"line": "File taxes 2030-04-15 plan:2030-04-10@2pm 60p ~2h"}], "note": ""}
+    p = keyed.post("/api/ai/assist", json={"text": "taxes"}).json()["proposals"][0]
+    assert p["becomes"] == "task" and p["parsed"]["title"] == "File taxes" and p["parsed"]["effort"] == 120
+    assert p["parsed"]["scheduledAt"] and p["parsed"]["due"] and p["parsed"]["scheduledAt"] < p["parsed"]["due"]
+    t = keyed.post("/api/capture", json={"text": p["line"]}).json()["task"]
+    assert t["scheduledAt"] == p["parsed"]["scheduledAt"] and t["points"] == 60
+
+
 def test_preview_body_equals_the_body_sent(keyed, anthropic):
     keyed.post("/api/tasks", json={"title": "Report", "points": 5, "project": "Work", "tags": ["errand"]})
     for model in ("claude-haiku-5-5", "claude-opus-5-5"):
