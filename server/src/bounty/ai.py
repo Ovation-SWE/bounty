@@ -33,7 +33,7 @@ API_URL = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 transport: httpx.BaseTransport | None = None  # tests swap in httpx.MockTransport; nothing here calls out in tests
-TIMEOUT = httpx.Timeout(30.0, connect=5.0)
+TIMEOUT = httpx.Timeout(180.0, connect=5.0)  # a long Assist text takes a while to answer
 
 KEY_SETTING, MODEL_SETTING = "aiKey", "aiModel"
 SECRET_SETTINGS = frozenset({KEY_SETTING})  # never returned, exported or logged
@@ -49,9 +49,10 @@ MODELS = [
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
 MODEL_ID = re.compile(r"^claude-[a-z0-9.-]{1,60}$")
 
-MAX_ASSIST_TEXT = 4000
 MAX_FILTER_TEXT = 300
-MAX_PROPOSALS = 20
+# Assist takes text of any length (a long rant, a dictated brain dump); only the model's context window bounds it.
+MAX_PROPOSALS = 200
+ASSIST_MAX_TOKENS = 32000  # room for many task lines from a long text
 
 SENDS = ("When you use an AI feature, Bounty sends Anthropic what you typed or said, today's date and time, your "
          "timezone, and the names of your projects and tags. It never sends your tasks, notes, points or history. "
@@ -197,6 +198,8 @@ def _api_error(store: Store, r: httpx.Response) -> AiError:
         return AiError("Anthropic is rate-limiting this key. Try again in a minute.", 429)
     if s in (500, 502, 503, 504, 529):
         return AiError("Anthropic is busy or having trouble. Try again in a minute.", 503)
+    if s == 400 and "too long" in msg.lower():
+        return AiError("That's more text than the model can read at once. Split it into a few parts.", 413)
     return AiError("Anthropic refused the request" + (f": {msg}" if msg else "."), 502)
 
 
@@ -281,10 +284,8 @@ def assist_body(store: Store, text: str, user_id: int | None = None) -> dict:
     text = str(text or "").strip()
     if not text:
         raise AiError("Type or say what you need to do.")
-    if len(text) > MAX_ASSIST_TEXT:
-        raise AiError(f"That's too long for one go (at most {MAX_ASSIST_TEXT} characters).")
     user_text = f"{_context(store, user_id)}\n\n<text>\n{text}\n</text>"
-    return _messages_body(store, ASSIST_SYSTEM, user_text, ASSIST_SCHEMA, 4096)
+    return _messages_body(store, ASSIST_SYSTEM, user_text, ASSIST_SCHEMA, ASSIST_MAX_TOKENS)
 
 
 def read_proposals(store: Store, user: dict, answer: dict) -> dict:

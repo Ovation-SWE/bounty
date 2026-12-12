@@ -304,7 +304,7 @@ dialog.sheet { padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); }
   dialog.sheet { margin: auto 0 0; width: 100%; max-width: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; max-height: 92vh; animation: up .18s ease-out; }
 }
 .quick-form h3 { margin: 0; }
-.quick-form input[name=line] { font-size: 1.05rem; margin-top: .5rem; }
+.quick-form textarea[name=line] { font-size: 1.05rem; margin-top: .5rem; resize: none; overflow-y: hidden; max-height: 50vh; }
 dialog.palette { padding: 0; width: min(620px, calc(100% - 1.5rem)); margin-top: 12vh; overflow: hidden; }
 .palette-in { display: flex; align-items: center; gap: .5rem; padding: .4rem .9rem; border-bottom: 1px solid var(--line); color: var(--muted); }
 .palette-in input { border: 0; background: transparent; font-size: 1.05rem; outline: none; }

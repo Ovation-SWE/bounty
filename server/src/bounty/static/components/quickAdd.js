@@ -16,6 +16,9 @@ import { POINT_STEPS, chips as chipRow } from "./pickers.js";
 // Points as the line says them: "8p", "8 pts", "8 points", "for 8 points" (what quick.py reads; not "8pm" or "p1").
 const POINTS_IN_LINE = /(?:\b(?:for|worth)\s+)?(?<![\w.])\d+(?:\.\d+)?\s*(?:points?|pts?|p)(?!\w)/gi;
 
+// What one task line keeps (inbox.MAX_TEXT); longer text is meant for Assist.
+const LINE_MAX = 300;
+
 let dlg = null;
 
 export function openQuickAdd(prefill = "") {
@@ -43,11 +46,23 @@ function shell(title, form) {
 }
 
 function ownerDialog(prefill) {
-  const line = h("input", { name: "line", placeholder: "call mom tomorrow at 6 pm 10 points project home", autocomplete: "off",
-    maxlength: 300, "aria-label": "New task", enterkeyhint: "done" });
+  // A textarea with no length limit, so a long rant can go to Assist. Enter adds, Shift+Enter starts a new line.
+  const line = h("textarea", { name: "line", rows: 1, placeholder: "call mom tomorrow at 6 pm 10 points project home", autocomplete: "off",
+    "aria-label": "New task", enterkeyhint: "done" });
   line.value = prefill;
+  const grow = () => {
+    line.style.height = "auto";
+    line.style.height = `${line.scrollHeight + 2}px`;
+    line.style.overflowY = line.scrollHeight > line.clientHeight + 2 ? "auto" : "hidden";
+  };
+  line.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); line.form.requestSubmit(); }
+  });
   const chips = h("div", { class: "chips", "aria-live": "polite" });
-  const hint = h("p", { class: "muted small" }, "Type it the way you'd say it. It goes to your Inbox unless you name a project (\u201cproject home\u201d or @home); without points it waits there for them.");
+  const tip = "Type it the way you'd say it. It goes to your Inbox unless you name a project (\u201cproject home\u201d or @home); without points it waits there for them.";
+  const longTip = aiOn() ? "That's a lot for one task (a title keeps 300 characters). Tap Assist to turn it into tasks."
+    : "That's a lot for one task: a title keeps the first 300 characters.";
+  const hint = h("p", { class: "muted small" }, tip);
   // A tap on a points chip rewrites the points in the line, so what you see is what's saved.
   const ptsRow = chipRow("Points", POINT_STEPS.map((v) => [v, `${fmtPts(v)}`]), null, (v) => {
     line.value = `${line.value.replace(POINTS_IN_LINE, " ").replace(/\s+/g, " ").trim()} ${v}p`.trim();
@@ -76,8 +91,11 @@ function ownerDialog(prefill) {
   let timer, seq = 0;
   const preview = () => {
     clearTimeout(timer);
+    grow();
     const text = line.value.trim();
-    if (!text) { chips.replaceChildren(); parsed = null; ptsRow.set(null); return; }
+    const long = text.length > LINE_MAX;
+    hint.textContent = long ? longTip : tip;
+    if (!text || long) { chips.replaceChildren(); parsed = null; ptsRow.set(null); return; }
     timer = setTimeout(async () => {
       const mine = ++seq;
       try {
@@ -90,7 +108,7 @@ function ownerDialog(prefill) {
     }, 200);
   };
   line.addEventListener("input", preview);
-  if (prefill) preview();
+  if (prefill) requestAnimationFrame(preview);
 
   const form = h("form", { method: "dialog", class: "quick-form" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, "Add a task"),
@@ -153,6 +171,7 @@ function aiButtons(line, close, expanded) {
       rec.onresult = (e) => {
         heard = [...e.results].map((r) => r[0].transcript).join(" ").trim();
         line.value = [before, heard].filter(Boolean).join(" ");
+        line.dispatchEvent(new Event("input"));
       };
       rec.onerror = (e) => { if (e.error !== "aborted" && e.error !== "no-speech") toast(`Couldn't hear you (${e.error}).`); };
       rec.onend = () => {
