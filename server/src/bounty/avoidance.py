@@ -52,7 +52,7 @@ def signals(store: Store, user_id: int, when: datetime | None = None) -> dict[in
             FROM tasks WHERE user_id = ? AND rrule IS NOT NULL AND due < ? AND status != 'archived'),
         slipped AS (SELECT s FROM rounds WHERE rn <= 2 GROUP BY s HAVING COUNT(*) = 2 AND SUM(penalized) = 2)
         SELECT t.id FROM tasks t JOIN slipped ON slipped.s = COALESCE(t.series, t.id)
-        WHERE t.user_id = ? AND t.status = 'open'""", user_id, iso(t), user_id):
+        WHERE t.user_id = ? AND t.status = 'open' AND t.spawned = 0""", user_id, iso(t), user_id):
         out.setdefault(r["id"], []).append("slipped")
     return out
 

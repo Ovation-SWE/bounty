@@ -50,6 +50,10 @@ CALLS = [
     "/api/filter?query=%40%40p3%20%26%20points%20%3E%2020",
     "/api/search?q=task%201234",
     "/api/search?q=task&limit=50",
+    # pressure and recovery: the allowance runs the pressure model over every open task
+    "/api/allowance",
+    "/api/avoidance",
+    "/api/comeback",
 ]
 TARGET_P95_MS, TARGET_RSS_MB, TARGET_SHELL_KB = 50, 200, 150
 
@@ -89,6 +93,8 @@ def seed(store, n_tasks: int) -> None:
         link_projects_and_labels(store.conn)
         store.run("UPDATE tasks SET parent_id = id - 1 WHERE id % 10 = 0 AND user_id = 1")  # some sub-tasks
         store.set_user_setting(1, "timezone", "America/Denver")  # as the web app sets it; days follow DST
+        store.set_user_setting(1, "allowanceMode", True)  # so /api/summary computes the allowance too
+        store.run("UPDATE tasks SET effort_min = 15 + (id % 8) * 15 WHERE id % 3 = 0 AND user_id = 1")
     print(f"seeded {len(tasks)} tasks, {len(entries)} ledger entries for 2 members")
 
 

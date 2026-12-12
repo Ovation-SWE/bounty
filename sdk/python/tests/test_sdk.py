@@ -165,3 +165,56 @@ def test_proxy_503_is_offline_and_prefix(tmp_path):
     assert b.spend(1, "a") is None
     assert len(b.store.load()["queue"]) == 1
     assert seen == ["/api/bounty/spend"]
+
+
+def allowance_on(owner, **more):
+    assert owner.put("/api/allowance/settings", json={"allowanceMode": True, **more}).status_code == 200
+
+
+def test_allowance_first_gate_and_usage(server, tmp_path):
+    app, owner = server
+    b = paired(server, tmp_path)
+    a = b.allowance()
+    assert a.enabled is False and a.gate == {"allow": False, "reason": "noPoints", "paid": True}
+    allowance_on(owner)
+    a = b.allowance()
+    assert a.enabled and a.remaining_min == 120 and a.price_factor == 1.0
+    assert b.gate() == {"allow": True, "reason": "allowance", "paid": False}
+    a = b.report_usage(300, "listening", key="u1")
+    assert a.used_min == 5
+    b.report_usage(300, "listening", key="u1")  # a retry counts once
+    assert b.allowance().used_min == 5
+    b.report_usage(116 * 60, "listening")
+    assert b.gate() == {"allow": False, "reason": "allowanceUsed", "paid": False}
+    earn(owner, 3)
+    assert b.gate() == {"allow": True, "reason": "points", "paid": True}
+    assert owner.get("/api/wallet").json()["balance"] == 3  # usage never touches the ledger
+
+
+def test_allowance_offline_queue(server, tmp_path):
+    app, owner = server
+    allowance_on(owner)
+    b = paired(server, tmp_path)
+    b.allowance()
+    offline(b)
+    a = b.report_usage(240, "listening")
+    assert a.offline and a.queued_min == 4 and a.remaining_min == 116
+    a = b.report_usage(117 * 60, "listening")
+    assert a.remaining_min == 0 and b.gate() == {"allow": False, "reason": "allowanceUsed", "paid": False}
+    b2 = Bounty("http://testserver", b.token, store=FileStore(tmp_path / "sdk.json"))
+    online(b2, app)
+    a = b2.allowance()
+    assert a.queued_min == 0 and not a.offline and a.used_min == 121
+    assert len(owner.get("/api/allowance/usage").json()) == 2
+
+
+def test_allowance_past_valid_until_assumes_no_minutes(server, tmp_path):
+    app, owner = server
+    allowance_on(owner)
+    b = paired(server, tmp_path)
+    b.allowance()
+    s = b.store.load()
+    s["allowance"]["validUntil"] = "2000-01-01T00:00:00Z"
+    b.store.save(s)
+    a = b.cached_allowance()
+    assert a.expired and a.remaining_min == 0 and a.gate["allow"] is False

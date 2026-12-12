@@ -52,6 +52,8 @@ CLI = {
     "/api/tasks/{task_id}/done": "done", "/api/tasks/{task_id}/undo": "undo", "/api/tasks/{task_id}/move": "move",
     "/api/templates": "templates save", "/api/templates/{ref}": "templates rm",
     "/api/templates/{ref}/apply": "templates apply",
+    "/api/allowance": "allowance show", "/api/allowance/usage": "allowance usage", "/api/pause": "pause",
+    "/api/tasks/{task_id}/bundles": "bundle add", "/api/bundles/{bundle_id}": "bundle rm",
     "/api/allowance/settings": "recovery set", "/api/tasks/{task_id}/replan": "replan",
     "/api/comeback": "comeback show", "/api/comeback/fresh-start": "comeback fresh-start",
     "/api/week/plan": "week plan",

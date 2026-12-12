@@ -8,7 +8,8 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - **Members, separate wallets:** a household or team shares one server; everyone has their own tasks, apps and points.
 - **Reviewers:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back. One person can review several members.
 - **Offers:** another member, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your reviewer can attach a penalty.
-- **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero.
+- **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero (unless the allowance is on).
+- **Pressure and recovery:** calm overdue notices with a rescue window, a welcome-back screen after time away, five-minute starts, help with tasks that keep slipping, and an optional daily **allowance** of app time that shrinks as deadlines close in. See [Pressure and recovery](#pressure-and-recovery).
 - **Apps own their prices.** Each app decides what costs points and how much. Bounty is the wallet.
 - **Self-hosted:** one small server (Mac or NAS) with SQLite. Other members reach it over Tailscale.
 - **Everywhere:** a web app (installable PWA), an Android app, a Mac app, the `bounty` CLI, and notifications by web push, Android, Mac or [ntfy](https://ntfy.sh).
@@ -63,6 +64,21 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Templates: save a project's open tasks as a named template, and apply it later with due times relative to then.
 - A database backup every day, the newest 14 kept.
 - A calendar feed (ICS URL) of your open tasks for Proton, Google or Apple Calendar, on its own port so it can be public while the rest stays private.
+
+## Pressure and recovery
+
+Built to help you get going again rather than to punish slipping. Everything here is per member and in Settings › Pressure and recovery (`bounty recovery show | set KEY VALUE`).
+
+- **Overdue, calmly.** When a task with a penalty goes overdue you get one quiet notice: "It happens. Re-plan it within 2 hours and there's no penalty." **Re-plan** offers a fresh-start time (this evening, tomorrow morning, the weekend, Monday, the 1st), the smallest next step and a cue. The rescue window (`rescueHours`, default 2) is set by your reviewer if you have one. `bounty replan 12 --to tomorrow --first-step "open the doc"`.
+- **Effort, dread, first step, cue.** `write report ~2h d4 > open the outline` in quick add. The first step shows on the row and in reminders; AI can suggest one.
+- **Five-minute start.** Start 5, 15 or 25 minutes on a task; stopping early is fine. A bar under the header keeps time. `bounty start 12`, `bounty stop`.
+- **Welcome back.** After two days away (`comebackDays`), the app opens with "Welcome back." and two choices: start five minutes on one thing, or a fresh start that moves everything overdue to tomorrow morning. After three days, one gentle note ("Nothing is on fire"), at most three in a row.
+- **Plan the week.** Sunday evening (and the 1st), pick up to three things and say when you'll do each. `bounty week plan 12 15 --cue 12="Tue after lunch"`.
+- **Slipping tasks.** A task snoozed or postponed three times, dreaded and untouched for a week, or a habit missed twice gets a card on Today: make it smaller, split it, start five minutes, or ask your reviewer. **I'm stuck** tells your reviewer without any penalty.
+- **The allowance** (off by default; `bounty recovery set allowanceMode on`). Your apps get minutes a day instead of only points: 120 when things are calm, down to a floor of 20 as deadlines close in, from how much work is due by each deadline against your focus time (`focusMinPerDay`, `workWindow`, days off). It never falls within a day and falls at most a quarter from one day to the next. Work sessions give up to 30 minutes back. Past the allowance, points buy more time at a price that rises with pressure (`pointsExtend`), and debt no longer locks apps (`gateOnDebt` off). Apps see only the minutes and a short note, never your tasks. `bounty allowance explain`, `bounty pause --days 7` (a hard week: the full allowance, up to 14 days in any 30; your reviewer is told).
+- **Temptation bundles.** Tie an app's treat to a task ("podcasts while I clean the kitchen"): it's free, outside the allowance, only while a work session on that task runs. In the task pane, or `bounty bundle add 12 --app Narrate --item podcasts`.
+
+`scripts/pressure_sim.py --member NAME` replays your own history through the model (a table, the largest one-day drops, and an SVG) to tune the constants before you turn the allowance on.
 
 ## Quick capture
 
@@ -277,6 +293,13 @@ bounty calendar add --privacy title | ls | set 1 --privacy busy | regenerate 1 |
 bounty comment add 12 "oven too, please" | list 12 | edit 3 "oven too" | rm 3            # yours, or a member's you review
 bounty attach add 12 receipt.pdf | list 12 | get 5 -o receipt.pdf | rm 5 | limit 200      # limit: the admin's, in MB
 bounty activity [--task 12] [--limit 30] [--before ID]                                      # who did what, newest first
+bounty replan 12 [--to tomorrow | --due "+2h"] [--first-step "open the doc"] [--cue "after lunch"]
+bounty start 12 [--minutes 15] | stop | work [--history]                                 # five-minute starts
+bounty comeback show | fresh-start         bounty week show | plan 12 15 --cue 12="Tue after lunch"
+bounty avoidance ls | hide 12              bounty stuck on 12 --note "no idea where to begin" | ls | resolve 3
+bounty allowance show | explain | usage     bounty pause --days 7 | --end
+bounty recovery show | set allowanceMode on
+bounty bundle add 12 --app Narrate --item podcasts | ls 12 | rm 3              # free while you work on #12
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.
@@ -322,9 +345,18 @@ if not bounty.can_spend():
 bounty.spend(5, "export: report.pdf")
 ```
 
+**Allowance first.** When the member has turned the allowance on, gate on it and report usage; points become the price of time past it:
+
+```js
+const g = await bounty.gate();                  // {allow, reason, paid}; without the allowance: the points rule
+if (!g.allow) return showMessage((await bounty.cachedAllowance())?.message ?? "Out of time for today.");
+await bounty.reportUsage(60, "listening");      // every minute of real use; always accepted
+if (g.paid) await bounty.spend(price * (bounty.cachedAllowance()?.priceFactor ?? 1), "listening");
+```
+
 **How the SDK behaves:**
 - **Batched spends.** Spends go out about once a minute, each with an idempotency key, so a retry never double-charges.
-- **Offline.** Spends queue, and the gate uses the last balance minus what's queued. They're sent when the app reconnects.
+- **Offline.** Spends and usage queue, and the gate uses the last allowance (until its `validUntil`) minus queued usage, or the last balance minus queued spends. They're sent when the app reconnects.
 - **Proxy mode.** An app with its own server can keep the token there: `prefix: "/api/yourapp/bounty", auth: false` (see `skills/bounty-integrate/references/api.md`).
 
 ## Develop

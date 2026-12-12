@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import httpx
@@ -38,6 +38,25 @@ class Wallet:
     def available(self) -> float:
         """What can still be spent: the balance minus queued spends."""
         return round(self.balance - self.queued, 2)
+
+
+@dataclass
+class Allowance:
+    """Today's app time (one pool across all apps). `gate` decides; `paid` means points buy this time."""
+    enabled: bool
+    day: str
+    budget_min: int
+    used_min: int
+    remaining_min: int
+    band: str  # open | tight | floor
+    message: str  # generic; never names the member's tasks
+    valid_until: str  # cache until then
+    gate: dict  # {allow, reason, paid}
+    price_factor: float | None = None  # multiply your own price by it, when points may buy more time
+    bundles: list = field(default_factory=list)  # free windows: [{item, session, until}]
+    queued_min: int = 0  # reported but not yet sent
+    offline: bool = False
+    expired: bool = False  # past valid_until: no minutes are assumed until Bounty answers again
 
 
 def _now() -> str:
@@ -165,6 +184,99 @@ class Bounty:
         if s["queue"]:
             return self.flush()
         return self._wallet_from(s, offline=False)
+
+    # --- the allowance ------------------------------------------------------------------------------
+
+    def _allowance_from(self, s: dict, offline: bool, now: float | None = None) -> Allowance | None:
+        a = s.get("allowance")
+        if not a:
+            return None
+        queued_min = int(sum(u["seconds"] for u in s.get("usage", []) if not u.get("session")) // 60)
+        t = time.time() if now is None else now
+        expired = bool(a.get("validUntil")) and t >= datetime.fromisoformat(a["validUntil"].replace("Z", "+00:00")).timestamp()
+        remaining = 0 if expired else max(0, a["remainingMin"] - queued_min)
+        gate = a.get("gate")
+        if offline or queued_min or expired or not gate:
+            w = self._wallet_from(s, offline=False)
+            points = bool(w and w.available > 0)
+            if not a.get("enabled"):
+                gate = {"allow": points, "reason": "points" if points else "noPoints", "paid": True}
+            elif (a.get("gate") or {}).get("reason") == "debt" and not points:
+                gate = {"allow": False, "reason": "debt", "paid": False}
+            elif remaining > 0:
+                gate = {"allow": True, "reason": "allowance", "paid": False}
+            elif a.get("priceFactor") is not None and points:
+                gate = {"allow": True, "reason": "points", "paid": True}
+            else:
+                gate = {"allow": False, "reason": "allowanceUsed", "paid": False}
+        return Allowance(enabled=bool(a.get("enabled")), day=a.get("day", ""), budget_min=a.get("budgetMin", 0),
+                         used_min=a.get("usedMin", 0) + queued_min, remaining_min=remaining, band=a.get("band", "open"),
+                         message=a.get("message", ""), valid_until=a.get("validUntil", ""), gate=gate,
+                         price_factor=a.get("priceFactor"), bundles=a.get("bundles", []), queued_min=queued_min,
+                         offline=offline, expired=expired)
+
+    def _remember_allowance(self, s: dict, a: dict) -> None:
+        s["allowance"] = {k: v for k, v in a.items() if k != "recorded"}
+
+    def cached_allowance(self) -> Allowance | None:
+        """The last known allowance minus queued usage, without a network call (None if never fetched)."""
+        return self._allowance_from(self._state(), offline=False)
+
+    def allowance(self) -> Allowance | None:
+        """Today's allowance from Bounty, sending queued usage first. Offline: the cached one (offline=True) or None."""
+        with self._lock:
+            try:
+                if self._state().get("usage"):
+                    self.flush_usage()
+                a = self._req("GET", f"{self.prefix}/allowance")
+            except httpx.HTTPError:
+                return self._allowance_from(self._state(), offline=True)
+            s = self._state()
+            self._remember_allowance(s, a)
+            self.store.save(s)
+            return self._allowance_from(s, offline=False)
+
+    def gate(self, refresh: bool = True) -> dict:
+        """Allowance first: {allow, reason, paid}. Without an allowance (never fetched), the wallet decides."""
+        a = self.allowance() if refresh else self.cached_allowance()
+        if a:
+            return a.gate
+        w = self.wallet() if refresh else self.cached()
+        ok = bool(w and w.can_spend)
+        return {"allow": ok, "reason": "points" if ok else "noPoints", "paid": True}
+
+    def report_usage(self, seconds: float, item: str = "", *, key: str | None = None, at: str | None = None,
+                     session: str | None = None, send: bool = True) -> Allowance | None:
+        """Report seconds of real use. Never lost: offline, it waits for the next flush_usage()."""
+        seconds = int(round(seconds))
+        if seconds < 1:
+            return self.cached_allowance()
+        with self._lock:
+            s = self._state()
+            u = {"item": item[:200], "seconds": min(seconds, 86400), "idem_key": key or uuid.uuid4().hex, "at": at or _now()}
+            if session:
+                u["session"] = str(session)[:100]
+            s.setdefault("usage", []).append(u)
+            self.store.save(s)
+        return self.flush_usage() if send else self.cached_allowance()
+
+    def flush_usage(self) -> Allowance | None:
+        """Send queued usage. Returns the fresh allowance, or the cached one (offline=True)."""
+        with self._lock:
+            while True:
+                s = self._state()
+                batch = s.get("usage", [])[:500]
+                if not batch:
+                    return self._allowance_from(s, offline=False)
+                try:
+                    a = self._req("POST", f"{self.prefix}/usage", json={"usage": batch})
+                except httpx.HTTPError:
+                    return self._allowance_from(s, offline=True)
+                s = self._state()
+                sent = {u["idem_key"] for u in batch}
+                s["usage"] = [u for u in s.get("usage", []) if u["idem_key"] not in sent]
+                self._remember_allowance(s, a)
+                self.store.save(s)
 
     def pair(self, app_name: str) -> Pairing:
         r = self._req("POST", f"{self.prefix}/pair", auth=False, json={"name": app_name})

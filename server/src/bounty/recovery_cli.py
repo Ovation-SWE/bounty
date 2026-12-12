@@ -186,7 +186,98 @@ def cmd_stuck_resolve(args):
     out(args, r, f"Resolved #{r['id']}.")
 
 
+def _bar(st: dict) -> str:
+    total = st["budgetMin"] + st["bonusMin"]
+    text = f"{st['remainingMin']} min left today of {total} ({st['budgetMin']} + {st['bonusMin']} given back), {st['usedMin']} used."
+    if not st["enabled"]:
+        text += "\nThe allowance is off: apps use points only. Turn it on with: bounty recovery set allowanceMode on"
+    if st["pausedUntil"]:
+        text += f"\nPaused until {st['pausedUntil']}: the full allowance."
+    return text
+
+
+def _why(st: dict) -> str:
+    if not st["binding"]:
+        return "Nothing pressing: the full allowance."
+    lead = "Overdue work" if st["bindingOverdue"] else f"Due by {fmt_due(st['bindingDeadline'])}"
+    lines = [f"{lead}: about {st['demandMin']} min of work, {st['capacityMin']} min of focus time to do it in "
+             f"(load {st['load']:.0%})."]
+    lines += [f"  #{i['taskId']:<5} {i['minutes']:>4} min  {i['title']}" for i in st["binding"]]
+    return "\n".join(lines)
+
+
+def cmd_allowance_show(args):
+    st = api(args)("GET", "/api/allowance")
+    out(args, st, _bar(st) + f"\nBand: {st['band']}. " + _why(st).split("\n")[0])
+
+
+def cmd_allowance_explain(args):
+    st = api(args)("GET", "/api/allowance")
+    fc = "\n".join(f"  in {f['inDays']:>2} days: {f['allowanceMin']} min" + (f"  ({f['because']['title']})" if f["because"] else "")
+                   for f in st["forecast"])
+    out(args, st, f"{_bar(st)}\n\nWhy: {_why(st)}\n\nIf nothing gets done:\n{fc}\n\n"
+                  f"What gives time back: a work session (bounty start ID) gives up to {st['reliefCapMin']} min a day.")
+
+
+def cmd_allowance_usage(args):
+    rows = api(args)("GET", "/api/allowance/usage", params={"day": args.day} if args.day else None)
+    out(args, rows, "\n".join(f"{r['at'][:16]}  {r['seconds'] // 60:>4} min  {(r['app'] or {}).get('name', '?')}: {r['item']}"
+                               + ("  (free)" if r["free"] else "") for r in rows) or "No usage reported.")
+
+
+def cmd_pause(args):
+    a = api(args)
+    if args.end:
+        r = a("DELETE", "/api/pause")
+        out(args, r, f"Ended {r['ended']} pause{'s' if r['ended'] != 1 else ''}.")
+    elif args.days is None:
+        r = a("GET", "/api/pause")
+        out(args, r, "\n".join(f"{p['first']} to {p['last']}  {p['note']}" for p in r) or "No pauses.")
+    else:
+        r = a("POST", "/api/pause", json={"days": args.days, "note": args.note or ""})
+        out(args, r, f"Paused until {r['last']}. The full allowance; penalties and points are unchanged.")
+
+
+def _fmt_bundle(b: dict) -> str:
+    return f"#{b['id']:<4} {b['app']['name']}: {b['item'] or 'anything'}"
+
+
+def cmd_bundle_ls(args):
+    rows = api(args)("GET", f"/api/tasks/{args.task}/bundles")
+    out(args, rows, "\n".join(map(_fmt_bundle, rows)) or "No bundles on this task.")
+
+
+def cmd_bundle_add(args):
+    a = api(args)
+    apps = [x for x in a("GET", "/api/apps") if not x["revoked"]]
+    match = [x for x in apps if str(x["id"]) == args.app or x["name"].lower() == args.app.lower()]
+    if not match:
+        raise CliError(f"No paired app {args.app!r}. `bounty apps ls` lists them.")
+    b = a("POST", f"/api/tasks/{args.task}/bundles", json={"appId": match[0]["id"], "item": args.item or ""})
+    out(args, b, f"While you work on #{args.task}, {b['app']['name']}: {b['item'] or 'anything'} is free. ({_fmt_bundle(b)})")
+
+
+def cmd_bundle_rm(args):
+    r = api(args)("DELETE", f"/api/bundles/{args.id}")
+    out(args, r, f"Removed bundle #{args.id}.")
+
+
 def add_recovery_commands(cmd, actions) -> None:
+    act = actions(cmd("bundle", None, "temptation bundles: an app's item is free while you work on a task"), "action")
+    act("ls", cmd_bundle_ls, "a task's bundles").add_argument("task", type=int)
+    a = act("add", cmd_bundle_add, "bundle an app (and an item it names) with a task")
+    a.add_argument("task", type=int)
+    a.add_argument("--app", required=True, help="a paired app's name or id")
+    a.add_argument("--item", help="the app's own name for it (default: anything in the app)")
+    act("rm", cmd_bundle_rm, "remove a bundle").add_argument("id", type=int)
+    act = actions(cmd("allowance", None, "today's app time, set by how tight your deadlines are"), "action")
+    act("show", cmd_allowance_show, "minutes left today (a reviewer adds --member)")
+    act("explain", cmd_allowance_explain, "why: the deadline that binds, its tasks, and the forecast")
+    act("usage", cmd_allowance_usage, "what apps reported").add_argument("--day", help="YYYY-MM-DD")
+    c = cmd("pause", cmd_pause, "a hard week: the full allowance for up to 14 days in any 30 (without options: list)")
+    c.add_argument("--days", type=int, help="from today, 1 to 14")
+    c.add_argument("--note")
+    c.add_argument("--end", action="store_true", help="end the pause going on now")
     act = actions(cmd("avoidance", None, "tasks that keep slipping, and the help on offer"), "action")
     act("ls", cmd_avoidance_ls, "list them (a reviewer adds --member)")
     act("hide", cmd_avoidance_hide, "hide a task's card for 7 days").add_argument("id", type=int)

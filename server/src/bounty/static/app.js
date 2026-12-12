@@ -30,12 +30,13 @@ import today from "./views/today.js";
 import upcoming from "./views/upcoming.js";
 import insights from "./views/insights.js";
 import plan from "./views/plan.js";
+import allowance from "./views/allowance.js";
 import { checkComeback } from "./components/comeback.js";
 
 applyPrefs();
 initSelect();
 initDrag();
-const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights, plan };
+const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights, plan, allowance };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -111,6 +112,7 @@ function drawChrome() {
   fill($("#sideNav"),
     ...navItems().filter(([n]) => n !== "browse").map(([n, l, ic, k]) => sideLink(n, l, ic, k)),
     sideLink("habits", "Habits", "flame"), sideLink("insights", "Insights", "chart"), sideLink("finished", "Finished", "check"),
+    state.summary?.allowance ? sideLink("allowance", "Allowance", "clock", state.summary.allowance.remainingMin) : null,
     tree.length ? h("h2", { class: "side-head label" }, "Projects") : null,
     ...tree.map(({ project: p, depth }) => {
       const a = sideLink("project", p.name, "folder", projCount(p), p.name);
@@ -138,8 +140,9 @@ function drawChrome() {
   if (w) {
     $("#balance").textContent = fmtPts(w.balance);
     $("#balance").classList.toggle("neg", w.balance <= 0);
-    $("#wallet").title = (who ? `${who.name}'s points` : "Your points") + (!w.canSpend ? ": out of points, apps are locked"
-      : w.pending ? ` (${fmtPts(w.pending)} awaiting review)` : "");
+    const al = state.summary.allowance;
+    $("#wallet").title = (who ? `${who.name}'s points` : "Your points") + (al ? "" : !w.canSpend ? ": out of points, apps are locked"
+      : w.pending ? ` (${fmtPts(w.pending)} awaiting review)` : "") + (al ? `. ${al.remainingMin} min of app time left today` : "");
   }
   drawSwitcher();
   $("#bellCount").hidden = !c.needsYou;

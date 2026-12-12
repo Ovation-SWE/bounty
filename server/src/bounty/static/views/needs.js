@@ -31,10 +31,14 @@ export default {
     const me = state.me.id;
     const self = { member: null }; // always this person's own view, even while looking at someone else's lists
     const reviewees = state.account.reviewees;
-    const [mine, changes, offers, inbox, queue, members] = await Promise.all([
+    const [mine, changes, offers, inbox, queue, members, stuck] = await Promise.all([
       state.account.hasPartner ? get("/api/tasks", { ...self, status: "done" }) : [],
       get("/api/changes", self), get("/api/offers", self), get("/api/capture", self),
-      reviewees.length ? get("/api/review", self) : { tasks: [], changes: [] }, get("/api/members", self)]);
+      reviewees.length ? get("/api/review", self) : { tasks: [], changes: [] }, get("/api/members", self),
+      reviewees.length ? get("/api/stuck", self) : []]);
+    const stuckRows = stuck.filter((s) => s.userId !== me).map((s) => itemRow(`${s.member} is stuck on ${s.title}`,
+      ["Not late, just stuck.", s.note && `“${s.note}”`].filter(Boolean).join(" "), null,
+      () => openDetail({ taskId: s.taskId }), "stuck"));
     const nameOf = (id) => members.find((m) => m.id === id)?.name || "";
     const offerRow = (o, sub) => itemRow(o.title, sub, o.points, () => openDetail({ offer: o }), "offer");
     const changeRow = (c, sub) => itemRow(c.title, sub, null, () => openDetail({ change: c }), "change");
@@ -50,6 +54,7 @@ export default {
       group("Offers", toMe.map((o) => offerRow(o, [`from ${o.from}`, o.due && `due ${fmtWhen(o.due)}`,
         o.penalty && `−${fmtPts(o.penalty)} if missed`].filter(Boolean).join(" · "))), "Nothing joins your list until you accept it."),
       inbox.length ? linkRow("#inbox", inbox.length === 1 ? "1 capture to file" : `${inbox.length} captures to file`, { ico: "inbox" }) : null,
+      group("Stuck", stuckRows, "Answer in the task's comments; that marks it answered."),
       group("To review", toReview, reviewees.length > 1 ? "Checked off by the members you review." : null),
       group("Change requests", queue.changes.map((c) => changeRow(c, [nameOf(c.userId), c.summary].filter(Boolean).join(": "))),
         "They asked to ease these. You decide."),
@@ -59,7 +64,7 @@ export default {
       group("Offers you sent", sent.filter((o) => o.status === "pending").map((o) => offerRow(o, `to ${nameOf(o.toUserId)} · waiting`))),
       group("Answered offers", sent.filter((o) => o.status !== "pending").slice(0, 10).map((o) =>
         offerRow(o, `${nameOf(o.toUserId)}: ${o.status}` + (o.declineNote ? `, ${o.declineNote}` : "")))),
-      !toMe.length && !inbox.length && !toReview.length && !queue.changes.length && !myChanges.length && !mine.length
+      !toMe.length && !inbox.length && !toReview.length && !stuckRows.length && !queue.changes.length && !myChanges.length && !mine.length
         ? empty("Nothing needs you. Nice.") : null);
   },
 };

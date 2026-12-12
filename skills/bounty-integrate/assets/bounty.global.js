@@ -9,6 +9,11 @@
 //   if (!(await bounty.canSpend())) showMessage("Out of Bounty points. Finish a task to earn more.");
 //   const meter = new Meter(bounty, { minutesPerPoint: 3, item: "listening", onExhausted: pause });
 //   meter.tick(5);        // 5 s of real use; or meter.start() / meter.update() / await meter.stop()
+//
+// Allowance first (when the member has turned the allowance on):
+//   const g = await bounty.gate();          // {allow, reason, paid}
+//   if (!g.allow) stop(); else if (g.paid) chargePoints(); // paid: points buy time past the allowance
+//   await bounty.reportUsage(60, "listening");             // every minute of real use, always accepted
 
 class BountyError extends Error {
   constructor(message, status) {
@@ -60,6 +65,7 @@ class Bounty {
     this._fetch = f ?? globalThis.fetch.bind(globalThis);
     this.timeout = timeout;
     this._flushing = null;
+    this._flushingUsage = null;
   }
 
   get paired() { return !this.useAuth || Boolean(this.token); }
@@ -176,6 +182,99 @@ class Bounty {
       const sent = new Set(batch.map((q) => q.idem_key));
       s.queue = s.queue.filter((q) => !sent.has(q.idem_key));
       this._remember(s, w);
+      this._save(s);
+    }
+  }
+
+  _allowance(s, offline, now = Date.now()) {
+    const a = s.allowance;
+    if (!a) return null;
+    const usage = Array.isArray(s.usage) ? s.usage : [];
+    const queuedMin = Math.floor(usage.filter((u) => !u.session).reduce((n, u) => n + u.seconds, 0) / 60);
+    const expired = Boolean(a.validUntil) && now >= Date.parse(a.validUntil);
+    const remainingMin = expired ? 0 : Math.max(0, a.remainingMin - queuedMin);
+    let gate = a.gate;
+    if (offline || queuedMin || expired || !gate) {
+      const w = this._wallet(s, false);
+      const points = Boolean(w && w.available > 0);
+      if (!a.enabled) gate = { allow: points, reason: points ? "points" : "noPoints", paid: true };
+      else if (a.gate?.reason === "debt" && !points) gate = { allow: false, reason: "debt", paid: false };
+      else if (remainingMin > 0) gate = { allow: true, reason: "allowance", paid: false };
+      else if (a.priceFactor != null && points) gate = { allow: true, reason: "points", paid: true };
+      else gate = { allow: false, reason: "allowanceUsed", paid: false };
+    }
+    return { ...a, usedMin: a.usedMin + queuedMin, remainingMin, queuedMin, offline, expired, gate };
+  }
+
+  _rememberAllowance(s, a) {
+    const { recorded, ...rest } = a;
+    s.allowance = rest;
+  }
+
+  /** The last known allowance minus queued usage, with no network call (null if never fetched). */
+  cachedAllowance() { return this._allowance(this._state(), false); }
+
+  /** Today's allowance from Bounty, after sending queued usage. Offline: the cached one ({offline: true}) or null. */
+  async allowance() {
+    try {
+      if ((this._state().usage ?? []).length) await this.flushUsage();
+      const a = await this._req("GET", `${this.prefix}/allowance`);
+      const s = this._state();
+      this._rememberAllowance(s, a);
+      this._save(s);
+      return this._allowance(s, false);
+    } catch (e) {
+      if (e instanceof Offline) return this._allowance(this._state(), true);
+      throw e;
+    }
+  }
+
+  /** Allowance first: may usage start or continue, and is it paid in points? Without an allowance, the wallet. */
+  async gate({ refresh = true } = {}) {
+    const a = refresh ? await this.allowance() : this.cachedAllowance();
+    if (a) return a.gate;
+    const w = refresh ? await this.wallet() : this.cached();
+    const ok = Boolean(w && w.canSpend);
+    return { allow: ok, reason: ok ? "points" : "noPoints", paid: true };
+  }
+
+  /** Report usage (seconds of real use). Never lost: offline, it waits for the next flushUsage(). */
+  async reportUsage(seconds, item = "", { key, at, session, send = true } = {}) {
+    seconds = Math.round(seconds);
+    if (!(seconds >= 1)) return this.cachedAllowance();
+    const s = this._state();
+    if (!Array.isArray(s.usage)) s.usage = [];
+    const u = { item: String(item).slice(0, 200), seconds: Math.min(seconds, 86400), idem_key: key ?? uuid(), at: at ?? nowIso() };
+    if (session) u.session = String(session).slice(0, 100);
+    s.usage.push(u);
+    this._save(s);
+    return send ? this.flushUsage() : this.cachedAllowance();
+  }
+
+  /** Send queued usage. Returns the fresh allowance, or the cached one ({offline: true}). */
+  flushUsage() {
+    if (!this._flushingUsage) {
+      this._flushingUsage = this._flushUsage().finally(() => { this._flushingUsage = null; });
+    }
+    return this._flushingUsage;
+  }
+
+  async _flushUsage() {
+    for (;;) {
+      let s = this._state();
+      const batch = (s.usage ?? []).slice(0, 500);
+      if (!batch.length) return this._allowance(s, false);
+      let a;
+      try {
+        a = await this._req("POST", `${this.prefix}/usage`, { body: { usage: batch } });
+      } catch (e) {
+        if (e instanceof Offline) return this._allowance(this._state(), true);
+        throw e;
+      }
+      s = this._state();
+      const sent = new Set(batch.map((u) => u.idem_key));
+      s.usage = (s.usage ?? []).filter((u) => !sent.has(u.idem_key));
+      this._rememberAllowance(s, a);
       this._save(s);
     }
   }
