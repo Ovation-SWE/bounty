@@ -82,7 +82,7 @@ Built to help you get going again rather than to punish slipping. Everything her
 
 ## Quick capture
 
-Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI. A row of points (1 to 50) under the line writes the points for you.
+Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase counts only when it matches exactly, so everything else stays in the title. Pills under the line show how it will be read (`bounty parse ...` does the same from the CLI); × removes one. Or skip the syntax: the buttons below (Due, Plan, Points, Project, Priority, Labels, Repeat, More) set the same things with a tap and win over the line. Enter adds and the sheet stays open for the next task; Shift+Enter starts a new line, and long text goes to Assist.
 
 | Write | Meaning |
 |---|---|
