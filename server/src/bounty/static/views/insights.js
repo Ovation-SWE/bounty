@@ -4,7 +4,7 @@
 
 import { del, get, patch, post } from "../lib/api.js";
 import { go, link } from "../lib/router.js";
-import { isMine, projectByName, state } from "../lib/store.js";
+import { projectByName, state } from "../lib/store.js";
 import { ask, fill, fmtPts, h, run, toast } from "../lib/ui.js";
 import { empty } from "./common.js";
 
@@ -128,7 +128,7 @@ export function goalCard(g) {
     h("ol", { class: "week-dots", "aria-label": "The last 7 days" }, g.last7.map((x) => h("li", {
       class: x.off ? "off" : x.met ? "met" : x.done ? "some" : "", title: `${weekday(x.date)}: ${plural(x.done, "task")}${x.off ? ", day off" : x.met ? ", goal met" : ""}` },
     h("span", { class: "wd" }, weekday(x.date)), h("span", { class: "n" }, x.off ? "–" : String(x.done))))),
-    isMine() ? h("a", { href: link("settings", "goals"), class: "muted small" }, "Goals and days off") : null);
+    h("a", { href: link("settings", "goals"), class: "muted small" }, "Goals and days off"));
 }
 
 const DAYS_KEY = "bountyInsightDays";
@@ -218,7 +218,7 @@ const WD = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const wdName = (d) => new Date(2024, 0, 1 + WD.indexOf(d)).toLocaleDateString(undefined, { weekday: "short" }); // 1 Jan 2024: a Monday
 
 export async function goalsPage(el) {
-  const g = (await get("/api/goals", { member: null })).settings;
+  const g = (await get("/api/goals")).settings;
   const num = (name, value, label) => h("label", { class: "field" }, h("span", {}, label),
     h("input", { name, type: "number", min: "0", max: name === "daily" ? "1000" : "7000", value: String(value), inputmode: "numeric" }));
   const notify = h("input", { type: "checkbox", name: "notify", checked: g.notify });

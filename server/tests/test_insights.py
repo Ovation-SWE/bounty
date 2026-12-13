@@ -35,8 +35,8 @@ def test_goal_settings_defaults_validation_and_access(app, owner, partner):
     for bad in ({"daily": -1}, {"daily": "3"}, {"daysOff": ["funday"]}, {"daysOff": list(goals.WEEKDAYS)},
                 {"notify": 1}, {"karma": 1}):
         assert owner.patch("/api/goals", json=bad).status_code == 400, bad
-    # pal reviews me: may read my goals, but a PATCH only ever changes pal's own
-    assert partner.get("/api/goals", params={"member": uid(owner)}).json()["settings"]["daily"] == 3
+    # pal is my partner: can't read my goals, and a PATCH only ever changes pal's own
+    assert partner.get("/api/goals", params={"member": uid(owner)}).status_code == 403
     assert partner.patch("/api/goals", json={"daily": 9}).status_code == 200
     assert owner.get("/api/goals").json()["settings"]["daily"] == 3
     stranger = member(app, owner, "sam")
@@ -149,8 +149,8 @@ def test_productivity(owner, partner, store):
     assert sum(w["completed"] for w in r["weekly"]) == 4
     assert r["goals"]["daily"]["goal"] == 5
     assert t["id"]
-    # the reviewer reads the same; their own is empty
-    assert partner.get("/api/insights", params={"member": me}).json()["totals"]["completed"] == 4
+    # my partner can't read mine; their own is empty
+    assert partner.get("/api/insights", params={"member": me}).status_code == 403
     assert partner.get("/api/insights").json()["totals"]["completed"] == 0
     assert owner.get("/api/insights", params={"days": 0}).status_code == 400
     assert owner.get("/api/insights", params={"days": 30}).json()["days"] == 30
@@ -183,7 +183,7 @@ def test_project_insights(app, owner, partner, store):
     assert sum(w["completed"] for w in r["weekly"]) == 3 and r["activity"][0]["kind"] == "created"
     only = owner.get(f"/api/insights/projects/{home['id']}", params={"subprojects": "false"}).json()
     assert (only["open"], only["completed"], only["children"]) == (1, 2, [])
-    assert partner.get(f"/api/insights/projects/{home['id']}").status_code == 200  # pal reviews me
+    assert partner.get(f"/api/insights/projects/{home['id']}").status_code == 404  # pal is my partner: no
     stranger = member(app, owner, "sam")
     assert stranger.get(f"/api/insights/projects/{home['id']}").status_code == 404
     assert owner.get("/api/insights/projects/9999").status_code == 404

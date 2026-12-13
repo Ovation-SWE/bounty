@@ -166,10 +166,9 @@ def test_filter_routes_and_member_scoping(app, owner, partner, store, data):
     r = owner.get("/api/filter", params={"query": "today &"})
     assert r.status_code == 400 and "character 8" in r.json()["detail"]
     assert owner.get("/api/filter/check", params={"query": "p1 |"}).json()["pos"] == 4
-    # pal reviews me: may run my filters with member; pal's own list is empty
+    # pal is my partner: still can't run my filters; pal's own list is empty
     assert partner.get("/api/filter", params={"query": "all"}).json()["groups"][0]["tasks"] == []
-    got = partner.get("/api/filter", params={"query": "#errand", "member": data["me"]}).json()
-    assert len(got["groups"][0]["tasks"]) == 2
+    assert partner.get("/api/filter", params={"query": "#errand", "member": data["me"]}).status_code == 403
     other = member(app, owner, "zed")
     assert other.get("/api/filter", params={"query": "all", "member": data["me"]}).status_code == 403
     assert other.get("/api/filter", params={"query": "all"}).json()["groups"][0]["tasks"] == []
@@ -192,8 +191,8 @@ def test_saved_filters(app, owner, partner):
     assert owner.get("/api/structure").json()["filters"][0]["name"] == "Errands"
     run = owner.get(f"/api/filters/{f['id']}/run").json()
     assert run["filter"]["id"] == f["id"] and run["groups"][0]["name"] == "today | overdue"
-    # a reviewer reads them; someone else gets a 404
-    assert partner.get(f"/api/filters/{f['id']}").status_code == 200
+    # nobody else reads them, my partner included
+    assert partner.get(f"/api/filters/{f['id']}").status_code == 404
     zed = member(app, owner, "zed")
     assert zed.get(f"/api/filters/{f['id']}").status_code == 404
     assert zed.delete(f"/api/filters/{f['id']}").status_code == 404
@@ -230,8 +229,8 @@ def test_search_titles_notes_and_comments(app, owner, partner, store):
     owner.post(f"/api/tasks/{c['id']}/comments", json={"body": "dentist on friday"})
     assert [t["id"] for t in owner.get("/api/tasks", params={"q": "dentist"}).json()] == [c["id"]]
     assert [t["id"] for t in owner.get("/api/tasks", params={"q": "icen"}).json()] == [a["id"]]
-    # scoped: the reviewer with member, nobody else
-    assert [t["id"] for t in partner.get("/api/search", params={"q": "dentist", "member": uid(owner)}).json()] == [c["id"]]
+    # scoped: nobody else, my partner included
+    assert partner.get("/api/search", params={"q": "dentist", "member": uid(owner)}).status_code == 403
     assert partner.get("/api/search", params={"q": "dentist"}).json() == []
     assert owner.get("/api/search", params={"q": "!!!"}).json() == []
 
@@ -277,17 +276,17 @@ def test_bulk_actions(owner, store):
     assert r["results"][0]["deleted"] is True
 
 
-def test_bulk_respects_reviewers_and_wallets(app, owner, partner, store):
+def test_bulk_applies_at_once_and_keeps_wallets_apart(app, owner, partner, store):
     t = owner.post("/api/tasks", json={"title": "Gym", "points": 10, "penalty": 5, "due": at(1)}).json()
-    store.run("UPDATE tasks SET created = ? WHERE id = ?", at(-1), t["id"])  # past the grace period
+    store.run("UPDATE tasks SET created = ? WHERE id = ?", at(-1), t["id"])
     r = owner.post("/api/tasks/bulk", json={"action": "reschedule", "ids": [t["id"]], "date": "2027-01-05"}).json()
-    assert r["changes"] == 1 and r["results"][0]["change"]["status"] == "pending"
-    assert owner.get(f"/api/tasks/{t['id']}").json()["due"] == t["due"]  # waits for the reviewer
-    r = owner.post("/api/tasks/bulk", json={"action": "delete", "ids": [t["id"]]}).json()
-    assert r["results"][0]["deleted"] is False and r["results"][0]["change"]["kind"] == "delete"
-    # the reviewer can't check it off for them; a stranger can't see it at all
+    assert r["ok"] == 1 and "changes" not in r and r["results"][0]["task"]["due"].startswith("2027-01-0")
+    # my partner can't touch it; a stranger can't see it at all
     r = partner.post("/api/tasks/bulk", json={"action": "complete", "ids": [t["id"]]}).json()
-    assert r["results"][0]["status"] == 403
+    assert r["results"][0]["status"] == 404
+    r = owner.post("/api/tasks/bulk", json={"action": "delete", "ids": [t["id"]]}).json()
+    assert r["results"][0]["deleted"] is True
+    t = owner.post("/api/tasks", json={"title": "Gym", "points": 10}).json()
     zed = member(app, owner, "zed")
     assert zed.post("/api/tasks/bulk", json={"action": "priority", "ids": [t["id"]], "priority": 1}).json()["results"][0]["status"] == 404
 

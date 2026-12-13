@@ -39,7 +39,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends
 
 from . import members, tasks
-from .db import Store, iso, now, parse_time
+from .db import Store, iso, now
 
 LAYOUTS = ("list", "board", "calendar")
 MAX_GROUPS = 10

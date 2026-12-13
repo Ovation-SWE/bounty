@@ -11,7 +11,7 @@ export function bundlesEditor(t) {
   const box = h("div", { class: "reminders-box wide", hidden: true },
     h("h3", { class: "small muted" }, "Free while you work on it"), list);
   const load = async () => {
-    const [bs, apps] = await Promise.all([get(`/api/tasks/${t.id}/bundles`), mine ? get("/api/apps", { member: null }) : []]);
+    const [bs, apps] = await Promise.all([get(`/api/tasks/${t.id}/bundles`), mine ? get("/api/apps") : []]);
     const live = apps.filter((a) => !a.revoked);
     box.hidden = !bs.length && !live.length;
     fill(list, ...bs.map((b) => h("li", { class: "row" }, icon("play", "ico sm"),

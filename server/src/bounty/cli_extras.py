@@ -1,7 +1,7 @@
 """`bounty comment`, `bounty attach` and `bounty activity`: what hangs off a task, from the command line.
 
 Registered by cli.parser() with one call (`add_commands`). Same conventions as cli.py: --json prints one
-document, and a reviewer's --member reads a member's activity.
+document.
 """
 
 import mimetypes
@@ -138,7 +138,7 @@ def cmd_activity(args):
 # --- parser ----------------------------------------------------------------------------------------
 
 def add_commands(cmd, actions) -> None:
-    act = actions(cmd("comment", None, "comments on a task (yours, or a member's you review)"), "action")
+    act = actions(cmd("comment", None, "your notes on a task"), "action")
     a = act("add", cmd_comment_add, "comment on a task")
     a.add_argument("task", type=int)
     a.add_argument("text", nargs="+", help="the comment (- reads it from stdin)")
@@ -165,7 +165,7 @@ def add_commands(cmd, actions) -> None:
     act("limit", cmd_attach_limit, "show the upload limit, or (admin) set it in MB")\
         .add_argument("mb", type=int, nargs="?")
 
-    c = cmd("activity", cmd_activity, "what happened to your tasks, newest first (--member: a member you review)")
+    c = cmd("activity", cmd_activity, "what happened to your tasks, newest first")
     c.add_argument("--task", type=int, help="only this task")
     c.add_argument("--limit", type=int, default=30)
     c.add_argument("--before", type=int, help="older than this entry id (to page)")

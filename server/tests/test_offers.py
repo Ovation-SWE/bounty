@@ -1,8 +1,8 @@
 from fastapi.testclient import TestClient
 
-from conftest import topic, uid
+from conftest import contact, topic, uid
 
-OFFER = {"title": "Walk the dog", "points": 20}
+OFFER = {"title": "Walk the dog", "points": 20, "to": "me"}  # pal is my partner, so pal may offer me tasks
 
 
 def invite(owner, label="Sam"):
@@ -43,7 +43,7 @@ def test_guest_offers_through_an_invite_link(client, owner, partner):
     r = stranger.post(f"/api/inbox/{token}", json={**OFFER, "name": "Sam K"})
     assert r.status_code == 200 and r.json()["from"] == "Sam K" and not r.json()["fromPartner"]
 
-    # only the partner can punish
+    # nobody can punish through a link
     r = stranger.post(f"/api/inbox/{token}", json={**OFFER, "name": "Sam K", "penalty": 5})
     assert r.status_code == 403
     assert stranger.post(f"/api/inbox/{token}", json={**OFFER, "name": "Sam", "penalty": 0}).status_code == 200
@@ -82,9 +82,11 @@ def test_only_the_recipient_decides_and_invites_are_each_members_own(owner, part
     assert partner.post(f"/api/offers/{o['id']}/accept").status_code == 403
     assert partner.post(f"/api/offers/{o['id']}/decline").status_code == 403
     assert owner.post("/api/offers", json={**OFFER, "to": "me"}).status_code == 403  # yourself: just add a task
-    # the owner can offer the partner a task (assign), but can't attach a penalty: they don't review the partner
-    assert owner.post("/api/offers", json={**OFFER, "to": "pal", "penalty": 3}).status_code == 403
-    back = owner.post("/api/offers", json={**OFFER, "to": uid(partner)}).json()
+    # I'm not pal's partner, so pal has to add me before I can offer pal a task
+    assert owner.post("/api/offers", json={**OFFER, "to": "pal"}).status_code == 403
+    contact(partner, "me")
+    back = owner.post("/api/offers", json={**OFFER, "to": uid(partner), "penalty": 3}).json()
+    assert back["penalty"] == 3
     assert back["toUserId"] == uid(partner) and back["fromUserId"] == uid(owner)
     assert partner.post(f"/api/offers/{back['id']}/accept").json()["task"]["userId"] == uid(partner)
 
@@ -111,9 +113,9 @@ def test_retries_count_once_and_inputs_are_checked(client, owner, partner):
     assert len(owner.get("/api/offers").json()) == 1
     assert partner.post("/api/offers", json={"title": "x", "points": 0}).status_code == 400
     assert partner.post("/api/offers", json={**OFFER, "repeat": "daily"}).status_code == 400
-    # owner can't smuggle a penalty in when accepting
+    # accepting changes only points, penalty and due
     o = partner.post("/api/offers", json=OFFER).json()
-    assert owner.post(f"/api/offers/{o['id']}/accept", json={"penalty": 99}).status_code == 400
+    assert owner.post(f"/api/offers/{o['id']}/accept", json={"title": "x"}).status_code == 400
 
 
 def test_pending_offers_per_link_are_capped(client, owner):
@@ -128,7 +130,7 @@ def test_accepted_offer_goes_through_the_normal_lifecycle(owner, partner):
     t = owner.post(f"/api/offers/{o['id']}/accept").json()["task"]
     assert t["overdue"] is True
     r = owner.post(f"/api/tasks/{t['id']}/done").json()
-    assert r["wallet"]["balance"] == 20 and r["task"]["status"] == "done"
+    assert r["wallet"]["balance"] == 20 and r["task"]["status"] == "approved"
 
 
 def test_an_older_database_gains_the_offered_by_column(tmp_path):

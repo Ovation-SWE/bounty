@@ -1,12 +1,11 @@
-"""Comments on a task: a thread between a member and their reviewer.
+"""Comments on a task: the member's own notes on it, over time.
 
-A comment belongs to the task's member (`user_id`), whoever wrote it; `author_id` is who wrote it. Anyone who
-can see the task (its member and their reviewer) can read and add comments, on a task of any status. Only the
-author edits or deletes a comment. Deleting a comment deletes the files attached to it.
-A new comment notifies the other side: the member when their reviewer writes, the reviewer when the member does.
+A comment belongs to the task's member (`user_id`); `author_id` is who wrote it (the member; older rows may be by
+the reviewer from before partners). Only someone who can see the task (its member) reads and adds comments, on a
+task of any status. Only the author edits or deletes a comment. Deleting a comment deletes the files attached to it.
 """
 
-from . import activity, members, notify, tasks
+from . import activity, members, tasks
 from .db import Store, iso
 
 MAX_BODY = 10000
@@ -72,11 +71,6 @@ def add(store: Store, user: dict, task_id: int, body) -> dict:
         cur = store.run("INSERT INTO comments (user_id, task_id, author_id, body, created) VALUES (?, ?, ?, ?, ?)",
                         t["user_id"], task_id, user["id"], body, iso())
         activity.record(store, t["user_id"], user["id"], "commented", task_id, commentId=cur.lastrowid)
-        from . import avoidance
-        avoidance.answered(store, task_id, user["id"])  # the reviewer's reply answers an "I'm stuck"
-    other = t["user_id"] if user["id"] != t["user_id"] else members.reviewer_of(store, t["user_id"])
-    if other is not None:
-        notify.send(store, other, f"{user['name']} on “{t['title']}”", body[:200], f"/#review-{task_id}")
     return to_dict(_get(store, cur.lastrowid))
 
 

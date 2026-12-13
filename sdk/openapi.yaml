@@ -49,7 +49,7 @@ components:
       properties:
         balance: {type: number, description: "Points, 2 decimal places. May be negative (debt)."}
         canSpend: {type: boolean, description: "balance > 0. When false, paid usage must stop. With the member's allowance on, it follows the allowance gate instead (see Allowance.gate)."}
-        pending: {type: number, description: "Points from tasks still awaiting review by the member's reviewer (already in balance)."}
+        pending: {type: number, description: "Always 0 (there is no review step any more); kept so older readers still find it."}
         asOf: {type: string, format: date-time}
     Spend:
       type: object

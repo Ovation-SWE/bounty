@@ -1,7 +1,8 @@
-// Templates from the task lists: "Save as template" on a project, and "Apply template".
+// Templates from the task lists: "Save as template" on a project, "Apply template", and "Share a template" (a member
+// who added you, or shares a project with you, gets their own copy; nothing lands on their list until they apply it).
 
 import { get, post } from "../lib/api.js";
-import { changed, isMine } from "../lib/store.js";
+import { changed, state } from "../lib/store.js";
 import { ask, h, run, showModal, toast } from "../lib/ui.js";
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
@@ -15,12 +16,27 @@ export async function applyTemplate(t, project = null) {
   await changed();
 }
 
+/** Give a member a copy of one of your templates. */
+async function shareTemplate() {
+  const ts = await get("/api/templates");
+  if (!ts.length) throw new Error("No templates yet. Save one first.");
+  const t = await pick(ts, "Share a template");
+  if (!t) return;
+  const ms = (await get("/api/members")).filter((m) => m.id !== state.me.id && (m.canOffer || m.connected));
+  if (!ms.length) throw new Error("Nobody to share with yet: a member has to add you first (Settings › People).");
+  const to = await ask({ title: `Share ${t.name}`, input: "Member", options: ms.map((m) => [m.id, m.name]), ok: "Share",
+    body: "They get their own copy. Nothing is added to their list until they apply it." });
+  if (!to) return;
+  const r = await post(`/api/templates/${t.id}/share`, { to: Number(to) });
+  toast(`Sent ${r.to.name} a copy`);
+}
+
 /** A <dialog> to choose one template. Resolves to it, or null. */
-function pick(ts) {
+function pick(ts, title = "Apply a template") {
   return new Promise((resolve) => {
     const sel = h("select", { "aria-label": "Template" }, ts.map((t) => h("option", { value: String(t.id) }, `${t.name} (${t.count})`)));
-    const dlg = h("dialog", { class: "ask", "aria-label": "Apply a template" }, h("form", { method: "dialog" },
-      h("h3", {}, "Apply a template"), sel,
+    const dlg = h("dialog", { class: "ask", "aria-label": title }, h("form", { method: "dialog" },
+      h("h3", {}, title), sel,
       h("div", { class: "row end" },
         h("button", { value: "cancel", class: "ghost", formnovalidate: true }, "Cancel"),
         h("button", { value: "ok", class: "primary" }, "Next"))));
@@ -36,7 +52,6 @@ function pick(ts) {
 
 /** Buttons for a project's list. */
 export function templateBar(project) {
-  if (!isMine()) return null;
   return h("div", { class: "row wrap end" },
     h("button", { type: "button", class: "ghost small", onclick: run(async () => {
       const name = await ask({ title: "Save as template", body: "Saves this project's open tasks, with due times kept relative to now.", input: "Template name", value: project, ok: "Save" });
@@ -54,5 +69,6 @@ export function templateBar(project) {
       if (!ts.length) throw new Error("No templates yet. Save one first.");
       const t = await pick(ts);
       if (t) await applyTemplate(t, project);
-    }) }, "Apply template"));
+    }) }, "Apply template"),
+    h("button", { type: "button", class: "ghost small", onclick: run(shareTemplate) }, "Share a template"));
 }

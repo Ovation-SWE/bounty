@@ -8,7 +8,7 @@ def test_fields_round_trip_through_create_edit_and_export(owner):
                                        "firstStep": "open the doc"}).json()
     assert (t["effort"], t["dread"], t["cue"], t["firstStep"]) == (45, 4, "after lunch", "open the doc")
     t = owner.patch(f"/api/tasks/{t['id']}", json={"effort": None, "dread": 2}).json()
-    assert t["effort"] is None and t["dread"] == 2 and t["change"] is None
+    assert t["effort"] is None and t["dread"] == 2
     assert owner.patch(f"/api/tasks/{t['id']}", json={"dread": 6}).status_code == 400
     assert owner.patch(f"/api/tasks/{t['id']}", json={"effort": -1}).status_code == 400
     doc = owner.get("/api/export").json()
@@ -27,12 +27,12 @@ def test_import_keeps_the_fields(app, owner):
     assert (got["effort"], got["dread"], got["cue"], got["firstStep"]) == (45, 4, "after lunch", "open the doc")
 
 
-def test_they_are_not_penalty_easing(app, owner, partner):
-    """With a reviewer, the new fields apply at once (they never ease a penalty)."""
+def test_they_apply_at_once(app, owner, partner):
+    """The fields apply at once and are logged as an update."""
     t = owner.post("/api/tasks", json={"title": "x", "points": 10, "due": "2099-01-01T10:00:00Z"}).json()
     app.state.store.run("UPDATE tasks SET created = '2000-01-01T00:00:00+00:00' WHERE id = ?", t["id"])
     r = owner.patch(f"/api/tasks/{t['id']}", json={"effort": 30, "dread": 5, "cue": "c", "firstStep": "f"}).json()
-    assert r["change"] is None and r["effort"] == 30
+    assert r["effort"] == 30
     kinds = [a["data"].get("fields") for a in owner.get(f"/api/tasks/{t['id']}/activity").json() if a["kind"] == "updated"]
     assert kinds and set(kinds[0]) == {"effort", "dread", "cue", "firstStep"}
 

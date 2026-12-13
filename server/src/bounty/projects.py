@@ -1,4 +1,5 @@
-"""Projects and their sections. Each member has their own; nobody else's can hold their tasks.
+"""Projects and their sections. Each member has their own. An owner may share one with other members, who can then
+put their own tasks in it (sharing.py); only the owner changes the project itself.
 
 A project may sit inside another (sub-projects, up to MAX_DEPTH levels), be a favorite (listed first), and be
 archived once nothing in it is open. A section splits one project into ordered groups. A task may have no
@@ -7,7 +8,7 @@ a project leaves its tasks with no project and moves its sub-projects up a level
 deleting a section leaves its tasks in the project. Tasks are never deleted with them: they may carry points.
 
 Task placement (which project, section and parent a task has) lives in tasks.py; the routes here include
-`POST /api/tasks/{id}/move`, which goes through changes.py like every other task edit.
+`POST /api/tasks/{id}/move`, which goes through edits.py like every other task edit.
 """
 
 from collections.abc import Callable
@@ -230,6 +231,8 @@ def delete(store: Store, user: dict, project_id: int) -> dict:
     """Its tasks are left with no project, its sub-projects move up a level, its sections go."""
     with store.tx():
         r = _visible(store, user, "projects", project_id)
+        from . import sharing
+        sharing.on_delete(store, project_id)
         moved = store.run("UPDATE tasks SET project_id = NULL, project = '', section_id = NULL WHERE project_id = ?",
                           project_id).rowcount
         store.run("UPDATE projects SET parent_id = ? WHERE parent_id = ?", r["parent_id"], project_id)
@@ -288,7 +291,7 @@ def delete_section(store: Store, user: dict, section_id: int) -> dict:
 # --- routes -------------------------------------------------------------------------------------------
 
 def router(store: Store, current_user: Callable) -> APIRouter:
-    from . import changes, filters, labels, tasks  # tasks.py imports this module
+    from . import edits, filters, labels, tasks  # tasks.py imports this module
 
     r = APIRouter()
 
@@ -298,8 +301,10 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     @r.get("/api/structure")
     def structure(member: int | None = None, user: dict = Depends(current_user)):
         """Projects (archived too), sections and labels in one call: what the web app draws its lists from."""
+        from . import sharing
         uid = target(user, member)
-        return {"projects": list_projects(store, uid, archived=True), "sections": list_sections(store, uid),
+        ps = sharing.annotate(store, uid, list_projects(store, uid, archived=True) + sharing.joined(store, uid))
+        return {"projects": ps, "sections": list_sections(store, uid) + sharing.sections_of_joined(store, uid),
                 "labels": labels.list_labels(store, uid), "filters": filters.list_filters(store, uid)}
 
     @r.get("/api/projects")
@@ -341,7 +346,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
         place = {k: data[k] for k in tasks.PLACEMENT if k in data}
         with store.tx():
             if place:
-                changes.edit(store, user, task_id, place)
+                edits.edit(store, user, task_id, place)
             else:
                 tasks.visible(store, user, task_id)
             if data.get("index") is not None:

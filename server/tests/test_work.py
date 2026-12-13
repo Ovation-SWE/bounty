@@ -49,11 +49,11 @@ def test_the_scheduler_expires_forgotten_sessions(owner, store):
 
 def test_only_the_member_starts_their_task(owner, partner):
     t = owner.post("/api/tasks", json={"title": "thesis", "points": 5}).json()
-    assert partner.post(f"/api/tasks/{t['id']}/start", json={"minutes": 5}).status_code == 403
+    assert partner.post(f"/api/tasks/{t['id']}/start", json={"minutes": 5}).status_code == 404
     w = owner.post(f"/api/tasks/{t['id']}/start", json={"minutes": 5}).json()
     assert partner.post(f"/api/work/{w['id']}/stop", json={}).status_code == 404
     me = owner.get("/api/me").json()["user"]["id"]
-    assert partner.get(f"/api/work/current?member={me}").json()["id"] == w["id"]  # the reviewer reads it
+    assert partner.get(f"/api/work/current?member={me}").status_code == 403 and w["id"]  # nobody else reads it
 
 
 def test_ai_first_step_suggests_and_saves_nothing(owner, store, monkeypatch):

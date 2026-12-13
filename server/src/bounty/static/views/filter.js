@@ -4,7 +4,7 @@
 
 import { board, calendar, layoutSwitch } from "../components/layouts.js";
 import { taskRow } from "../components/taskRow.js";
-import { del, get, patch, post, scoped } from "../lib/api.js";
+import { del, get, patch, post } from "../lib/api.js";
 import { go, link } from "../lib/router.js";
 import { changed, state } from "../lib/store.js";
 import { ask, fill, h, icon, run, toast } from "../lib/ui.js";
@@ -28,7 +28,7 @@ function queryBox(value, onRun) {
     timer = setTimeout(async () => {
       const mine = ++seq;
       const v = input.value.trim();
-      const r = v ? await get("/api/filter/check", { query: v, member: null }).catch(() => null) : null;
+      const r = v ? await get("/api/filter/check", { query: v }).catch(() => null) : null;
       if (mine !== seq) return;
       hint.textContent = !r ? "" : r.ok ? (r.groups.length > 1 ? `${r.groups.length} groups` : "") : r.error;
       hint.classList.toggle("err", Boolean(r && !r.ok));
@@ -66,7 +66,7 @@ function filterView({ saved }) {
     title: (arg) => (saved ? filterById(arg)?.name || "Filter" : "Filter"),
     back: () => "#browse",
     async render(main, arg) {
-      const f = saved ? filterById(arg) || await get(`/api/filters/${Number(arg)}`, { member: null }).catch(() => null) : null;
+      const f = saved ? filterById(arg) || await get(`/api/filters/${Number(arg)}`).catch(() => null) : null;
       if (saved && !f) { fill(main, empty("This filter is gone.")); return; }
       const query = saved ? f.query : arg || "";
       const layout = saved ? f.layout : localLayout();
@@ -95,7 +95,7 @@ function filterView({ saved }) {
         }) }, "Edit") : query ? h("button", { type: "button", class: "ghost small", onclick: run(async () => {
           const name = await editFilter(null);
           if (!name) return;
-          const nf = await post(scoped("/api/filters"), { name, query, layout });
+          const nf = await post("/api/filters", { name, query, layout });
           await changed();
           go("filter", String(nf.id), { replace: true });
         }) }, icon("plus", "ico sm"), " Save") : null);

@@ -39,14 +39,15 @@ def test_a_miss_breaks_the_streak_and_a_late_one_does_too(owner, store):
     assert owner.get("/api/streaks").json()[0]["outcomes"] == ["hit", "hit", "late"]
 
 
-def test_a_rejection_is_not_a_hit(owner, partner):
+def test_an_old_rejection_is_not_a_hit(owner, partner, store):
     habit(owner)
     t = open_one(owner)
     owner.post(f"/api/tasks/{t['id']}/done")
-    partner.post(f"/api/tasks/{t['id']}/reject", json={"note": "no"})
+    store.run("UPDATE tasks SET status = 'rejected' WHERE id = ?", t["id"])  # from before partners replaced reviewers
     owner.post(f"/api/tasks/{open_one(owner)['id']}/done")
     assert partner.get("/api/streaks").json() == []  # the partner's own: none
-    s = partner.get("/api/streaks", params={"member": uid(owner)}).json()[0]  # the owner's, as their reviewer
+    assert partner.get("/api/streaks", params={"member": uid(owner)}).status_code == 403
+    s = owner.get("/api/streaks").json()[0]
     assert s["outcomes"] == ["rejected", "hit"] and s["current"] == 1 and s["recent"] == {"hits": 1, "of": 2}
 
 

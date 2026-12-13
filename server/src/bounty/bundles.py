@@ -1,6 +1,6 @@
 """Temptation bundles (pressure and recovery, P6): "while I work on this task, <app item> is free".
 
-    GET    /api/tasks/{id}/bundles          a task's bundles (its member, or their reviewer)
+    GET    /api/tasks/{id}/bundles          a task's bundles (its member)
     POST   /api/tasks/{id}/bundles {appId, item}
     DELETE /api/bundles/{id}
 
@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends
 
-from . import members, tasks, work
+from . import tasks, work
 from .db import Store, iso, now as utcnow, parse_time
 from .tasks import TaskError
 

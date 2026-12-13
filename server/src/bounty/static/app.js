@@ -18,12 +18,15 @@ import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
 import { applyPrefs } from "./lib/prefs.js";
 import { go, link, parse, register, route, setHashHandler, setRouteHandler, show } from "./lib/router.js";
-import { isMine, onChange, projectTree, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
+import { onChange, projectArg, projectTree, refresh, setAccount, startPolling, state } from "./lib/store.js";
 import { $, fill, fmtPts, h, icon, runToastAction, showModal, toast } from "./lib/ui.js";
 import activity from "./views/activity.js";
 import { all, anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import { filter, query, search } from "./views/filter.js";
 import needs from "./views/needs.js";
+import partner from "./views/partner.js";
+import board from "./views/board.js";
+import focus from "./views/focus.js";
 import points from "./views/points.js";
 import settings, { setSettingsHooks } from "./views/settings.js";
 import today from "./views/today.js";
@@ -36,7 +39,7 @@ import { checkComeback } from "./components/comeback.js";
 applyPrefs();
 initSelect();
 initDrag();
-const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, points, settings, activity, filter, query, search, insights, plan, allowance };
+const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, partner, board, focus, points, settings, activity, filter, query, search, insights, plan, allowance };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -96,7 +99,7 @@ function drawChrome() {
   const sr = (t) => h("span", { class: "sr-only" }, t); // so a link reads "Today, 2", not "Today2"
   // The inbox holds every task without a project plus the captured lines; "all" every open task and line.
   const loose = state.tasks.filter((t) => t.status === "open" && !t.projectId).length;
-  const lines = isMine() ? c.inbox || 0 : 0;
+  const lines = c.inbox || 0;
   const counts = { ...c, lines, inbox: loose + lines, all: state.tasks.filter((t) => t.status === "open").length + lines };
   // No red counter for what's overdue: a calm one (a lapse shouldn't make the app something to avoid opening).
   const badge = (key) => (key && counts[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : key === "overdue" ? " calm" : ""}` }, sr(key === "overdue" ? ", overdue " : ", "), String(counts[key])) : null);
@@ -112,10 +115,13 @@ function drawChrome() {
   fill($("#sideNav"),
     ...navItems().filter(([n]) => n !== "browse").map(([n, l, ic, k]) => sideLink(n, l, ic, k)),
     sideLink("habits", "Habits", "flame"), sideLink("insights", "Insights", "chart"), sideLink("finished", "Finished", "check"),
+    state.account?.partner || state.account?.partnerOf?.length ? sideLink("partner", "Partner", "people", "partnerNew") : null,
+    sideLink("board", "Board", "points", "board"),
+    sideLink("focus", "Focus together", "play", "focus"),
     state.summary?.allowance ? sideLink("allowance", "Allowance", "clock", state.summary.allowance.remainingMin) : null,
     tree.length ? h("h2", { class: "side-head label" }, "Projects") : null,
     ...tree.map(({ project: p, depth }) => {
-      const a = sideLink("project", p.name, "folder", projCount(p), p.name);
+      const a = sideLink("project", p.name, p.shared ? "people" : "folder", projCount(p), projectArg(p));
       if (depth) a.style.paddingLeft = `${0.75 + depth}rem`;
       a.dataset.drop = `project:${p.id}`; // drag a task here to move it
       return a;
@@ -132,46 +138,23 @@ function drawChrome() {
     "aria-current": cur === name ? "page" : null }, icon(ic), h("span", {}, label), badge(key));
   $("#tabbar").replaceChildren(
     tab("today", "Today", "today", "overdue"), tab("upcoming", "Upcoming", "upcoming"),
-    h("button", { type: "button", class: "tab add", "aria-label": isMine() ? "Add a task" : "Offer a task", onclick: () => openQuickAdd() }, icon("plus")),
-    tab("browse", "Browse", "browse", isMine() ? "lines" : null), tab("points", "Points", "points"));
+    h("button", { type: "button", class: "tab add", "aria-label": "Add a task", onclick: () => openQuickAdd() }, icon("plus")),
+    tab("browse", "Browse", "browse", "lines"), tab("points", "Points", "points"));
 
   const w = state.summary?.wallet;
-  const who = reviewing();
   if (w) {
     $("#balance").textContent = fmtPts(w.balance);
     $("#balance").classList.toggle("neg", w.balance <= 0);
     const al = state.summary.allowance;
-    $("#wallet").title = (who ? `${who.name}'s points` : "Your points") + (al ? "" : !w.canSpend ? ": out of points, apps are locked"
-      : w.pending ? ` (${fmtPts(w.pending)} awaiting review)` : "") + (al ? `. ${al.remainingMin} min of app time left today` : "");
+    $("#wallet").title = "Your points" + (al ? "" : !w.canSpend ? ": out of points, apps are locked" : "")
+      + (al ? `. ${al.remainingMin} min of app time left today` : "");
   }
-  drawSwitcher();
   $("#bellCount").hidden = !c.needsYou;
   $("#bellCount").textContent = c.needsYou || "";
   $("#bell").setAttribute("aria-label", c.needsYou ? `Needs you: ${c.needsYou}` : "Needs you");
   $("#projectList").replaceChildren(...state.facets.projects.map((p) => h("option", { value: p })));
 }
 
-// A reviewer can switch to the lists of a member they review: the same screens, read and reviewed as theirs.
-function drawSwitcher() {
-  const sel = $("#viewing");
-  const rs = state.account?.reviewees || [];
-  sel.hidden = !rs.length;
-  document.body.classList.toggle("reviewing", !isMine());
-  if (!rs.length) return;
-  const opts = [[state.me.id, "My lists"], ...rs.map((m) => [m.id, `${m.name}'s lists`])];
-  if (sel.options.length !== opts.length || [...sel.options].some((o, i) => Number(o.value) !== opts[i][0])) {
-    sel.replaceChildren(...opts.map(([id, label]) => h("option", { value: String(id) }, label)));
-  }
-  sel.value = String(state.viewing);
-}
-$("#viewing").addEventListener("change", async (e) => {
-  closeDetail();
-  view(Number(e.target.value));
-  drawChrome();
-  await refresh(true).catch((err) => toast(err.message));
-  const r = route();
-  render(VIEWS[r.name], r.name, r.arg);
-});
 
 $("#sideAdd").append(icon("plus"), h("span", { class: "label" }, "Add task"));
 $("#sideAdd").addEventListener("click", () => openQuickAdd());
@@ -376,9 +359,7 @@ async function start() {
   loadAi(); // AI buttons appear only once the server says a key is set
   takeShared().catch(() => {});
   const p = parse(location.hash);
-  // Someone who only reviews (nothing of their own yet) starts where their decisions are.
-  const reviewerOnly = state.account.reviewees.length && !state.summary?.counts.open;
-  const name = p.name || (reviewerOnly ? "needs" : "today");
+  const name = p.name || "today";
   go(name, p.arg, { replace: true });
   if (p.open?.add) openQuickAdd();
   if (p.open?.task) openDetail({ taskId: p.open.task }).catch(() => {});
