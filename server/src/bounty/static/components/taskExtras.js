@@ -1,5 +1,5 @@
-// Under an open task in the detail pane: its files, its comments (a thread between the member and their
-// reviewer), and a collapsible activity timeline. Loads its own data; the server decides who may see it.
+// Under an open task in the detail pane: its files, its comments (your own notes)
+// and a collapsible activity timeline. Loads its own data; the server decides who may see it.
 
 import { del, get, patch, post } from "../lib/api.js";
 import { state } from "../lib/store.js";
@@ -57,7 +57,7 @@ export function taskExtras(t) {
   }));
 
   async function sendFiles(list, commentId = null) {
-    if (limit == null) limit = (await get("/api/attachments/limits", { member: null })).maxBytes;
+    if (limit == null) limit = (await get("/api/attachments/limits")).maxBytes;
     for (const f of list) {
       if (f.size > limit) { toast(`${f.name} is too big (the limit is ${fmtSize(limit)}).`); continue; }
       progress.hidden = false;

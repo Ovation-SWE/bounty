@@ -55,10 +55,10 @@ def test_a_whole_app_bundle_and_a_forged_session(owner, client, partner):
 
 def test_only_the_member_bundles_their_own_apps(owner, client, partner):
     h, app_id, t = setup(owner, client)
-    assert partner.post(f"/api/tasks/{t['id']}/bundles", json={"appId": app_id}).status_code == 403
+    assert partner.post(f"/api/tasks/{t['id']}/bundles", json={"appId": app_id}).status_code == 404
     assert owner.post(f"/api/tasks/{t['id']}/bundles", json={"appId": 999}).status_code == 404
     b = owner.post(f"/api/tasks/{t['id']}/bundles", json={"appId": app_id}).json()
     assert owner.post(f"/api/tasks/{t['id']}/bundles", json={"appId": app_id}).status_code == 409
-    assert partner.get(f"/api/tasks/{t['id']}/bundles").json()[0]["id"] == b["id"]  # the reviewer reads
+    assert partner.get(f"/api/tasks/{t['id']}/bundles").status_code == 404 and b["id"]  # nobody else reads them
     assert partner.delete(f"/api/bundles/{b['id']}").status_code == 404
     assert owner.delete(f"/api/bundles/{b['id']}").json() == {"deleted": b["id"]}

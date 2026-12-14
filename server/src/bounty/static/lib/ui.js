@@ -63,6 +63,7 @@ const PATHS = {
   pause: "M8 5v14M16 5v14",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
   board: "M4 4h4.5v16H4ZM10 4h4v11h-4ZM15.5 4H20v13h-4.5Z",
+  people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c.5-3.5 3.2-6 6.5-6s6 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18.5 14.5c1.7.8 2.8 2.9 3 5.5",
 };
 export function icon(name, cls = "ico") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -134,10 +135,13 @@ export function showModal(dlg) {
   return dlg;
 }
 
-/** Ask a question in a <dialog>. Resolves to false (cancelled), true, or the typed text when `input` is set. */
-export function ask({ title, body = "", ok = "OK", danger = false, input = null, value = "" }) {
+/** Ask a question in a <dialog>. Resolves to false (cancelled), true, the typed text when `input` is set, or the
+ *  chosen value when `options` ([[value, label]]) is: a select, labelled by `input`. */
+export function ask({ title, body = "", ok = "OK", danger = false, input = null, value = "", options = null }) {
   return new Promise((resolve) => {
-    const field = input ? h("input", { placeholder: input, value, "aria-label": input }) : null;
+    const field = options ? h("select", { "aria-label": input || title }, options.map(([v, l]) => h("option", { value: String(v) }, l)))
+      : input ? h("input", { placeholder: input, value, "aria-label": input }) : null;
+    if (options && value !== "") field.value = String(value);
     const dlg = h("dialog", { class: "ask", "aria-label": title },
       h("form", { method: "dialog" },
         h("h3", {}, title),

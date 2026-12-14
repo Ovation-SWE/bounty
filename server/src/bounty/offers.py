@@ -5,13 +5,16 @@
             --(sender withdraws, members only)-> withdrawn
 
 Who can offer:
-    any member                   from their account, to another member ("assign"). Only the recipient's
-                                 reviewer may attach a penalty.
+    a member                     from their account, to a member who added them as a contact or chose them as
+                                 their accountability partner (members.may_offer). The offer may carry a penalty.
+                                 With `projectId` (a shared project both are in, sharing.py) no contact is needed:
+                                 the members of a shared project may give each other tasks in it.
     anyone else                  through an invite link a member made (a bty_inv_ token, no account); the offer
                                  goes to that member, never with a penalty
-An offer costs the recipient nothing until accepted. Accepting is their only gate, so a sender's points are
-a suggestion: the recipient can change the points or due time when accepting. Offers never touch the
-ledger or the task list until then.
+An offer costs the recipient nothing until accepted. Accepting is their only gate, so a sender's points and penalty
+are a suggestion: the recipient sees them and can change the points, penalty or due time when accepting. Offers
+never touch the ledger or the task list until then. A task given by the recipient's partner is listed first in the
+partner's view of the recipient's failures (failures.py).
 """
 
 import hashlib
@@ -23,7 +26,7 @@ from .db import Store, iso, points
 from .tasks import TaskError
 
 INVITE_PREFIX = "bty_inv_"
-FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "due")
+FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "due", "projectId")
 MAX_PENDING_PER_INVITE = 20
 
 
@@ -38,6 +41,7 @@ def to_dict(r) -> dict:
         "project": r["project"], "tags": json.loads(r["tags"]), "due": r["due"], "status": r["status"],
         "taskId": r["task_id"], "declineNote": r["decline_note"], "created": r["created"],
         "decidedAt": r["decided_at"], "fromUserId": r["from_user_id"], "toUserId": r["user_id"],
+        "projectId": r["project_id"] if "project_id" in r.keys() else None,
     }
 
 
@@ -49,9 +53,9 @@ def _row(store: Store, offer_id: int):
 
 
 def _visible(store: Store, user: dict, offer_id: int):
-    """An offer its recipient, its sender or the recipient's reviewer may see."""
+    """An offer its recipient or its sender may see."""
     r = store.one("SELECT * FROM offers WHERE id = ?", offer_id)
-    if not r or not (r["from_user_id"] == user["id"] or members.can_view(store, user, r["user_id"])):
+    if not r or not (r["from_user_id"] == user["id"] or r["user_id"] == user["id"]):
         raise TaskError(f"No offer #{offer_id}.", 404)
     return r
 
@@ -96,9 +100,15 @@ def _create(store: Store, data: dict, *, to: int, from_name: str, user_id: int |
     unknown = set(data) - set(FIELDS)
     if unknown:
         raise TaskError(f"Can't offer {', '.join(sorted(unknown))}. An offer has {', '.join(FIELDS)}.")
-    if data.get("penalty") not in (None, 0) and (user_id is None or not members.reviews(store, user_id, to)):
-        raise TaskError(f"Only {members.name_of(store, to)}'s reviewer can attach a penalty.", 403)
+    if data.get("penalty") not in (None, 0) and user_id is None:
+        raise TaskError("An offer through a link can't carry a penalty.", 403)
     d = tasks._clean(data, partial=False)
+    pid = d.get("project_id")
+    if pid is not None:
+        from . import sharing
+        if user_id is None or not (sharing.is_member(store, user_id, pid) and sharing.is_member(store, to, pid)):
+            raise TaskError("Both of you have to be in a shared project to give a task in it.", 403)
+        d["project"] = store.one("SELECT name FROM projects WHERE id = ?", pid)["name"]
     penalty = d.get("penalty") or 0
     with store.tx():
         if idem_key:
@@ -113,9 +123,9 @@ def _create(store: Store, data: dict, *, to: int, from_name: str, user_id: int |
                 raise TaskError("Too many offers are waiting on this link. Try again once some are answered.", 429)
         cur = store.run(
             "INSERT INTO offers (user_id, from_name, from_user_id, invite_id, title, notes, points, penalty, project,"
-            " tags, due, idem_key, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " tags, due, idem_key, created, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             to, from_name, user_id, invite_id, d["title"], d.get("notes", ""), d["points"], penalty,
-            d.get("project", ""), d.get("tags", "[]"), d.get("due"), idem_key[:100] if idem_key else None, iso())
+            d.get("project", ""), d.get("tags", "[]"), d.get("due"), idem_key[:100] if idem_key else None, iso(), pid)
     offer = to_dict(_row(store, cur.lastrowid))
     pts = f"{offer['points']:g} points" + (f", -{offer['penalty']:g} if missed" if penalty else "")
     notify.send(store, to, f"Offer from {from_name}: {offer['title']}", pts, "/#offers")
@@ -123,12 +133,9 @@ def _create(store: Store, data: dict, *, to: int, from_name: str, user_id: int |
 
 
 def recipient(store: Store, user: dict, to) -> int:
-    """Who an offer is for: `to` (an id or a name), or, when it's left out, the one member the sender reviews."""
+    """Who an offer is for: `to` (an id or a name)."""
     if to in (None, ""):
-        reviewees = members.reviewee_ids(store, user["id"])
-        if len(reviewees) != 1:
-            raise TaskError("Say who the offer is for (`to`: a member's id or name).")
-        return reviewees[0]
+        raise TaskError("Say who the offer is for (`to`: a member's id or name).")
     try:
         return members.find(store, to)["id"]
     except members.AccessError as e:
@@ -139,6 +146,12 @@ def from_member(store: Store, user: dict, data: dict) -> dict:
     to = recipient(store, user, data.get("to"))
     if to == user["id"]:
         raise TaskError("Offers are for other members. Add your own with a task.", 403)
+    pid = data.get("projectId")
+    from . import sharing
+    shared = pid not in (None, "", 0) and str(pid).isdigit() and sharing.is_member(store, user["id"], int(pid)) \
+        and sharing.is_member(store, to, int(pid))
+    if not shared and not members.may_offer(store, user["id"], to):
+        raise TaskError(f"{members.name_of(store, to)} hasn't added you, so you can't offer them tasks yet.", 403)
     return _create(store, data, to=to, from_name=user["name"], user_id=user["id"], invite_id=None,
                    idem_key=data.get("idem_key"))
 
@@ -154,7 +167,7 @@ def from_guest(store: Store, invite, data: dict) -> dict:
 # --- answering -------------------------------------------------------------------------------------
 
 def list_offers(store: Store, user: dict, status: str | None = None, member: int | None = None) -> list[dict]:
-    """Offers to `member` (yourself or someone you review); without it, offers to you and the ones you sent."""
+    """Offers to you and the ones you sent; with `member` (yourself), only the offers to you."""
     if member is not None:
         sql, args = "SELECT * FROM offers WHERE user_id = ?", [members.target(store, user, member)]
     else:
@@ -177,14 +190,19 @@ def _answerable(store: Store, user: dict, offer_id: int, verb: str):
 
 def accept(store: Store, user: dict, offer_id: int, changes: dict | None = None) -> dict:
     changes = changes or {}
-    if set(changes) - {"points", "due"}:
-        raise TaskError("When accepting you can only change the points or the due time.")
+    if set(changes) - {"points", "penalty", "due"}:
+        raise TaskError("When accepting you can only change the points, the penalty or the due time.")
     with store.tx():
         r = _answerable(store, user, offer_id, "accepts")
         d = {"title": r["title"], "notes": r["notes"], "points": points(r["points"]), "project": r["project"],
              "tags": json.loads(r["tags"]), "due": r["due"], **changes}
         d = tasks._clean(d, partial=False)
-        task_id = tasks.insert(store, r["user_id"], d, r["penalty"], r["from_user_id"], offered_by=r["from_name"])
+        if r["project_id"] is not None:  # a shared project: in it if they're still a member, else no project
+            from . import sharing
+            d.pop("project", None)
+            d["project_id"] = r["project_id"] if sharing.is_member(store, r["user_id"], r["project_id"]) else None
+        penalty = d["penalty"] if d.get("penalty") is not None else r["penalty"]
+        task_id = tasks.insert(store, r["user_id"], d, penalty, r["from_user_id"], offered_by=r["from_name"])
         store.run("UPDATE offers SET status = 'accepted', task_id = ?, decided_at = ? WHERE id = ?",
                   task_id, iso(), offer_id)
     if r["from_user_id"]:

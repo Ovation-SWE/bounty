@@ -3,7 +3,7 @@
 // the time is up it asks "Done. Keep going, or stop?".
 
 import { post } from "../lib/api.js";
-import { changed, isMine, onChange, state } from "../lib/store.js";
+import { changed, onChange, state } from "../lib/store.js";
 import { $, announce, fill, h, icon, run, toast } from "../lib/ui.js";
 
 let tick = null;
@@ -34,7 +34,7 @@ async function stop(w, outcome) {
 function draw() {
   const bar = $("#workBar");
   if (!bar) return;
-  const w = isMine() ? state.summary?.work : null;
+  const w = state.summary?.work || null;
   clearInterval(tick);
   if (!w) { bar.hidden = true; bar.replaceChildren(); return; }
   bar.hidden = false;
@@ -56,7 +56,9 @@ function draw() {
       }) }, "Keep going 5 min"),
       h("button", { type: "button", class: "ghost small", onclick: run(() => stop(w, "done")) }, "Stop"));
   };
-  fill(bar, icon("play", "ico sm"), h("span", { class: "grow" }, h("span", { class: "sr-only" }, "Working on "), w.title || "a task"), clock,
+  const mates = (w.with || []).map((p) => p.name);
+  fill(bar, icon("play", "ico sm"), h("span", { class: "grow" }, h("span", { class: "sr-only" }, "Working on "), w.title || "a task",
+    mates.length ? h("span", { class: "muted small" }, ` · with ${mates.join(", ")}`) : null), clock,
     h("button", { type: "button", class: "ghost small", onclick: run(() => stop(w)) }, "Stop"));
   update();
   tick = setInterval(update, 1000);

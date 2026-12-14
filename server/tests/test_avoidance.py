@@ -58,19 +58,19 @@ def test_a_repeat_overdue_twice_in_a_row(owner, store):
     assert len(cards) == 1 and "slipped" in cards[0]["signals"] and cards[0]["task"]["status"] == "open"
 
 
-def test_a_reviewer_reads_cards_and_strangers_dont(app, owner, partner, store):
+def test_cards_offer_help_from_the_partner_and_stay_private(app, owner, partner, store):
     t = owner.post("/api/tasks", json={"title": "x", "points": 5, "due": iso(now() + timedelta(days=1))}).json()
     for i in range(3):
         owner.patch(f"/api/tasks/{t['id']}", json={"due": iso(now() + timedelta(days=2 + i))})
     me = owner.get("/api/me").json()["user"]["id"]
     store.run("UPDATE tasks SET created = '2000-01-01T00:00:00+00:00'")
-    cards = partner.get(f"/api/avoidance?member={me}").json()
+    cards = owner.get("/api/avoidance").json()
     assert cards and "askForHelp" in cards[0]["offers"]
-    assert partner.post(f"/api/avoidance/{t['id']}/dismiss").status_code == 403
-    assert member(app, owner, "zed").get(f"/api/avoidance?member={me}").status_code == 403
+    assert partner.get(f"/api/avoidance?member={me}").status_code == 403
+    assert partner.post(f"/api/avoidance/{t['id']}/dismiss").status_code == 404
 
 
-def test_stuck_tells_only_the_reviewer_and_a_comment_answers_it(app, owner, partner, store):
+def test_stuck_tells_only_the_partner(app, owner, partner, store):
     topic(partner, "pal")
     other = member(app, owner, "zed")
     t = owner.post("/api/tasks", json={"title": "Thesis", "points": 5}).json()
@@ -79,17 +79,17 @@ def test_stuck_tells_only_the_reviewer_and_a_comment_answers_it(app, owner, part
     n = partner.get("/api/notifications").json()[0]
     assert n["title"] == "me is stuck on Thesis" and n["body"].startswith("Not late, just stuck.")
     assert other.get("/api/notifications").json() == []
-    assert partner.get("/api/summary").json()["counts"]["stuck"] == 1
-    assert [x["id"] for x in partner.get("/api/stuck").json()] == [s["id"]]
-    assert other.get("/api/stuck").json() == []
+    assert owner.get("/api/summary").json()["counts"]["stuck"] == 1
+    assert [x["id"] for x in owner.get("/api/stuck").json()] == [s["id"]]
+    assert partner.get("/api/stuck").json() == [] and other.get("/api/stuck").json() == []
     assert owner.get(f"/api/tasks/{t['id']}").json()["status"] == "open"
     assert owner.get("/api/wallet").json()["balance"] == 0
-    partner.post(f"/api/tasks/{t['id']}/comments", json={"body": "start with the outline"})
-    assert partner.get("/api/stuck").json() == []
-    assert partner.post(f"/api/tasks/{t['id']}/stuck", json={}).status_code == 403
+    assert owner.post(f"/api/stuck/{s['id']}/resolve").json()["resolvedAt"]
+    assert owner.get("/api/stuck").json() == []
+    assert partner.post(f"/api/tasks/{t['id']}/stuck", json={}).status_code == 404
     assert other.post(f"/api/tasks/{t['id']}/stuck", json={}).status_code == 404
 
 
-def test_stuck_without_a_reviewer(owner):
+def test_stuck_without_a_partner(owner):
     t = owner.post("/api/tasks", json={"title": "Thesis", "points": 5}).json()
     assert owner.post(f"/api/tasks/{t['id']}/stuck", json={}).status_code == 409

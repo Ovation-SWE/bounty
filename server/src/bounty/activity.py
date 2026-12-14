@@ -1,28 +1,28 @@
 """The activity log: what happened to a member's tasks, and who did it. Append-only.
 
-Each row belongs to the task's member (`user_id`); `actor_id` is who acted: the member, their reviewer, someone
-who offered the task, or nobody (None) for the server itself. Rows are never edited or deleted (the table's
+Each row belongs to the task's member (`user_id`); `actor_id` is who acted: the member, someone who offered the task (or,
+in older rows, their reviewer), or nobody (None) for the server itself. Rows are never edited or deleted (the table's
 triggers refuse it), so a deleted task keeps its history; `data.title` keeps its name.
 
 Kinds:
     created      a task was added (by anyone, through any path: quick add, an offer, an import, a template)
     updated      fields changed (`data.fields`)
-    change_requested  an edit or delete went to the reviewer (`data.summary`)
+    change_requested  an edit or delete went to the reviewer (`data.summary`; older rows only)
     completed    checked off (`data.points`)
     reopened     a check-off was undone
-    approved, rejected   by the reviewer (`data.note`)
+    approved, rejected   by the reviewer (`data.note`; older rows only)
     deleted      deleted, or archived because it has points history (`data.archived`)
     commented    a comment was added (`data.commentId`)
     attached     a file was attached (`data.attachmentId`, `data.name`)
-    replanned    given a fresh start (recovery.replan: `data.due`, `data.waiting` when it went to the reviewer)
+    replanned    given a fresh start (recovery.replan: `data.due`)
     started      a work session began (`data.minutes` planned)
     stopped      a work session ended (`data.minutes` worked, `data.outcome`: done, stopped or expired)
     snoozed      a reminder of the task was snoozed (`data.minutes`)
     postponed    its due time moved later (`data.from`, `data.to`)
     stuck        the member said they're stuck on it (`data.note`)
 
-Hooks are one line each, at the lifecycle choke points: tasks.insert / complete / undo / review and
-changes.edit / delete / approve / _request, plus comments.add and attachments.add, recovery.replan, work.start / _end,
+Hooks are one line each, at the lifecycle choke points: tasks.insert / complete / undo and
+edits.edit / delete, plus comments.add and attachments.add, recovery.replan, work.start / _end,
 reminders.snooze, tasks.update (postponed) and avoidance.stuck.
 """
 
@@ -92,7 +92,7 @@ def feed(store: Store, user_id: int, task_id: int | None = None, limit: int = 50
 
 
 def for_task(store: Store, viewer: dict, task_id: int, limit: int = 50, before: int | None = None) -> list[dict]:
-    """One task's history, for its member or their reviewer. Works for a deleted task too (its member's rows)."""
+    """One task's history, for its member. Works for a deleted task too (its member's rows)."""
     r = store.one("SELECT user_id FROM tasks WHERE id = ?", task_id) or \
         store.one("SELECT user_id FROM activity WHERE task_id = ? LIMIT 1", task_id)
     if not r or not members.can_view(store, viewer, r["user_id"]):

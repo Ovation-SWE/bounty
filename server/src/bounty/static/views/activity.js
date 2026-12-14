@@ -1,4 +1,4 @@
-// Activity: what happened to your tasks (or, as their reviewer, a member's), newest first.
+// Activity: what happened to your tasks , newest first.
 
 import { activityText } from "../components/taskExtras.js";
 import { openDetail } from "../components/detail.js";

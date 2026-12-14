@@ -4,7 +4,7 @@
 
 import { get } from "../lib/api.js";
 import { go } from "../lib/router.js";
-import { isMine, state } from "../lib/store.js";
+import { state } from "../lib/store.js";
 import { fill, fmtPts, fmtWhen, h, icon, run as runSafe, showModal } from "../lib/ui.js";
 import { aiOn } from "../lib/ai.js";
 import { runAiFilter } from "./assist.js";
@@ -25,7 +25,7 @@ function commands() {
     ["Settings", "gear", () => go("settings"), "g s"],
     ["Offer a task to a member", "plus", () => openOffer()],
   ];
-  if (isMine()) c.splice(2, 0, ["Inbox", "inbox", () => go("inbox"), "g i"]);
+  c.splice(2, 0, ["Inbox", "inbox", () => go("inbox"), "g i"]);
   c.push(["New filter", "filter", () => go("query", "")]);
   for (const f of state.structure.filters || []) c.push([`Filter: ${f.name}`, "filter", () => go("filter", String(f.id)), f.query]);
   for (const p of state.facets.projects) c.push([`Project: ${p}`, "folder", () => go("project", p)]);
@@ -59,10 +59,10 @@ export function openPalette(initial = "") {
     const cmds = commands().filter(([l]) => !q || l.toLowerCase().includes(q))
       .map(([label, ic, fn, key]) => ({ label, icon: ic, run: fn, hint: key }));
     const typed = input.value.trim();
-    const add = q ? [{ label: `${isMine() ? "Add" : "Offer"} “${typed}”`, icon: "plus", run: () => openQuickAdd(typed) },
+    const add = q ? [{ label: `Add “${typed}”`, icon: "plus", run: () => openQuickAdd(typed) },
       { label: `Search for “${typed}”`, icon: "search", run: () => go("search", typed), hint: "all results" },
       { label: `Filter: ${typed}`, icon: "filter", run: () => go("query", typed), hint: "run as a query" }]
-      : [{ label: isMine() ? "Add a task" : "Offer a task", icon: "plus", run: () => openQuickAdd(), hint: "q" }];
+      : [{ label: "Add a task", icon: "plus", run: () => openQuickAdd(), hint: "q" }];
     if (q && aiOn()) {
       const t = input.value.trim();
       add.push({ label: `Ask AI: “${t}”`, icon: "spark", run: () => runSafe(() => runAiFilter(t))() });

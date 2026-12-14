@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, apps, auth, bulk, changes, comeback, data_api, extras_api, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, streaks, summary, tasks
+from . import ai, apps, auth, bulk, comeback, data_api, edits, extras_api, failures, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -150,14 +150,15 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return {"ok": True}
 
     # --- people ------------------------------------------------------------------------------------
-    # Reads take an optional `member` (a user id): yourself by default, or someone you review.
+    # Reads take an optional `member` (a user id) for older clients: it must be yourself. Nobody reads anyone else's
+    # data; an accountability partner hears only about missed tasks (failures.py).
 
     def member_of(user: dict, member: int | None) -> int:
         return members.target(store, user, member)
 
     @app.get("/api/me")
     def me(user: dict = Depends(current_user)):
-        """`hasPartner` means "has a reviewer"; `reviewees` are the members you review."""
+        """`partner` is your accountability partner; `partnerOf` the members who chose you as theirs."""
         return members.me(store, user)
 
     @app.get("/api/users")
@@ -167,13 +168,13 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.post("/api/users")
     def add_user(user: dict = Depends(admin), name: str = Body(...), password: str = Body(...),
                  role: str = Body("partner")):
-        """Before members: add the partner. Now: add a member and make them your reviewer."""
+        """Before members: add the partner. Now: add a member and make them your accountability partner."""
         if role != "partner":
             raise HTTPException(400, "You can only add a partner here. Use /api/members to add a member.")
-        if members.has_reviewer(store, user["id"]):
-            raise HTTPException(409, "You already have a reviewer.")
+        if members.partner_of(store, user["id"]) is not None:
+            raise HTTPException(409, "You already have a partner.")
         m = members.add(store, user, name, password)
-        members.set_reviewer(store, user, m["id"])
+        members.set_partner(store, user, m["id"])
         return auth.user_dict(members.get_user(store, m["id"]))
 
     @app.delete("/api/users/{user_id}")
@@ -182,9 +183,10 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return {"ok": True}
 
     @app.get("/api/members")
-    def list_members(_: dict = Depends(current_user)):
-        """Everyone with an account (names, roles, reviewers): to pick a reviewer or offer someone a task."""
-        return members.list_members(store)
+    def list_members(user: dict = Depends(current_user)):
+        """Everyone with an account: to pick a partner or add a contact. `canOffer`: they added you, so you may offer
+        them tasks; `isContact`: you added them."""
+        return members.list_members(store, user)
 
     @app.post("/api/members")
     def add_member(user: dict = Depends(admin), name: str = Body(...), password: str = Body(...)):
@@ -195,16 +197,30 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         members.remove(store, user, user_id)
         return {"ok": True}
 
-    @app.put("/api/reviewer")
-    def set_reviewer(user: dict = Depends(current_user), reviewer: int | str = Body(..., embed=True)):
-        """Name your reviewer (a member's id or name). Not while they still have decisions of yours to make."""
-        members.set_reviewer(store, user, reviewer)
+    @app.put("/api/partner")
+    def set_partner(user: dict = Depends(current_user), partner: int | str = Body(..., embed=True)):
+        """Name your accountability partner (a member's id or name). They hear when you miss a task, except tasks
+        labelled private, and nothing else. They're told when you change or drop them."""
+        members.set_partner(store, user, partner)
         return members.me(store, user)
 
-    @app.delete("/api/reviewer")
-    def clear_reviewer(user: dict = Depends(current_user)):
-        members.set_reviewer(store, user, None)
+    @app.delete("/api/partner")
+    def clear_partner(user: dict = Depends(current_user)):
+        members.set_partner(store, user, None)
         return members.me(store, user)
+
+    @app.get("/api/contacts")
+    def list_contacts(user: dict = Depends(current_user)):
+        """The members you added: they (and your partner) may offer you tasks."""
+        return members.contacts(store, user)
+
+    @app.post("/api/contacts")
+    def add_contact(user: dict = Depends(current_user), member: int | str = Body(..., embed=True)):
+        return members.add_contact(store, user, member)
+
+    @app.delete("/api/contacts/{member}")
+    def remove_contact(member: str, user: dict = Depends(current_user)):
+        return members.remove_contact(store, user, member)
 
     @app.get("/api/wallet")
     def wallet(member: int | None = None, user: dict = Depends(current_user)):
@@ -218,15 +234,11 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.post("/api/ledger/adjust")
     def adjust(user: dict = Depends(current_user), points: float = Body(...), note: str = Body(...),
                member: int | None = None):
-        """A bonus or a fine: by a reviewer for a member they review, or by a member without a reviewer."""
+        """A correction to your own wallet, with a note (the ledger is append-only: this is how mistakes are fixed)."""
         uid = member_of(user, member)
-        if uid == user["id"] and members.has_reviewer(store, uid):
-            raise HTTPException(403, "Your reviewer makes manual adjustments.")
         if not note.strip():
             raise HTTPException(400, "Say why, in a note.")
         ledger.record(store, uid, "adjust", points, note=note.strip())
-        if uid != user["id"]:
-            notify.send(store, uid, f"{'Bonus' if points > 0 else 'Fine'}: {points:+g} points", note, "/")
         return ledger.wallet(store, uid)
 
     @app.get("/api/summary")
@@ -243,13 +255,6 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return tasks.list_tasks(store, member_of(user, member), status, project, tag, q, limit, offset,
                                 projectId, sectionId, parentId, priority, sort)
 
-    @app.get("/api/review")
-    def review_queue(user: dict = Depends(current_user)):
-        """What waits on you as a reviewer, across every member you review: finished tasks and change requests."""
-        ids = members.reviewee_ids(store, user["id"])
-        return {"tasks": tasks.review_queue(store, user),
-                "changes": [c for c in changes.list_changes(store, user, "pending") if c["userId"] in ids]}
-
     @app.get("/api/streaks")
     def list_streaks(ended: bool = False, member: int | None = None, user: dict = Depends(current_user)):
         """One entry per repeating task: streak, best, "N of the last 10" and recent outcomes."""
@@ -261,7 +266,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.post("/api/tasks")
     def create_task(data: dict[str, Any] = Body(...), member: int | None = None, user: dict = Depends(current_user)):
-        """Add a task to your list, or (`member`) to the list of someone you review."""
+        """Add a task to your list. (Someone else's list takes an offer.)"""
         return tasks.create(store, user, data, member)
 
     @app.get("/api/tasks/{task_id}")
@@ -270,31 +275,13 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.patch("/api/tasks/{task_id}")
     def edit_task(task_id: int, data: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
-        """The task as saved, plus `change`: a request to the reviewer for any part that needed approval."""
-        task, change = changes.edit(store, user, task_id, data)
-        return {**task, "change": change}
+        """The task as saved."""
+        return edits.edit(store, user, task_id, data)
 
     @app.delete("/api/tasks/{task_id}")
     def delete_task(task_id: int, user: dict = Depends(current_user)):
-        change = changes.delete(store, user, task_id)
-        return {"ok": True, "deleted": change is None, "change": change}
-
-    @app.get("/api/changes")
-    def list_changes(status: str | None = "pending", member: int | None = None, user: dict = Depends(current_user)):
-        """Yours and those waiting on you as a reviewer; with `member`, only that member's."""
-        return changes.list_changes(store, user, status or None, member)
-
-    @app.post("/api/changes/{change_id}/approve")
-    def approve_change(change_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
-        return changes.approve(store, user, change_id, note)
-
-    @app.post("/api/changes/{change_id}/deny")
-    def deny_change(change_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
-        return changes.deny(store, user, change_id, note)
-
-    @app.post("/api/changes/{change_id}/cancel")
-    def cancel_change(change_id: int, user: dict = Depends(current_user)):
-        return changes.cancel(store, user, change_id)
+        edits.delete(store, user, task_id)
+        return {"ok": True, "deleted": True}
 
     def task_and_wallet(task: dict) -> dict:
         return {"task": task, "wallet": ledger.wallet(store, task["userId"])}
@@ -307,13 +294,6 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     def undo(task_id: int, user: dict = Depends(current_user)):
         return task_and_wallet(tasks.undo(store, user, task_id))
 
-    @app.post("/api/tasks/{task_id}/approve")
-    def approve(task_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
-        return task_and_wallet(tasks.review(store, user, task_id, True, note))
-
-    @app.post("/api/tasks/{task_id}/reject")
-    def reject(task_id: int, user: dict = Depends(current_user), note: str = Body("", embed=True)):
-        return task_and_wallet(tasks.review(store, user, task_id, False, note))
 
     # --- inbox: quick capture, points later (each member's own) ----------------------------------
 
@@ -350,7 +330,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.post("/api/offers")
     def send_offer(data: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
-        """Offer a task to another member (`to`: an id or a name; left out, the one member you review)."""
+        """Offer a task to another member (`to`: an id or a name) who added you as a contact, or chose you as partner."""
         return offers.from_member(store, user, data)
 
     @app.post("/api/offers/{offer_id}/accept")
@@ -398,7 +378,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.get("/api/apps")
     def list_apps(member: int | None = None, user: dict = Depends(current_user)):
-        """Your paired apps (or a reviewed member's), and every pairing code still waiting for someone."""
+        """Your paired apps, and every pairing code still waiting for someone."""
         return {"apps": apps.list_apps(store, member_of(user, member)), "pending": apps.pending_pairs(store)}
 
     @app.post("/api/apps/approve")
@@ -421,20 +401,18 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         for k in PERSONAL_SETTINGS:
             out[k] = store.user_setting(user["id"], k)
         out["ntfyOwnerTopic"] = out["ntfyTopic"]
-        out["ntfyPartnerTopic"] = store.user_setting(members.reviewer_of(store, user["id"]), "ntfyTopic")
         return out
 
     @app.get("/api/settings")
     def get_settings(user: dict = Depends(current_user)):
         """Your timezone, reminderMinutes and ntfyTopic, and the server's settings. `ntfyOwnerTopic` is your topic
-        and `ntfyPartnerTopic` your reviewer's (from before members)."""
+        (from before members)."""
         return read_settings(user)
 
     @app.patch("/api/settings")
     def patch_settings(data: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
-        reviewer = members.reviewer_of(store, user["id"])
         for k, v in data.items():
-            if k not in (*SERVER_SETTINGS, *PERSONAL_SETTINGS, "ntfyOwnerTopic", "ntfyPartnerTopic"):
+            if k not in (*SERVER_SETTINGS, *PERSONAL_SETTINGS, "ntfyOwnerTopic"):
                 raise HTTPException(400, f"Unknown setting {k!r}.")
             if k in SERVER_SETTINGS and user["role"] != "admin":
                 raise HTTPException(403, f"Only the admin changes {k}.")
@@ -445,17 +423,10 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
                     recur.zone(v)
                 except recur.RuleError as e:
                     raise HTTPException(400, str(e)) from None
-            if k == "ntfyPartnerTopic":  # from before members: the owner set the partner's topic
-                if reviewer is None:
-                    raise HTTPException(409, "You have no reviewer.")
-                if user["role"] != "admin":
-                    raise HTTPException(403, "Your reviewer sets their own ntfyTopic.")
         for k, v in data.items():
             v = v if v != "" else None
             if k in SERVER_SETTINGS:
                 store.set_setting(k, v)
-            elif k == "ntfyPartnerTopic":
-                store.set_user_setting(reviewer, "ntfyTopic", v)
             else:
                 store.set_user_setting(user["id"], "ntfyTopic" if k == "ntfyOwnerTopic" else k, v)
         return read_settings(user)
@@ -527,8 +498,12 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     app.include_router(comeback.router(store, current_user))  # /api/comeback, /api/active, /api/week/plan
     from . import allowance, avoidance, bundles, work
     app.include_router(avoidance.router(store, current_user))  # /api/avoidance, I'm stuck: /api/tasks/{id}/stuck
+    app.include_router(failures.router(store, current_user))  # /api/failures, /api/partner/failures
     app.include_router(work.router(store, current_user))  # work sessions: /api/tasks/{id}/start, /api/work/*
     app.include_router(bundles.router(store, current_user))  # temptation bundles: /api/tasks/{id}/bundles
+    from . import board, sharing
+    app.include_router(sharing.router(store, current_user))  # shared projects: /api/projects/{id}/shared, /members
+    app.include_router(board.router(store, current_user))  # the bounty board: /api/board
     app.include_router(allowance.router(store, current_user, current_app))  # /api/allowance, /api/pause, /api/v1/allowance, /api/v1/usage
 
     if STATIC.is_dir():

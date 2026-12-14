@@ -8,13 +8,13 @@ Want a hand?") with a few kinds of help, never a list, never red. Read from exis
     slipped      a repeating task whose last two rounds both went overdue
 
 Offers: `shrink` (suggest a first step; only when it has none), `split` (Assist proposals; only with AI on and no
-sub-tasks yet), `start` (5 minutes), `askForHelp` (tell the reviewer you're stuck; only with a reviewer).
-Dismissing a card hides that task's card for 7 days (`avoidanceHidden` in user_settings). A reviewer sees a member's
-cards read-only (`member`).
+sub-tasks yet), `start` (5 minutes), `askForHelp` (tell your accountability partner you're stuck; only with one).
+Dismissing a card hides that task's card for 7 days (`avoidanceHidden` in user_settings).
 
-"I'm stuck" (`POST /api/tasks/{id}/stuck {note?}`, the task's member only): the reviewer gets a notification and a
-"Needs you" item: "<member> is stuck on <task>. Not late, just stuck." They answer in the task's comments (which
-resolves it) or resolve it. Nothing about the task changes, and there is no penalty.
+"I'm stuck" (`POST /api/tasks/{id}/stuck {note?}`, the task's member only): the member's partner gets a notification:
+"<member> is stuck on <task>. Not late, just stuck." It's the member's choice to tell them; the partner gets no access
+to the task. The member resolves it when they're moving again. Nothing about the task changes, and there is no
+penalty.
 """
 
 from collections.abc import Callable
@@ -73,13 +73,13 @@ def cards(store: Store, user: dict, member: int | None = None, when: datetime | 
         return []
     from . import ai
     ai_on = ai._key(store) is not None
-    reviewer = members.has_reviewer(store, uid)
+    partner = members.partner_of(store, uid) is not None
     rows = store.all(f"SELECT * FROM tasks WHERE id IN ({', '.join('?' * len(ids))})", *ids)
     out = []
     for r in rows:
         kids = store.one("SELECT 1 FROM tasks WHERE parent_id = ? AND status = 'open'", r["id"])
         offers = (["shrink"] if not r["first_step"] else []) + (["split"] if ai_on and not kids else []) + ["start"] \
-            + (["askForHelp"] if reviewer else [])
+            + (["askForHelp"] if partner else [])
         out.append({"task": tasks.to_dict(r), "signals": sig[r["id"]], "offers": offers,
                     "message": "This one keeps slipping. Want a hand?"})
     out.sort(key=lambda c: (-len(c["signals"]), -(c["task"]["dread"] or 0), c["task"]["id"]))
@@ -111,27 +111,24 @@ _STUCK = ("SELECT s.*, t.title, u.name AS member FROM stuck s JOIN tasks t ON t.
 def stuck(store: Store, user: dict, task_id: int, note: str = "") -> dict:
     with store.tx():
         r = tasks.visible(store, user, task_id)
-        if r["user_id"] != user["id"]:
-            raise TaskError("Only the member whose task it is says they're stuck on it.", 403)
-        reviewer = members.reviewer_of(store, user["id"])
-        if reviewer is None:
-            raise TaskError("You have no reviewer to tell.", 409)
+        partner = members.partner_of(store, user["id"])
+        if partner is None:
+            raise TaskError("You have no accountability partner to tell.", 409)
         note = " ".join(str(note or "").split())[:500]
         store.run("UPDATE stuck SET resolved_at = ? WHERE task_id = ? AND resolved_at IS NULL", iso(), task_id)
         cur = store.run("INSERT INTO stuck (user_id, task_id, note, created) VALUES (?, ?, ?, ?)",
                         user["id"], task_id, note, iso())
         activity.record(store, user["id"], user["id"], "stuck", task_id, note=note or None)
-    notify.send(store, reviewer, f"{user['name']} is stuck on {r['title']}",
-                "Not late, just stuck." + (f" “{note}”" if note else "") + " Reply in the task's comments.",
-                f"/#task-{task_id}")
+    notify.send(store, partner, f"{user['name']} is stuck on {r['title']}",
+                "Not late, just stuck." + (f" “{note}”" if note else "") + " A word from you might help.",
+                "/#partner")
     return stuck_dict(store.one(_STUCK + " WHERE s.id = ?", cur.lastrowid))
 
 
 def list_stuck(store: Store, user: dict, member: int | None = None, open_only: bool = True) -> list[dict]:
-    """The stuck signals of the members you review (and your own), or with `member`, that member's."""
-    ids = [members.target(store, user, member)] if member is not None else [user["id"], *members.reviewee_ids(store, user["id"])]
-    sql = _STUCK + f" WHERE s.user_id IN ({', '.join('?' * len(ids))})" + (" AND s.resolved_at IS NULL" if open_only else "")
-    return [stuck_dict(r) for r in store.all(sql + " ORDER BY s.id DESC LIMIT 200", *ids)]
+    """Your stuck signals."""
+    sql = _STUCK + " WHERE s.user_id = ?" + (" AND s.resolved_at IS NULL" if open_only else "")
+    return [stuck_dict(r) for r in store.all(sql + " ORDER BY s.id DESC LIMIT 200", members.target(store, user, member))]
 
 
 def resolve(store: Store, user: dict, stuck_id: int) -> dict:
@@ -142,13 +139,6 @@ def resolve(store: Store, user: dict, stuck_id: int) -> dict:
     return stuck_dict(store.one(_STUCK + " WHERE s.id = ?", stuck_id))
 
 
-def answered(store: Store, task_id: int, author_id: int | None) -> None:
-    """A comment on the task by the member's reviewer answers their "I'm stuck" (comments.add)."""
-    r = store.one("SELECT user_id FROM tasks WHERE id = ?", task_id)
-    if r and author_id is not None and members.reviews(store, author_id, r["user_id"]):
-        store.run("UPDATE stuck SET resolved_at = ? WHERE task_id = ? AND resolved_at IS NULL", iso(), task_id)
-
-
 # --- routes ----------------------------------------------------------------------------------------------
 
 def router(store: Store, current_user: Callable) -> APIRouter:
@@ -156,7 +146,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
 
     @rt.get("/api/avoidance")
     def get_cards(member: int | None = None, user: dict = Depends(current_user)):
-        """Tasks that keep slipping, with the help on offer (a reviewer reads a member's, read-only)."""
+        """Tasks that keep slipping, with the help on offer."""
         return cards(store, user, member)
 
     @rt.post("/api/avoidance/{task_id}/dismiss")
@@ -166,7 +156,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
 
     @rt.post("/api/tasks/{task_id}/stuck")
     def post_stuck(task_id: int, note: str = Body("", embed=True), user: dict = Depends(current_user)):
-        """Tell your reviewer you're stuck on this task. Nothing about the task changes."""
+        """Tell your accountability partner you're stuck on this task. Nothing about the task changes."""
         return stuck(store, user, task_id, note)
 
     @rt.get("/api/stuck")

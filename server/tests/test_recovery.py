@@ -9,14 +9,13 @@ from bounty.db import iso, now, parse_time
 
 
 def _old(store, task_id):
-    """Past the 10-minute typo grace, so a reviewer's approval applies."""
+    """An old task: made long ago."""
     store.run("UPDATE tasks SET created = '2000-01-01T00:00:00+00:00' WHERE id = ?", task_id)
 
 
 def test_settings_defaults_and_validation(owner):
     s = owner.get("/api/allowance/settings").json()
     assert s["softFail"] is True and s["rescueHours"] == 2 and s["allowanceMode"] is False and s["gateOnDebt"] is False
-    assert s["canSetRescue"] is True
     s = owner.put("/api/allowance/settings", json={"comebackDays": 4, "workWindow": "9:00-17:30"}).json()
     assert s["comebackDays"] == 4 and s["workWindow"] == "09:00-17:30"
     assert owner.put("/api/allowance/settings", json={"nope": 1}).status_code == 400
@@ -25,12 +24,11 @@ def test_settings_defaults_and_validation(owner):
     assert owner.put("/api/allowance/settings", json={"comebackDays": None}).json()["comebackDays"] == 2
 
 
-def test_only_the_reviewer_sets_rescue_hours(owner, partner):
+def test_rescue_hours_are_the_members_own(owner, partner):
     me = owner.get("/api/me").json()["user"]["id"]
-    assert owner.get("/api/allowance/settings").json()["canSetRescue"] is False
-    assert owner.put("/api/allowance/settings", json={"rescueHours": 0}).status_code == 403
-    assert partner.put(f"/api/allowance/settings?member={me}", json={"rescueHours": 6}).json()["rescueHours"] == 6
-    assert partner.put(f"/api/allowance/settings?member={me}", json={"softFail": False}).status_code == 403
+    assert owner.put("/api/allowance/settings", json={"rescueHours": 6}).json()["rescueHours"] == 6
+    assert partner.put(f"/api/allowance/settings?member={me}", json={"rescueHours": 0}).status_code == 403
+    assert partner.get(f"/api/allowance/settings?member={me}").status_code == 403
     assert owner.get("/api/allowance/settings").json()["rescueHours"] == 6
 
 
@@ -79,29 +77,27 @@ def test_penalty_can_be_left_out_of_the_notice(owner, store):
     assert "points" not in owner.get("/api/notifications").json()[0]["body"]
 
 
-def test_replan_in_the_rescue_window_needs_no_reviewer(owner, partner, store):
+def test_replan_in_the_rescue_window_is_no_failure(owner, partner, store):
     t = owner.post("/api/tasks", json={"title": "x", "points": 20, "due": iso(now() - timedelta(minutes=30))}).json()
     _old(store, t["id"])
     opts = owner.get(f"/api/tasks/{t['id']}/replan").json()
-    assert opts["rescue"] is True and opts["needsReviewer"] is False and opts["landmarks"]
+    assert opts["rescue"] is True and opts["landmarks"]
     r = owner.post(f"/api/tasks/{t['id']}/replan", json={"landmark": "tomorrow", "firstStep": "open it",
                                                          "cue": "after coffee"}).json()
-    assert r["change"] is None and r["task"]["due"] == r["due"] and r["task"]["firstStep"] == "open it"
+    assert r["task"]["due"] == r["due"] and r["task"]["firstStep"] == "open it"
     assert not r["task"]["overdue"]
     assert scheduler.tick(store, now() + timedelta(hours=3))["penalized"] == 0
     kinds = [a["kind"] for a in owner.get(f"/api/tasks/{t['id']}/activity").json()]
     assert "replanned" in kinds
+    assert owner.get("/api/failures").json() == []  # saved in time: the partner hears nothing
 
 
-def test_replan_after_the_window_with_a_reviewer_is_a_change_request(owner, partner, store):
-    me = owner.get("/api/me").json()["user"]["id"]
-    partner.put(f"/api/allowance/settings?member={me}", json={"rescueHours": 0})
+def test_replan_after_the_window_moves_it_at_once(owner, store):
+    owner.put("/api/allowance/settings", json={"rescueHours": 0})
     t = owner.post("/api/tasks", json={"title": "x", "points": 20, "due": iso(now() + timedelta(hours=1))}).json()
     _old(store, t["id"])
-    assert owner.get(f"/api/tasks/{t['id']}/replan").json()["needsReviewer"] is True
     r = owner.post(f"/api/tasks/{t['id']}/replan", json={"landmark": "monday", "firstStep": "a"}).json()
-    assert r["change"] and r["change"]["status"] == "pending" and r["task"]["firstStep"] == "a"
-    assert r["task"]["due"] == t["due"]  # not moved yet: it waits for the reviewer
+    assert r["task"]["firstStep"] == "a" and r["task"]["due"] == r["due"] != t["due"] and "change" not in r
 
 
 def test_replan_refuses_the_past_and_other_members(app, owner, partner):
@@ -109,7 +105,7 @@ def test_replan_refuses_the_past_and_other_members(app, owner, partner):
     assert owner.post(f"/api/tasks/{t['id']}/replan", json={"due": iso(now() - timedelta(hours=1))}).status_code == 400
     assert owner.post(f"/api/tasks/{t['id']}/replan", json={"landmark": "never"}).status_code == 400
     assert owner.post(f"/api/tasks/{t['id']}/replan", json={}).status_code == 400
-    assert partner.post(f"/api/tasks/{t['id']}/replan", json={"landmark": "tomorrow"}).status_code == 403
+    assert partner.post(f"/api/tasks/{t['id']}/replan", json={"landmark": "tomorrow"}).status_code == 404
     stranger = member(app, owner, "zed")
     assert stranger.post(f"/api/tasks/{t['id']}/replan", json={"landmark": "tomorrow"}).status_code == 404
 
@@ -124,9 +120,11 @@ def test_rescue_spawns_the_next_repeat_at_the_end_of_the_window(owner, store):
     assert t
 
 
-def test_gated_outside_the_window_still_holds(owner, partner, store):
-    """The rescue only frees a move to a time still to come; clearing the due time still waits."""
+def test_deleting_an_overdue_task_is_a_failure(owner, partner, store):
+    """Deleting is no way round the partner: an open task past its due time fails as it goes."""
     t = owner.post("/api/tasks", json={"title": "x", "points": 20, "due": iso(now() - timedelta(minutes=30))}).json()
-    _old(store, t["id"])
-    r = owner.patch(f"/api/tasks/{t['id']}", json={"due": None}).json()
-    assert r["change"] is not None
+    u = owner.post("/api/tasks", json={"title": "y", "points": 20, "due": iso(now() + timedelta(hours=3))}).json()
+    owner.delete(f"/api/tasks/{t['id']}")
+    owner.delete(f"/api/tasks/{u['id']}")
+    assert [(f["title"], f["outcome"]) for f in owner.get("/api/failures").json()] == [("x", "gone")]
+    assert [f["title"] for f in partner.get("/api/partner/failures").json()["members"][0]["failures"]] == ["x"]

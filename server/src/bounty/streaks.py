@@ -5,7 +5,7 @@ An occurrence that has been settled is one of:
     hit       done on time (and not rejected)
     late      done after its penalty was charged
     miss      its penalty was charged and it was never done
-    rejected  the reviewer rejected it
+    rejected  the reviewer rejected it (from before partners replaced reviewers)
 An open occurrence that isn't overdue yet is 'upcoming' and counts for nothing. Deleted occurrences with no
 penalty are left out. The current streak is the run of hits ending at the newest settled occurrence;
 "N of the last 10" counts hits among the newest ten settled ones. Late, missed and rejected all end a streak.

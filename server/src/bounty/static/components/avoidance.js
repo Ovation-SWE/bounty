@@ -1,5 +1,5 @@
 // One gentle card on Today for a task that keeps slipping: "This one keeps slipping. Want a hand?" Never a list,
-// never red. The help: a first step, splitting it (Assist), five minutes, or telling your reviewer you're stuck.
+// never red. The help: a first step, splitting it (Assist), five minutes, or telling your accountability partner you're stuck.
 // "Not now" hides it for a week.
 
 import { get, post } from "../lib/api.js";
@@ -39,12 +39,13 @@ export function avoidanceCard() {
   return slot;
 }
 
-/** Tell your reviewer you're stuck on a task: no penalty, nothing about the task changes. */
+/** Tell your accountability partner you're stuck on a task: no penalty, nothing about the task changes. */
 export async function imStuck(t) {
-  const note = await ask({ title: `Stuck on “${t.title}”?`, input: "What's in the way? (optional)", ok: "Tell my reviewer",
-    body: `${state.account.reviewer?.name || "Your reviewer"} gets a note: not late, just stuck. They'll answer in the comments.` });
+  const who = state.account.partner?.name || "Your partner";
+  const note = await ask({ title: `Stuck on “${t.title}”?`, input: "What's in the way? (optional)", ok: `Tell ${who}`,
+    body: `${who} gets a note: not late, just stuck. Mark it resolved under Needs you once you are moving again.` });
   if (note === false) return;
   await post(`/api/tasks/${t.id}/stuck`, { note });
-  toast(`${state.account.reviewer?.name || "Your reviewer"} knows.`);
+  toast(`${who} knows.`);
   await changed();
 }

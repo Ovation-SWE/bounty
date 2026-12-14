@@ -7,7 +7,7 @@
 
 import { get, post } from "../lib/api.js";
 import { capture } from "../lib/capture.js";
-import { changed, isMine, reviews, state } from "../lib/store.js";
+import { changed, state } from "../lib/store.js";
 import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, showModal, toast, toLocalInput } from "../lib/ui.js";
 import { Speech, aiOn } from "../lib/ai.js";
 import { runAssist } from "./assist.js";
@@ -32,7 +32,7 @@ let dlg = null;
 export function openQuickAdd(prefill = "") {
   if (!state.me) return;
   dlg?.remove();
-  dlg = isMine() ? ownerDialog(prefill) : offerDialog(state.viewing, prefill);
+  dlg = ownerDialog(prefill);
   showModal(dlg);
   dlg.querySelector("input, textarea").focus();
 }
@@ -399,19 +399,14 @@ function offerDialog(to = null, prefill = "") {
   const due = h("input", { name: "due", type: "datetime-local" });
   const notes = h("textarea", { name: "notes", rows: 2 });
   const hint = h("p", { class: "muted small" });
-  // Only the recipient's reviewer can attach a penalty.
-  const sync = () => {
-    const mine = reviews(Number(who.value));
-    penaltyField.hidden = !mine;
-    if (!mine) penalty.value = "";
-    hint.textContent = "It joins their list only if they accept." + (mine ? " As their reviewer, you can attach a penalty." : "");
-  };
-  who.addEventListener("change", sync);
-  get("/api/members", { member: null }).then((ms) => {
-    const others = ms.filter((m) => m.id !== state.me.id);
-    who.replaceChildren(...others.map((m) => h("option", { value: String(m.id) }, m.name)));
-    if (!others.length) hint.textContent = "There's nobody else here yet. The admin adds members in Settings › Members.";
-    else { if (to) who.value = String(to); sync(); }
+  // You can offer to members who added you to their contacts, or whose accountability partner you are.
+  get("/api/members").then((ms) => {
+    const open = ms.filter((m) => m.id !== state.me.id && m.canOffer);
+    who.replaceChildren(...open.map((m) => h("option", { value: String(m.id) }, m.name)));
+    if (to && open.some((m) => m.id === Number(to))) who.value = String(to);
+    hint.textContent = open.length
+      ? "It joins their list only if they accept, and they can change the points or the penalty first."
+      : "Nobody can take your offers yet. A member has to add you to their contacts in Settings › People first.";
   }).catch((e) => toast(e.message));
   const form = h("form", { method: "dialog", class: "quick-form" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, "Offer a task"),
