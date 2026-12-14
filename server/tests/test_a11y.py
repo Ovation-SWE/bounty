@@ -137,8 +137,13 @@ def test_reduced_motion_turns_off_animation_and_transitions():
 def test_touch_targets_are_44px():
     assert re.search(r"--tap:\s*44px", CSS)
     coarse = CSS.split("@media (pointer: coarse)")[1].split("}\n}")[0]
-    for sel in ("button.small", ".chip", ".seg button", ".later-menu button", ".bulk-bar button"):
+    for sel in ("button.small", ".chip", ".seg button", ".later-menu button", ".bulk-bar button", ".button-link",
+                ".small-select", ".query-form input", ".cal-num"):
         assert sel in coarse, f"{sel} isn't 44px on touch screens"
+    # Rules of equal weight that come later win, so the touch sizes must be the last thing in the file: a compact
+    # min-height written after them would shrink the control again on a phone.
+    assert CSS.count("@media (pointer: coarse)") == 1, "keep every touch size in the one block at the end"
+    assert CSS.rstrip().endswith(CSS.split("@media (pointer: coarse)")[1].rstrip()), "the touch block isn't last"
 
 
 def tokens(selector_start):

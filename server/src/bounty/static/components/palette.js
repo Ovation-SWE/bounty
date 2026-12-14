@@ -20,12 +20,17 @@ function commands() {
     ["Needs you", "bell", () => go("needs"), "g n"],
     ["Browse", "browse", () => go("browse"), "g b"],
     ["Points and history", "points", () => go("points"), "g p"],
+    ["All tasks", "list", () => go("all"), "g a"],
     ["Habits", "flame", () => go("habits")],
+    ["Insights", "chart", () => go("insights")],
+    ["Plan the week", "upcoming", () => go("plan")],
     ["Finished", "check", () => go("finished")],
+    ["Activity", "history", () => go("activity")],
     ["Settings", "gear", () => go("settings"), "g s"],
     ["Offer a task to a member", "plus", () => openOffer()],
   ];
   c.splice(2, 0, ["Inbox", "inbox", () => go("inbox"), "g i"]);
+  if (state.summary?.allowance) c.push(["Allowance", "clock", () => go("allowance")]);
   c.push(["New filter", "filter", () => go("query", "")]);
   for (const f of state.structure.filters || []) c.push([`Filter: ${f.name}`, "filter", () => go("filter", String(f.id)), f.query]);
   for (const p of state.facets.projects) c.push([`Project: ${p}`, "folder", () => go("project", p)]);

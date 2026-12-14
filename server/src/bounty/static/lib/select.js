@@ -168,7 +168,7 @@ function drawBar() {
     onclick: run(async () => { await fn(ids()); clearSelection(); }) }, icon(ic, "ico"), h("span", { class: "bl" }, label));
   fill(bar,
     h("button", { type: "button", class: "ghost", "aria-label": "Clear the selection", title: "Clear (Esc)", onclick: clearSelection }, icon("close")),
-    h("span", { class: "bulk-count" }, `${sel.size} selected`), // read out through #live (see sync)
+    h("span", { class: "bulk-count" }, String(sel.size), h("span", { class: "bl" }, " selected")), // read out through #live (see sync)
     h("button", { type: "button", class: "ghost small", onclick: () => { for (const li of rows()) sel.add(Number(li.dataset.id)); sync(); } }, "All"),
     h("span", { class: "spacer" }),
     act("Complete", "check", actions.complete),
