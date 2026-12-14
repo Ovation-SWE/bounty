@@ -1055,11 +1055,11 @@ p.lead { font-size: var(--tui-headline-sm); font-weight: 700; margin: var(--tui-
 .theme-tile { flex-direction: column; align-items: stretch; gap: var(--tui-gutter-xs); padding: var(--tui-gutter-xs); }
 .theme-tile.on { border-color: var(--tui-primary); outline: 1px solid var(--tui-primary); outline-offset: -2px; }
 .theme-name { font-size: var(--tui-label-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.theme-swatch { display: flex; flex-direction: column; gap: 4px; height: 58px; padding: 6px; background: var(--bg);
+.theme-swatch { display: flex; flex-direction: column; gap: 4px; height: 58px; padding: 6px; background: var(--bg); color: var(--fg);
   border: 1px solid rgb(127 127 127 / .25); }
 .sw-card { display: flex; align-items: center; gap: 4px; flex: 1; padding: 0 6px; background: var(--card); }
 .sw-pill { width: 22px; height: 8px; background: var(--accent-bg); }
-.sw-line { flex: 1; height: 4px; background: currentColor; opacity: .2; }
+.sw-line { flex: 1; height: 4px; background: var(--fg); opacity: .3; }
 .sw-dots { display: flex; gap: 4px; }
 .sw-dot { width: 8px; height: 8px; }
 .sw-dot.good { background: var(--good); } .sw-dot.bad { background: var(--bad); } .sw-dot.focus { background: var(--focus); }
