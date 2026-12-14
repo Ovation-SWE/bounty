@@ -13,6 +13,11 @@ def ntfy_log(monkeypatch):
     sent = []
 
     def handler(request: httpx.Request):
+        # Any scheduler tick at the real time may also send the "plan the week" prompt (comeback.week_prompt: the
+        # review day after 6pm, or the 1st of the month), so tests that compare what was sent would fail on those
+        # days. test_comeback.py tests the prompt directly; it is left out of the log here.
+        if (request.headers.get("title") or "").startswith("A fresh start for the"):
+            return httpx.Response(200)
         sent.append({"url": str(request.url), "body": request.content.decode(), "title": request.headers.get("title")})
         return httpx.Response(200)
 

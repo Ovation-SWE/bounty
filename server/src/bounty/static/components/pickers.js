@@ -60,12 +60,14 @@ export function settle(fn, ms = 650) {
  */
 export function chips(label, options, current, onPick, { same = (a, b) => a === b, cls = "" } = {}) {
   const group = h("div", { class: `chips pick-chips ${cls}`, role: "radiogroup", "aria-label": label });
-  const draw = (cur) => {
-    group.replaceChildren(...options.map(([v, text, extra = {}]) => {
-      const on = same(v, cur);
+  const draw = (cur, tapped = null) => {
+    // two chips can mean the same thing (In 2 days and Next week on a Saturday): only one is on, the tapped one
+    const first = tapped ?? options.findIndex(([v]) => same(v, cur));
+    group.replaceChildren(...options.map(([v, text, extra = {}], i) => {
+      const on = i === first;
       return h("button", { type: "button", role: "radio", "aria-checked": String(on), class: `chip${on ? " on" : ""} ${extra.cls || ""}`,
         title: extra.title || null, tabindex: on || (!options.some(([x]) => same(x, cur)) && v === options[0][0]) ? "0" : "-1",
-        onclick: () => { draw(v); onPick(v); } }, extra.dot ? h("span", { class: `dot-color ${extra.dot}` }) : null, text);
+        onclick: () => { draw(v, i); onPick(v); } }, extra.dot ? h("span", { class: `dot-color ${extra.dot}` }) : null, text);
     }));
   };
   // Arrow keys move between chips, as in any radio group.
@@ -78,7 +80,7 @@ export function chips(label, options, current, onPick, { same = (a, b) => a === 
     list[(to + list.length) % list.length].focus();
   });
   draw(current);
-  group.set = draw;
+  group.set = (cur) => draw(cur);
   return group;
 }
 

@@ -2,18 +2,20 @@
 
 import { api, del, get, patch, post } from "../lib/api.js";
 import { go, link } from "../lib/router.js";
-import { prefs, setPref } from "../lib/prefs.js";
 import { isAdmin, state } from "../lib/store.js";
 import { add, ask, fill, h, icon, run, showOnce, toast } from "../lib/ui.js";
 import { calendar, data } from "./settingsData.js";
 import { aiPage } from "./ai.js";
 import { goalsPage } from "./insights.js";
+import { recoveryPage } from "./allowance.js";
+import { appearancePage } from "./themes.js";
 
 const PAGES = [
   ["account", "Account", "user"],
   ["members", "Members", "user"],
   ["notifications", "Notifications", "bell"],
   ["goals", "Goals and days off", "flame"],
+  ["recovery", "Pressure and recovery", "clock"],
   ["appearance", "Appearance", "sidebar"],
   ["apps", "Apps", "apps"],
   ["calendar", "Calendar", "upcoming"],
@@ -39,7 +41,7 @@ export default {
     const show = page || (wide ? "account" : null);
     if (show) {
       if (!page) nav.querySelector(`a[href="${link("settings", show)}"]`)?.classList.add("on");
-      await ({ account, members, notifications, appearance, calendar, data, ai: aiPage, goals: goalsPage })[show](body);
+      await ({ account, members, notifications, appearance: appearancePage, calendar, data, ai: aiPage, goals: goalsPage, recovery: recoveryPage })[show](body);
     }
   },
 };
@@ -171,14 +173,19 @@ const b64ToBytes = (s) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
-// The Android app's version, and its update check (older apps have neither: show nothing).
+// The native shell this page runs in, if any: the Android app (window.BountyAndroid) or the Mac app
+// (window.BountyMac). Both offer changeServer(), checkNow() and appVersion().
+const native = () => window.BountyAndroid || window.BountyMac || null;
+
+// The native app's version, and its update check (older apps have neither: show nothing).
 function appVersion() {
+  const app = native();
   let v;
-  try { v = JSON.parse(window.BountyAndroid.appVersion?.() ?? "null"); } catch { v = null; }
+  try { v = JSON.parse(app?.appVersion?.() ?? "null"); } catch { v = null; }
   if (!v) return "";
   return h("span", { class: "row wrap" }, h("span", {}, `App version ${v.name}.`),
-    v.updates && window.BountyAndroid.checkForUpdate
-      ? h("button", { type: "button", class: "ghost", onclick: () => window.BountyAndroid.checkForUpdate() }, "Check for updates")
+    v.updates && app.checkForUpdate
+      ? h("button", { type: "button", class: "ghost", onclick: () => app.checkForUpdate() }, "Check for updates")
       : "");
 }
 
@@ -188,15 +195,19 @@ async function notifications(el) {
   const card = h("div", { class: "card" }, h("h3", {}, "This device"), h("div", { class: "row wrap" }, btn,
     h("button", { type: "button", class: "ghost", onclick: run(async () => {
       await post("/api/notifications/test");
-      toast("Sent. Check ntfy, this browser's notifications, or the Android app.");
+      toast("Sent. Check ntfy, this browser's notifications, or the Android or Mac app.");
     }) }, "Send a test")), status);
   const update = async () => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    // The Mac app's web view can't receive web push even over HTTPS; it polls instead.
+    if (window.BountyMac || !("serviceWorker" in navigator) || !("PushManager" in window)) {
       btn.hidden = true;
-      if (window.BountyAndroid) {
-        fill(status, "The Android app checks for notifications every 15 minutes. ",
-          h("button", { type: "button", class: "ghost", onclick: () => window.BountyAndroid.changeServer() }, "Change server"),
-          appVersion());
+      const app = native();
+      if (app) {
+        fill(status, window.BountyMac
+          ? "The Mac app checks for notifications every minute, while it runs (it stays in the menu bar). "
+          : "The Android app checks for notifications every 15 minutes. ",
+        h("button", { type: "button", class: "ghost", onclick: () => app.changeServer() }, "Change server"),
+        appVersion());
       } else {
         status.textContent = "This browser can't receive push here. Web push needs HTTPS (Tailscale can provide it: tailscale serve) or localhost. ntfy works anywhere.";
       }
@@ -227,15 +238,3 @@ async function notifications(el) {
   if (isAdmin()) add(el, await serverSettings(["ntfyServer", "ntfyToken"], "ntfy server (for everyone)"));
 }
 
-// --- appearance ---------------------------------------------------------------------------------------
-
-function appearance(el) {
-  const p = prefs();
-  const radios = (name, opts) => h("div", { class: "seg", role: "radiogroup", "aria-label": name },
-    ...opts.map(([v, l]) => h("button", { type: "button", role: "radio", "aria-checked": String(p[name] === v), class: p[name] === v ? "on" : "",
-      onclick: () => { setPref(name, v); appearance(el); } }, l)));
-  fill(el, h("div", { class: "card" },
-    h("h3", {}, "Theme"), radios("theme", [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]]),
-    h("h3", { class: "mt" }, "Density"), radios("density", [["comfortable", "Comfortable"], ["compact", "Compact"]]),
-    h("p", { class: "muted small mt" }, "Saved on this device only.")));
-}

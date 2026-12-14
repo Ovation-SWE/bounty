@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, apps, auth, bulk, changes, data_api, extras_api, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, streaks, summary, tasks
+from . import ai, apps, auth, bulk, changes, comeback, data_api, extras_api, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
@@ -96,6 +96,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
             if token and token.startswith(auth.APP_PREFIX):
                 raise HTTPException(403, "App tokens can only use /api/v1 (wallet and spend).")
             raise HTTPException(401, "Log in to Bounty first.")
+        if request.method != "GET" and not request.url.path.endswith("/fired"):
+            comeback.touch(store, user["id"])  # a write is being here; background polls are reads
         return user
 
     def admin(user: dict = Depends(current_user)) -> dict:
@@ -126,6 +128,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
             raise HTTPException(409, "Bounty is already set up. Log in instead.")
         auth.create_user(store, name, "admin", password)
         token, user = auth.login(store, name, password, "setup")
+        comeback.touch(store, user["id"])
         set_cookie(resp, token)
         return {"token": token, "user": user}
 
@@ -134,6 +137,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         got = auth.login(store, name, password, label)
         if not got:
             raise HTTPException(401, "Wrong name or password.")
+        comeback.touch(store, got[1]["id"])
         set_cookie(resp, got[0])
         return {"token": got[0], "user": got[1]}
 
@@ -501,8 +505,9 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.get("/api/v1/wallet")
     def v1_wallet(app_: dict = Depends(current_app)):
-        """The wallet of the member who paired this app, and no one else's."""
-        return ledger.wallet(store, app_["userId"])
+        """The wallet of the member who paired this app, and no one else's. With the allowance on, canSpend
+        follows its gate (allowance.py), so apps that only know the wallet obey it too."""
+        return allowance.app_wallet(store, app_["userId"])
 
     @app.post("/api/v1/spend")
     def v1_spend(app_: dict = Depends(current_app), spends: list[dict[str, Any]] = Body(..., embed=True)):
@@ -517,6 +522,14 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     app.include_router(insights.router(store, current_user))  # /api/insights, /api/goals (goals, days off)
     app.include_router(filters.router(store, current_user))  # /api/filter(s), /api/search
     app.include_router(bulk.router(store, current_user))  # POST /api/tasks/bulk
+    from . import recovery
+    app.include_router(recovery.router(store, current_user))  # /api/allowance/settings, /api/tasks/{id}/replan
+    app.include_router(comeback.router(store, current_user))  # /api/comeback, /api/active, /api/week/plan
+    from . import allowance, avoidance, bundles, work
+    app.include_router(avoidance.router(store, current_user))  # /api/avoidance, I'm stuck: /api/tasks/{id}/stuck
+    app.include_router(work.router(store, current_user))  # work sessions: /api/tasks/{id}/start, /api/work/*
+    app.include_router(bundles.router(store, current_user))  # temptation bundles: /api/tasks/{id}/bundles
+    app.include_router(allowance.router(store, current_user, current_app))  # /api/allowance, /api/pause, /api/v1/allowance, /api/v1/usage
 
     if STATIC.is_dir():
         app.mount("/", Static(directory=STATIC, html=True), name="web")

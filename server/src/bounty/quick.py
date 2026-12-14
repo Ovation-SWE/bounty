@@ -18,6 +18,12 @@ Plain rules, no guessing. A word is taken only when it matches one of these exac
     +30m  +2h  +3d        from now; also "in 30 minutes", "in 2 hours", "in 3 days", "in a week"
     daily  weekly  monthly  every day  everyday  every weekday  every 2 days  every mon  every:2  weekly:MO,WE
     mon wed fri           two or more weekdays repeat weekly on those days
+    ~45m  ~1h  ~1.5h      effort: how long the work takes (minutes or hours)
+    d1 .. d5              dread: how much you dread it (1 fine, 5 dreading it)
+    > open the doc        everything after a lone ">" is the smallest first step
+    plan:sat  plan:2027-01-05@2pm   planned for (when you mean to do it; costs nothing, unlike the due time):
+                          a day (today, tomorrow, a weekday: the next one, 2027-01-05, 1/5), optionally @ a time
+                          (default 9am); also plan:tomorrow@18:30
 
 Whatever is left is the title. Everything is read in the member's timezone and returned as UTC.
 `parse_line` never raises on odd input: unknown words stay in the title.
@@ -57,6 +63,43 @@ M_D = re.compile(r"^(\d{1,2})/(\d{1,2})$")
 REL = re.compile(r"^\+(\d+)([mhd])$")
 RULE = re.compile(r"^(?:every|weekly|monthly):\S+$")
 EVERY_N = re.compile(r"^(\d{1,3})$")
+EFFORT = re.compile(r"^~(\d+(?:\.\d+)?)(m|min|h)$")
+DREAD = re.compile(r"^d([1-5])$")
+PLAN = re.compile(r"^plan:([^@\s]+)(?:@(\S+))?$")
+PLAN_DEFAULT = time(9)
+
+
+def _plan(day: str, at: str | None, local_now: datetime, tz: tzinfo) -> datetime | None:
+    """A "plan:" token's time, or None when it doesn't read."""
+    clock = PLAN_DEFAULT
+    if at is not None:
+        clock = _clock(at)
+        if clock is None:
+            return None
+    today = local_now.date()
+    if day == "today":
+        d = today
+    elif day in ("tomorrow", "tmrw", "tmr"):
+        d = today + timedelta(days=1)
+    elif day in WEEKDAYS:
+        d = today + timedelta(days=(WEEKDAYS[day] - today.weekday()) % 7)
+        if datetime.combine(d, clock, tzinfo=tz) <= local_now:
+            d += timedelta(days=7)
+    elif m := ISO_DATE.match(day):
+        try:
+            d = datetime(int(m[1]), int(m[2]), int(m[3])).date()
+        except ValueError:
+            return None
+    elif m := M_D.match(day):
+        try:
+            d = datetime(today.year, int(m[1]), int(m[2])).date()
+        except ValueError:
+            return None
+        if d < today:
+            d = d.replace(year=d.year + 1)
+    else:
+        return None
+    return datetime.combine(d, clock, tzinfo=tz)
 
 
 def _clock(tok: str) -> time | None:
@@ -90,9 +133,15 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
     tz = tz or UTC
     local_now = now.astimezone(tz)
     toks = text.split()
+    first_step = None
+    if ">" in toks:  # "write report fri > open the doc": everything after a lone ">" is the first step, as is
+        cut = toks.index(">")
+        first_step = " ".join(toks[cut + 1:]) or None
+        toks = toks[:cut]
     low = [t.lower().rstrip(",") for t in toks]
     used = [False] * len(toks)
-    out = {"points": None, "penalty": None, "tags": [], "project": None, "section": None, "priority": None}
+    out = {"points": None, "penalty": None, "tags": [], "project": None, "section": None, "priority": None,
+           "effort": None, "dread": None, "firstStep": first_step, "scheduledAt": None}
     clock = date = rel = None
     weekdays: list[int] = []
     rule: str | None = None
@@ -215,6 +264,12 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
             take(i)
             i += 1
             continue
+        if (m := PLAN.match(t.rstrip(",.;"))) and out["scheduledAt"] is None:
+            if (when := _plan(m[1], m[2], local_now, tz)) is not None:
+                out["scheduledAt"] = iso(when.astimezone(UTC))
+                take(i)
+            i += 1
+            continue
         if t in WEEKDAYS or t in ("today", "tomorrow"):
             day_at = i
         if m := PTS.match(t):
@@ -236,6 +291,14 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
             if out["section"] is None:
                 out["section"] = m[1]
                 take(i)
+        elif (m := EFFORT.match(t)) and out["effort"] is None:
+            mins = float(m[1]) * (60 if m[2] == "h" else 1)
+            if 0 < mins <= 10080:
+                out["effort"] = round(mins)
+                take(i)
+        elif (m := DREAD.match(t)) and out["dread"] is None:
+            out["dread"] = int(m[1])
+            take(i)
         elif m := PRIORITY.match(t):
             if out["priority"] is None:
                 out["priority"] = int(m[1])
@@ -340,8 +403,8 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
 
 def task_fields(parsed: dict) -> dict:
     """The parsed fields that `tasks.create` takes, leaving out what the line didn't say."""
-    d = {k: parsed[k] for k in ("title", "points", "penalty", "due", "repeat", "project", "section", "priority")
-         if parsed.get(k) not in (None, "")}
+    d = {k: parsed[k] for k in ("title", "points", "penalty", "due", "repeat", "project", "section", "priority",
+                                "effort", "dread", "firstStep", "scheduledAt") if parsed.get(k) not in (None, "")}
     if parsed.get("tags"):
         d["tags"] = parsed["tags"]
     return d

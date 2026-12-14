@@ -109,6 +109,30 @@ def test_ai_context_is_the_members_own(owner, partner, anthropic):
     assert "PalStuff" in text and "SecretProject" not in text
 
 
+def test_assist_sees_the_calendar_and_points_scale(owner, partner, anthropic):
+    owner.post("/api/tasks", json={"title": "Owner secret chore", "points": 99})
+    partner.post("/api/tasks", json={"title": "Wash the car", "points": 12.5, "effort": 45})
+    partner.post("/api/tasks", json={"title": "Do the taxes", "points": 60, "due": "2030-01-01T00:00:00Z"})
+    assert partner.patch("/api/goals", json={"daysOff": ["sun"]}).status_code == 200
+    owner.patch("/api/ai", json={"key": KEY})
+    text = partner.post("/api/ai/assist", json={"text": "walk", "preview": True}).json()["request"]["body"][
+        "messages"][0]["content"]
+    assert "- Wash the car: 12.5p, ~45m" in text and "- Do the taxes: 60p" in text
+    assert "Owner secret chore" not in text and "99p" not in text
+    assert "lowest 12.5" in text and "highest 60" in text
+    assert "(today)" in text and "(tomorrow)" in text and "Sun" in text and "DAY OFF" in text
+    assert text.count(" due, ") == ai.CALENDAR_DAYS
+
+
+def test_assist_lines_carry_planned_dates_and_points(keyed, anthropic):
+    anthropic.reply = {"tasks": [{"line": "File taxes 2030-04-15 plan:2030-04-10@2pm 60p ~2h"}], "note": ""}
+    p = keyed.post("/api/ai/assist", json={"text": "taxes"}).json()["proposals"][0]
+    assert p["becomes"] == "task" and p["parsed"]["title"] == "File taxes" and p["parsed"]["effort"] == 120
+    assert p["parsed"]["scheduledAt"] and p["parsed"]["due"] and p["parsed"]["scheduledAt"] < p["parsed"]["due"]
+    t = keyed.post("/api/capture", json={"text": p["line"]}).json()["task"]
+    assert t["scheduledAt"] == p["parsed"]["scheduledAt"] and t["points"] == 60
+
+
 def test_preview_body_equals_the_body_sent(keyed, anthropic):
     keyed.post("/api/tasks", json={"title": "Report", "points": 5, "project": "Work", "tags": ["errand"]})
     for model in ("claude-haiku-5-5", "claude-opus-5-5"):
@@ -158,13 +182,30 @@ def test_assist_proposals_are_read_by_quick(keyed, anthropic, store):
 
 @pytest.mark.parametrize("reply", [
     "not json at all", "[1, 2]", {"tasks": "Call mom"}, {"tasks": [{"title": "x"}], "note": ""},
-    {"tasks": [{"line": 5}], "note": ""}, {"tasks": [{"line": "x"}] * 21, "note": ""}, {"tasks": [], "note": 3},
+    {"tasks": [{"line": 5}], "note": ""}, {"tasks": [{"line": "x"}] * (ai.MAX_PROPOSALS + 1), "note": ""}, {"tasks": [], "note": 3},
 ])
 def test_malformed_assist_answers_are_refused(keyed, anthropic, reply):
     anthropic.reply = reply
     r = keyed.post("/api/ai/assist", json={"text": "stuff"})
     assert r.status_code == 502 and "nothing was used" in r.json()["detail"]
     assert keyed.get("/api/tasks").json() == [] and keyed.get("/api/capture").json() == []
+
+
+def test_assist_takes_a_long_rant(keyed, anthropic):
+    rant = "ugh so much to do, " * 2000 + "call the dentist tomorrow"  # ~40k characters, sent whole
+    anthropic.reply = {"tasks": [{"line": f"Task {i}"} for i in range(60)], "note": ""}
+    r = keyed.post("/api/ai/assist", json={"text": rant})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["proposals"]) == 60
+    sent = json.loads(anthropic.calls[-1].content)
+    assert rant in sent["messages"][0]["content"] and sent["max_tokens"] == ai.ASSIST_MAX_TOKENS
+
+
+def test_text_past_the_context_window_is_explained(keyed, anthropic):
+    anthropic.response = httpx.Response(400, json={"type": "error", "error": {
+        "type": "invalid_request_error", "message": "prompt is too long: 300000 tokens > 200000 maximum"}})
+    r = keyed.post("/api/ai/assist", json={"text": "x"})
+    assert r.status_code == 413 and "Split it" in r.json()["detail"]
 
 
 def test_refusal_and_truncation(keyed, anthropic):

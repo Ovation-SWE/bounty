@@ -10,6 +10,7 @@ import { isSelected } from "../lib/select.js";
 import { state } from "../lib/store.js";
 import { dayDiff, fmtDuration, fmtPts, fmtTime, fmtWhen, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
+import { startButton } from "./work.js";
 import { DIFFICULTY, PRIORITY_NAMES, cycler, pointsDown, pointsUp, priorityDown, priorityUp, settle } from "./pickers.js";
 
 /** `when`: "time" shows only the clock time (a list already grouped by day), "full" the day and time.
@@ -27,6 +28,7 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     project && t.project ? h("span", { class: "proj" }, sr("project "), t.project) : null,
     ...t.tags.map((x) => h("span", { class: "tag" }, `#${x}`)),
     t.offeredBy ? h("span", {}, `from ${t.offeredBy}`) : null,
+    t.firstStep && t.status === "open" ? h("span", { class: "step" }, sr("first step "), `Next: ${t.firstStep}`) : null,
     t.status === "done" ? h("span", { class: "status done" }, "awaiting review") : null,
     state.pending?.has(t.id) ? h("span", { class: "status done", title: state.pending.get(t.id).summary }, "change waiting for reviewer") : null,
     t.status === "rejected" ? h("span", { class: "status rejected" }, "rejected") : null,
@@ -46,7 +48,7 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     h("span", { class: "title" }, t.title), meta.childElementCount ? [sr(", "), meta] : null,
     isSelected(t.id) ? h("span", { class: "sr-only sel-note" }, ", selected") : null);
   const li = h("li", { class: `task ${t.status}${t.overdue ? " overdue" : ""}${isSelected(t.id) ? " selected" : ""}`, id: `task-${t.id}`, dataset: { id: t.id } },
-    fold, check, body, ...(checkable ? cyclers(t, check) : [h("span", { class: "reward" }, fmtPts(t.points), sr(" points"))]));
+    fold, check, body, checkable && t.firstStep ? startButton(t) : null, ...(checkable ? cyclers(t, check) : [h("span", { class: "reward" }, fmtPts(t.points), sr(" points"))]));
   if (checkable) swipe(li, t);
   return li;
 }

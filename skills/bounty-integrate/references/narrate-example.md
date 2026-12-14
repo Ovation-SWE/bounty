@@ -62,3 +62,12 @@ async function playFrom(p, offset) {
 - CLI: `narrate bounty [status] | server URL | price MINUTES | pair | unpair`. Pairing waits with `check_deadline()`.
 - README: a "Bounty" section, plus lines in Command line.
 - Tests: a `FakeBounty` httpx MockTransport set through `server.BOUNTY_TRANSPORT`. They cover unconfigured means free, the token stays server-side, proxy spends are idempotent, the 402 gate, the stale-cache refresh, 503 when down, 409 when revoked, and that a new URL forgets the pairing.
+
+## Adopting the allowance and bundles (not built in Narrate yet)
+
+How Narrate would move to allowance first, without breaking members who keep the allowance off:
+
+- **Gate.** `listenGate()` calls `bounty.gate()` instead of `canSpend()`. `allow` false pauses playback with the allowance's `message`. When `paid` is false the meter doesn't charge points; when it's true, the meter charges the usual rate times `priceFactor`.
+- **Usage.** The audio clock that already feeds `meter.tick(seconds)` also calls `bounty.reportUsage(seconds, "listening")`, batched to about once a minute. The proxy gains `GET /api/bounty/allowance` and `POST /api/bounty/usage`, forwarded unchanged; the phone's fetch shim answers them from its cache and queue while offline, like the wallet and spend calls.
+- **Bundles.** A member bundles Narrate's `podcasts` (or `''` for any listening) with a task in Bounty. While a work session on that task runs, `allowance().bundles` lists `{item, session, until}`; Narrate lets that item play even when `gate.allow` is false, reports its usage with `session` (so it doesn't count), and goes back to the normal gate after `until` or when the list no longer has it.
+

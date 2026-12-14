@@ -21,6 +21,17 @@ info:
       Bounty accepts late spends even if they push the balance below zero.
     - Authenticate with `Authorization: Bearer <token>`. You get the token by pairing.
 
+    **Allowance first.** A member can turn on a daily allowance: minutes a day across all their
+    paired apps, set by how tight their deadlines are. With it on:
+    - Check `GET /api/v1/allowance` and obey `gate.allow`. When `gate.paid` is true, the time is
+      bought with points: charge your own price (times `priceFactor`) with `spend`.
+    - Report every minute of real use with `POST /api/v1/usage` (always accepted, idempotent on
+      `idem_key`; queue it offline and send it later with `at`).
+    - Cache the answer until `validUntil` (the member's next midnight). Offline, subtract your own
+      unsent usage from `remainingMin`.
+    - The wallet's `canSpend` follows the same gate, so apps that only read the wallet obey it too.
+    With the allowance off, `gate` is the wallet rule (`allow` = balance > 0, `paid` = true).
+
     The API is additive. New fields can appear in responses, so ignore what you don't know.
 servers:
   - url: http://127.0.0.1:8777
@@ -37,7 +48,7 @@ components:
       required: [balance, canSpend, asOf]
       properties:
         balance: {type: number, description: "Points, 2 decimal places. May be negative (debt)."}
-        canSpend: {type: boolean, description: "balance > 0. When false, paid usage must stop."}
+        canSpend: {type: boolean, description: "balance > 0. When false, paid usage must stop. With the member's allowance on, it follows the allowance gate instead (see Allowance.gate)."}
         pending: {type: number, description: "Points from tasks still awaiting review by the member's reviewer (already in balance)."}
         asOf: {type: string, format: date-time}
     Spend:
@@ -49,6 +60,45 @@ components:
         idem_key: {type: string, description: "Unique per spend within this app. Repeats are ignored."}
         at: {type: string, format: date-time, description: "When it happened (default: now)."}
         device: {type: string, maxLength: 100}
+    Gate:
+      type: object
+      required: [allow, reason, paid]
+      properties:
+        allow: {type: boolean, description: "May usage start or continue now?"}
+        reason: {type: string, enum: [allowance, points, noPoints, allowanceUsed, debt]}
+        paid: {type: boolean, description: "This usage is bought with points: charge your price (times priceFactor) with spend."}
+    Allowance:
+      type: object
+      required: [enabled, day, budgetMin, usedMin, remainingMin, band, message, validUntil, gate]
+      properties:
+        enabled: {type: boolean, description: "false: the member hasn't turned the allowance on; gate is the wallet rule."}
+        day: {type: string, format: date, description: "The member's local day."}
+        budgetMin: {type: integer, description: "Today's minutes, including any given back for work done today."}
+        usedMin: {type: integer}
+        remainingMin: {type: integer, minimum: 0}
+        band: {type: string, enum: [open, tight, floor]}
+        message: {type: string, description: "Short and generic, safe to show. Never names the member's tasks."}
+        validUntil: {type: string, format: date-time, description: "Cache this answer until then. Within a day the budget only rises."}
+        gate: {$ref: "#/components/schemas/Gate"}
+        priceFactor: {type: number, minimum: 1, description: "Present when points may buy time past the allowance. Multiply your own price by it; it rises with pressure."}
+        bundles:
+          type: array
+          description: "Free windows open now (temptation bundles): the member tied this app's item ('' = anything) to a task they're working on. The app may allow that item even when gate.allow is false. Usage reported with that session doesn't count, until the session ends."
+          items:
+            type: object
+            properties:
+              item: {type: string}
+              session: {type: string}
+              until: {type: string, format: date-time}
+    Usage:
+      type: object
+      required: [seconds, idem_key]
+      properties:
+        seconds: {type: integer, minimum: 1, maximum: 86400}
+        item: {type: string, maxLength: 200}
+        idem_key: {type: string, description: "Unique per report within this app. Repeats are ignored."}
+        at: {type: string, format: date-time, description: "When it happened (default: now). It counts on the member's local day of `at`."}
+        session: {type: string, maxLength: 100, description: "A bundle's session, from Allowance.bundles: free usage."}
     Error:
       type: object
       properties:
@@ -166,4 +216,41 @@ paths:
                     properties:
                       recorded: {type: integer, description: "New spends in this batch (repeats excluded)."}
         "400": {description: Invalid spend, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {description: Not paired or revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /api/v1/allowance:
+    get:
+      summary: Today's allowance and the gate
+      description: Check `gate.allow` before and during usage. Without the allowance on, `enabled` is false and the gate is the wallet rule.
+      security: [{appToken: []}]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/Allowance"}}}}
+        "401": {description: Not paired or revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /api/v1/usage:
+    post:
+      summary: Report usage
+      description: Always accepted, even past the allowance (usage has already happened). Send one report or `{usage:[...]}`. Returns the fresh allowance.
+      security: [{appToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/Usage"
+                - type: object
+                  required: [usage]
+                  properties:
+                    usage: {type: array, maxItems: 500, items: {$ref: "#/components/schemas/Usage"}}
+      responses:
+        "200":
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Allowance"
+                  - type: object
+                    properties:
+                      recorded: {type: integer, description: "New reports in this batch (repeats excluded)."}
+        "400": {description: Invalid report, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {description: Not paired or revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}

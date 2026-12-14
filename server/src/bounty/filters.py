@@ -19,7 +19,8 @@ A name runs to the next operator; quote it (`@"R&D"`) if it holds one. `*` in a 
     Where                            @project  @@project (and its sub-projects)  project: name  no project
                                      #label  label: name  no labels   /section  section: name  no section
     What                             p1..p4  priority: N  no priority   subtask  has subtasks  recurring  offered
-                                     points > 10 (>, >=, <, <=, =)  penalty > 0
+                                     points > 10 (>, >=, <, <=, =)  penalty > 0  effort > 30 (minutes)  dread >= 4
+                                     has: cue  no cue  has: first step  no first step  no effort
                                      search: words  "words"   (full-text: title, notes and comments)
     Status                           only open tasks, unless a group names one: status: open | done (awaiting
                                      review) | approved | rejected | finished (approved or done) | active | all
@@ -344,6 +345,13 @@ def term(ctx: Ctx, tok: Tok) -> tuple[str, list]:
         "recurring": lambda: ("t.rrule IS NOT NULL", []),
         "repeating": lambda: ("t.rrule IS NOT NULL", []),
         "offered": lambda: ("t.offered_by IS NOT NULL", []),
+        "has: cue": lambda: ("t.cue != ''", []),
+        "has:cue": lambda: ("t.cue != ''", []),
+        "no cue": lambda: ("t.cue = ''", []),
+        "has: first step": lambda: ("t.first_step != ''", []),
+        "has:first step": lambda: ("t.first_step != ''", []),
+        "no first step": lambda: ("t.first_step = ''", []),
+        "no effort": lambda: ("t.effort_min IS NULL", []),
         "all": lambda: ("1", []),
     }
     if low in simple:
@@ -360,6 +368,8 @@ def term(ctx: Ctx, tok: Tok) -> tuple[str, list]:
         return _when(ctx, col, (m[2] or ":").lower(), m[3], pos + s.index(":") + 1)
     if m := re.fullmatch(r"(points|penalty) ?(>=|<=|==|>|<|=|:) ?(\d+(?:\.\d+)?)", low):
         return f"t.{m[1]} {CMP[m[2]]} ?", [round(float(m[3]) * 100)]
+    if m := re.fullmatch(r"(effort|dread) ?(>=|<=|==|>|<|=|:) ?(\d{1,5})", low):
+        return f"t.{'effort_min' if m[1] == 'effort' else 'dread'} {CMP[m[2]]} ?", [int(m[3])]
     if m := re.fullmatch(r"status: ?([a-z]+)", low):
         if m[1] not in STATUSES:
             raise FilterError(f"status is one of: {', '.join(STATUSES)}", pos)

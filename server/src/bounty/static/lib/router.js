@@ -19,6 +19,8 @@ export function parse(hash) {
   if (legacyTask) { open = { task: Number(legacyTask[1]) }; h = "needs"; }
   const taskLink = /^task-(\d+)$/.exec(h); // from a reminder: open the task over the start view
   if (taskLink) { open = { task: Number(taskLink[1]) }; h = ""; }
+  const replanLink = /^replan-(\d+)$/.exec(h); // an overdue notice's Re-plan button
+  if (replanLink) { open = { replan: Number(replanLink[1]) }; h = ""; }
   if (h === "capture") { open = { add: true }; h = ""; }
   const [name, ...rest] = h.split("/");
   const mapped = LEGACY[name];

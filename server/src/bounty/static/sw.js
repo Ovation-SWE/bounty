@@ -1,9 +1,9 @@
 // Bounty service worker: offline app shell and push notifications. The API is never cached.
-const CACHE = "bounty-v14";
+const CACHE = "bounty-v20";
 // The app shell, precached so a repeat visit (or no network) starts instantly. Keep in step with the modules.
 const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capture-queue.js", "/style.css", "/icon.svg",
   "/manifest.webmanifest", "/fonts/jetbrains-mono.woff2",
-  "/components/detail.js", "/components/palette.js", "/components/quickAdd.js", "/components/repeat.js",
+  "/components/detail.js", "/components/palette.js", "/components/quickAdd.js", "/components/quickLine.js", "/components/repeat.js",
   "/components/taskRow.js", "/components/templates.js", "/lib/actions.js", "/lib/api.js", "/lib/capture.js",
   "/lib/prefs.js", "/lib/router.js", "/lib/store.js", "/lib/ui.js",
   "/views/common.js", "/views/lists.js", "/views/needs.js", "/views/points.js",
@@ -13,7 +13,10 @@ const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capt
   "/components/reminders.js",
   "/views/insights.js",
   "/components/layouts.js", "/lib/dnd.js", "/lib/select.js", "/views/filter.js",
-  "/components/pickers.js", "/components/dock.js"];
+  "/components/pickers.js", "/components/dock.js",
+  "/components/replan.js", "/components/comeback.js", "/components/work.js", "/components/avoidance.js",
+  "/views/plan.js", "/views/allowance.js", "/components/bundles.js",
+  "/lib/theme.js", "/views/themes.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -37,7 +40,8 @@ self.addEventListener("fetch", (e) => {
 
 // A reminder carries {task, reminder, actions}: its buttons complete the task or snooze it from the notification.
 // The calls go to /api from this origin with the session cookie, as the page's own do; no token is in the push.
-const ACTIONS = { done: "Complete", snooze10: "Snooze 10 min", snooze60: "Snooze 1 h" };
+// An overdue notice carries a "replan" button instead: it opens the task's re-plan sheet in the app.
+const ACTIONS = { done: "Complete", snooze10: "Snooze 10 min", snooze60: "Snooze 1 h", replan: "Re-plan" };
 
 self.addEventListener("push", (e) => {
   let data = {};
@@ -84,6 +88,7 @@ self.addEventListener("notificationclick", (e) => {
   const d = e.notification.data || {};
   const url = d.url || "/";
   if (!e.action || !ACTIONS[e.action] || !d.task) { e.waitUntil(openApp(url)); return; }
+  if (e.action === "replan") { e.waitUntil(openApp(`/#replan-${d.task}`)); return; }
   e.waitUntil(act(e.action, d).catch((err) => (err.status === 401 ? openApp("/")
     : self.registration.showNotification("Bounty", {
       body: `Couldn't ${e.action === "done" ? "complete" : "snooze"} that: ${err.message}`, icon: "/icon.svg", data: { url },

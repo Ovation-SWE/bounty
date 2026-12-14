@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { Bounty, Meter, MemoryStorage, NotPaired } from "../src/bounty.js";
 
 /** A fake Bounty server implementing /api/v1 the way the real one does. */
-function fakeServer({ balance = 0 } = {}) {
-  const srv = { balance, seen: new Set(), online: true, pairs: new Map(), calls: 0, token: "bty_app_test" };
+function fakeServer({ balance = 0, budget = 0 } = {}) {
+  const srv = { balance, seen: new Set(), online: true, pairs: new Map(), calls: 0, token: "bty_app_test",
+    budget, usedSec: 0, pointsExtend: true, validUntil: "2999-01-01T00:00:00Z" };
   srv.fetch = async (url, init) => {
     srv.calls++;
     if (!srv.online) throw new TypeError("fetch failed");
@@ -21,7 +22,29 @@ function fakeServer({ balance = 0 } = {}) {
         : reply(200, { status: "pending" });
     }
     if (init.headers.Authorization !== `Bearer ${srv.token}`) return reply(401, { detail: "not paired" });
+    const allowance = () => {
+      const enabled = srv.budget > 0;
+      const remainingMin = Math.max(0, srv.budget - Math.floor(srv.usedSec / 60));
+      const gate = !enabled ? { allow: srv.balance > 0, reason: srv.balance > 0 ? "points" : "noPoints", paid: true }
+        : remainingMin > 0 ? { allow: true, reason: "allowance", paid: false }
+          : srv.pointsExtend && srv.balance > 0 ? { allow: true, reason: "points", paid: true }
+            : { allow: false, reason: "allowanceUsed", paid: false };
+      return { enabled, day: "2026-12-11", budgetMin: srv.budget, usedMin: Math.floor(srv.usedSec / 60), remainingMin,
+        band: "open", message: "Open", validUntil: srv.validUntil, gate, bundles: [],
+        ...(srv.pointsExtend ? { priceFactor: 1.5 } : {}) };
+    };
     if (path === "/api/v1/wallet") return reply(200, wallet());
+    if (path === "/api/v1/allowance") return reply(200, allowance());
+    if (path === "/api/v1/usage") {
+      let recorded = 0;
+      for (const u of body.usage) {
+        if (srv.seen.has(u.idem_key)) continue;
+        srv.seen.add(u.idem_key);
+        if (!u.session) srv.usedSec += u.seconds;
+        recorded++;
+      }
+      return reply(200, { ...allowance(), recorded });
+    }
     if (path === "/api/v1/spend") {
       let recorded = 0;
       for (const s of body.spends) {
@@ -152,4 +175,56 @@ test("a proxy's 502-504 counts as offline, and the prefix is used", async () => 
   assert.equal(b._state().queue.length, 1);
   assert.deepEqual(seen, ["/api/bounty/spend"]);
   assert.deepEqual(heads, [undefined]);
+});
+
+test("allowance first: the gate, usage counted once, points past the allowance", async () => {
+  const srv = fakeServer({ balance: 0, budget: 10 });
+  const b = make(srv);
+  let a = await b.allowance();
+  assert.equal(a.remainingMin, 10);
+  assert.deepEqual(await b.gate(), { allow: true, reason: "allowance", paid: false });
+  a = await b.reportUsage(300, "listening", { key: "u1" });
+  assert.equal(a.usedMin, 5);
+  await b.reportUsage(300, "listening", { key: "u1" }); // a retry counts once
+  assert.equal(srv.usedSec, 300);
+  await b.reportUsage(300, "listening");
+  assert.deepEqual(await b.gate(), { allow: false, reason: "allowanceUsed", paid: false });
+  srv.balance = 3;
+  assert.deepEqual(await b.gate(), { allow: true, reason: "points", paid: true });
+});
+
+test("allowance offline: queued usage comes off the cached minutes and is sent once", async () => {
+  const srv = fakeServer({ balance: 0, budget: 10 });
+  const storage = new MemoryStorage();
+  const b = make(srv, storage);
+  await b.allowance();
+  srv.online = false;
+  let a = await b.reportUsage(240, "listening");
+  assert.ok(a.offline);
+  assert.equal(a.remainingMin, 6);
+  assert.equal(a.queuedMin, 4);
+  assert.equal((await b.gate()).allow, true);
+  a = await b.reportUsage(400, "listening");
+  assert.equal(a.remainingMin, 0);
+  assert.deepEqual(await b.gate(), { allow: false, reason: "allowanceUsed", paid: false });
+  srv.online = true;
+  a = await make(srv, storage).allowance();
+  assert.equal(srv.usedSec, 640);
+  assert.equal(a.queuedMin, 0);
+  assert.equal(a.offline, false);
+});
+
+test("allowance past validUntil assumes no minutes; without an allowance the wallet decides", async () => {
+  const srv = fakeServer({ balance: 0, budget: 10 });
+  srv.validUntil = "2000-01-01T00:00:00Z";
+  const b = make(srv);
+  const a = await b.allowance();
+  assert.equal(a.expired, true);
+  assert.equal(a.remainingMin, 0);
+  const off = fakeServer({ balance: 2 });
+  off.online = false;
+  const c = make(off);
+  assert.deepEqual(await c.gate(), { allow: false, reason: "noPoints", paid: true });
+  off.online = true;
+  assert.deepEqual(await make(off).gate(), { allow: true, reason: "points", paid: true });
 });

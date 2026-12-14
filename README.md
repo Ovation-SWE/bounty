@@ -8,10 +8,11 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - **Members, separate wallets:** a household or team shares one server; everyone has their own tasks, apps and points.
 - **Reviewers:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back. One person can review several members.
 - **Offers:** another member, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your reviewer can attach a penalty.
-- **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero.
+- **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero (unless the allowance is on).
+- **Pressure and recovery:** calm overdue notices with a rescue window, a welcome-back screen after time away, five-minute starts, help with tasks that keep slipping, and an optional daily **allowance** of app time that shrinks as deadlines close in. See [Pressure and recovery](#pressure-and-recovery).
 - **Apps own their prices.** Each app decides what costs points and how much. Bounty is the wallet.
 - **Self-hosted:** one small server (Mac or NAS) with SQLite. Other members reach it over Tailscale.
-- **Everywhere:** a web app (installable PWA), an Android app, the `bounty` CLI, and notifications by web push, Android or [ntfy](https://ntfy.sh).
+- **Everywhere:** a web app (installable PWA), an Android app, a Mac app, the `bounty` CLI, and notifications by web push, Android, Mac or [ntfy](https://ntfy.sh).
 
 ## Features
 
@@ -53,8 +54,8 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - JavaScript and Python SDKs, a Claude Code skill that wires Bounty into an app, and an OpenAPI contract.
 
 **Everywhere**
-- A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
-- Notifications by web push, Android and ntfy.
+- A web app (installable PWA), an Android app, a Mac app (menu bar wallet, ⌃⌥B capture), and a `bounty` CLI with `--json` output for every feature.
+- Notifications by web push, Android, Mac and ntfy.
 - Optional AI with your own Claude API key: free text or voice into proposed tasks, and lists asked for in plain English. Off until you add a key, and you see exactly what's sent first.
 
 **Your data**
@@ -64,9 +65,24 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A database backup every day, the newest 14 kept.
 - A calendar feed (ICS URL) of your open tasks for Proton, Google or Apple Calendar, on its own port so it can be public while the rest stays private.
 
+## Pressure and recovery
+
+Built to help you get going again rather than to punish slipping. Everything here is per member and in Settings › Pressure and recovery (`bounty recovery show | set KEY VALUE`).
+
+- **Overdue, calmly.** When a task with a penalty goes overdue you get one quiet notice: "It happens. Re-plan it within 2 hours and there's no penalty." **Re-plan** offers a fresh-start time (this evening, tomorrow morning, the weekend, Monday, the 1st), the smallest next step and a cue. The rescue window (`rescueHours`, default 2) is set by your reviewer if you have one. `bounty replan 12 --to tomorrow --first-step "open the doc"`.
+- **Effort, dread, first step, cue.** `write report ~2h d4 > open the outline` in quick add. The first step shows on the row and in reminders; AI can suggest one.
+- **Five-minute start.** Start 5, 15 or 25 minutes on a task; stopping early is fine. A bar under the header keeps time. `bounty start 12`, `bounty stop`.
+- **Welcome back.** After two days away (`comebackDays`), the app opens with "Welcome back." and two choices: start five minutes on one thing, or a fresh start that moves everything overdue to tomorrow morning. After three days, one gentle note ("Nothing is on fire"), at most three in a row.
+- **Plan the week.** Sunday evening (and the 1st), pick up to three things and say when you'll do each. `bounty week plan 12 15 --cue 12="Tue after lunch"`.
+- **Slipping tasks.** A task snoozed or postponed three times, dreaded and untouched for a week, or a habit missed twice gets a card on Today: make it smaller, split it, start five minutes, or ask your reviewer. **I'm stuck** tells your reviewer without any penalty.
+- **The allowance** (off by default; `bounty recovery set allowanceMode on`). Your apps get minutes a day instead of only points: 120 when things are calm, down to a floor of 20 as deadlines close in, from how much work is due by each deadline against your focus time (`focusMinPerDay`, `workWindow`, days off). It never falls within a day and falls at most a quarter from one day to the next. Work sessions give up to 30 minutes back. Past the allowance, points buy more time at a price that rises with pressure (`pointsExtend`), and debt no longer locks apps (`gateOnDebt` off). Apps see only the minutes and a short note, never your tasks. `bounty allowance explain`, `bounty pause --days 7` (a hard week: the full allowance, up to 14 days in any 30; your reviewer is told).
+- **Temptation bundles.** Tie an app's treat to a task ("podcasts while I clean the kitchen"): it's free, outside the allowance, only while a work session on that task runs. In the task pane, or `bounty bundle add 12 --app Narrate --item podcasts`.
+
+`scripts/pressure_sim.py --member NAME` replays your own history through the model (a table, the largest one-day drops, and an SVG) to tune the constants before you turn the allowance on.
+
 ## Quick capture
 
-Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI. A row of points (1 to 50) under the line writes the points for you.
+Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase counts only when it matches exactly, so everything else stays in the title. Pills under the line show how it will be read (`bounty parse ...` does the same from the CLI); × removes one. Or skip the syntax: the buttons below (Due, Plan, Points, Project, Priority, Labels, Repeat, More) set the same things with a tap and win over the line. Enter adds and the sheet stays open for the next task; Shift+Enter starts a new line, and long text goes to Assist.
 
 | Write | Meaning |
 |---|---|
@@ -79,6 +95,7 @@ Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase c
 | `tonight`, `tomorrow morning` (`afternoon`, `evening`, `night`), `next week`, `this weekend` | 8pm today; 9am, 3pm, 6pm, 8pm on that day; the coming Monday; the coming Saturday |
 | `daily`, `everyday`, `every weekday`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
 | `mon wed fri` | two or more weekdays repeat weekly on those days |
+| `plan:sat`, `plan:tomorrow@2pm`, `plan:2027-01-05@18:30` | planned for: when you mean to do it (9am without a time). Unlike the due time it costs nothing if it slips. |
 
 Times are read in your timezone setting. To keep a line exactly as typed, use `bounty inbox add --literal`.
 
@@ -89,14 +106,16 @@ Times are read in your timezone setting. To keep a line exactly as typed, use `b
 | Web app (desktop) | `q` or `c` opens quick add, `/` or Ctrl/Cmd+K searches, `g t` / `g u` / `g n` go to Today, Upcoming, Needs you. `?` lists them all. |
 | Installed web app | The "Capture" app shortcut opens `/#capture`, and Share > Bounty hands over text where the browser supports share targets. |
 | Android | Share text to **Bounty** from any app, or use the **Capture** launcher shortcut (long-press the icon; drag it out to pin it). No need to open Bounty first. |
+| Mac | Press **⌃⌥B** anywhere for a capture line over whatever app is in front (Enter adds, Esc closes; it shows how the line will be read as you type), or type into the line in the menu bar. |
 | Terminal | `bounty inbox add ...` |
 
 **Offline:** every capture is saved on the device first, with an `idem_key` and the time you typed it, then sent when Bounty is reachable. Retries count once, and "tomorrow" means the day after you typed it, not the day it synced.
 - Web: a queue in the browser, sent on reconnect or every 30 seconds. The page itself loads offline only over https or localhost, because browsers allow service workers only there.
 - Android: a background job that waits for a connection, so it works with the app closed and over plain http. If you're logged out it tells you.
+- Mac: lines wait in `~/Library/Application Support/Bounty/capture-queue.json` and go out on the next check (every minute, on waking from sleep), also over plain http. The menu bar says how many are waiting, and if you need to sign in.
 - CLI: unsent lines wait in `~/.config/bounty/queue.json`. They go out before your next `inbox add`, or with `bounty inbox sync`.
 
-A global shortcut that works outside the browser isn't something a web page can register. Bind `bounty inbox add` in your launcher instead (Raycast, Alfred, a macOS Shortcut).
+A global shortcut that works outside the browser isn't something a web page can register: use the Mac app's ⌃⌥B, or bind `bounty inbox add` in your launcher (Raycast, Alfred, a macOS Shortcut).
 
 ## Your data
 
@@ -159,7 +178,7 @@ bounty settings set calendarUrl https://<machine>.<tailnet>.ts.net:8443
 
 Off until you add a Claude API key (from the Anthropic Console) in Settings › AI, or with `bounty ai key set`. The model runs at Anthropic, not on your server. While AI is off, Bounty never contacts Anthropic and no AI buttons appear.
 
-- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep. Lines with points become tasks; the rest wait in your inbox. Claude never adds points you didn't say.
+- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. There is no length limit: dump everything on your mind and Claude picks out the tasks. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep and adjust their points. Claude sets each task's due date (only for a real deadline), a planned date (spread over your lighter days, never a day off) and points on your own scale: it sees your recent tasks' titles and points, how many tasks are due or planned on each of the next three weeks' days, your days off and goal, and your points earned and spent per day. Lines with points become tasks; the rest wait in your inbox.
 - **Voice:** where the browser can transcribe speech, quick add shows a microphone. The browser does the transcription (Chrome uses Google's servers for it), then the text goes to Assist.
 - **Ask AI:** in search (Cmd/Ctrl+K), type "overdue work tasks" or "everything tagged errand this week" and choose **Ask AI**. Claude turns it into a task query and you see the matches.
 
@@ -199,6 +218,7 @@ The web app works with a keyboard alone and with a screen reader.
 | `sdk/python/` | Python SDK (`bounty-sdk`, needs httpx) |
 | `skills/bounty-integrate/` | Claude Code skill that adds Bounty to any app's source code |
 | `android/` | Android app: the web app, notifications with the app closed, and place reminders |
+| `macos/` | Mac app: the web app in a window, notifications, the wallet in the menu bar, and ⌃⌥B capture |
 | `deploy/` | Dockerfile and docker-compose for a NAS |
 
 ## Run it
@@ -216,11 +236,21 @@ Open it in a browser and create the first account (the admin), or run `uv run bo
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
 - **Android app:** checks every 15 minutes, using your login. Reminders have Complete and Snooze buttons. It also fires place reminders (see [Reminders](#reminders)).
+- **Mac app:** checks every minute while it runs (closing the window leaves it in the menu bar), using your login. Reminders have Complete and Snooze buttons.
 - **From the CLI:** `bounty notify ls` shows your latest notifications; `bounty notify test` sends one.
 
 **Android.** Install `bounty.apk` from the [latest release](https://github.com/Ovation-SWE/bounty/releases/latest) (allow your browser or file manager to install apps when Android asks). It asks for your server's address once. After that it **updates itself**: every push to `main` that changes `android/` builds a new release (`.github/workflows/android.yml`), and the app checks for one every 6 hours and when you open it. It offers the update in a notification and a dialog; **Settings › This device › Check for updates** checks now. The first update asks you to allow installs from Bounty, then shows Android's confirm screen (and maybe a Play Protect prompt: "Install without scanning" is under "More details"). On Android 12 and later, updates after that install without a tap. Bounty restarts after an update; your data lives on your server.
 
 Updates only install over an app signed with the same key. CI signs with the release key in the repository secrets `ANDROID_KEYSTORE_B64` (the keystore, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. To build the same app locally, put that key's details in `android/keystore.properties` (gitignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and run `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`). Without it, local builds are signed with your debug key and can't update a release build, or be updated by one. Back the keystore up: lose it and every phone has to uninstall and reinstall once.
+
+**Mac.** Download `Bounty-mac.zip` from the newest `mac-…` [release](https://github.com/Ovation-SWE/bounty/releases), unzip it and move Bounty to Applications (the first time, right-click › Open), or build it with `macos/scripts/build.sh --install` (needs Xcode or its command line tools; macOS 14 or later), which copies it to /Applications and opens it. Either way it **updates itself when it starts**: every push to `main` that changes `macos/` publishes a release (`.github/workflows/mac.yml`, never marked "latest", which is Android's), and each launch looks for a newer one, checks its checksum and signature, swaps it in and restarts, with "Updating to Bounty 1.N…" at the bottom of the window. While running it checks every 6 hours and gets the next one ready for when you quit. **Bounty › Check for Updates…** (or Settings › Notifications) checks now. To update from somewhere else, `defaults write app.bounty.mac updateManifest https://…/mac-version.json`. On first launch it asks for your server's address (the same one you'd open in a browser, e.g. `http://nas.tailnet.ts.net:8777`), checks that a Bounty answers there, then shows the sign-in page. **Bounty › Change Server…** (or Settings › Notifications › Change server) links it to another one. What it adds to the web app:
+- **Notifications** while the app runs, even with the window closed: the same ones as ntfy and web push, with **Complete**, **Snooze 10 min** and **Snooze 1 h** on reminders. macOS asks once for permission.
+- **The menu bar:** your balance (with points awaiting review), overdue / today / needs-you counts, the daily goal, and a capture line.
+- **⌃⌥B** opens quick capture from any app, and **⌘1** to **⌘5** go to Today, Upcoming, Inbox, Needs you and Points.
+- **Speech to text** with Apple's recognizer, on the Mac where macOS supports the language: the microphone in quick add (shown with AI on, as in a browser) and in the ⌃⌥B line (**⌘D**, always; it stops after a pause and leaves the line for you to check). macOS asks once for the microphone and speech recognition.
+- Exports and attachments download to ~/Downloads; links to other sites open in your browser.
+
+Like the Android app it stores no token: native calls use the window's session cookie, so signing out in the window signs out everything. Builds are signed ad hoc unless you give a signing identity: `BOUNTY_SIGN_IDENTITY` for `build.sh`, or the secrets `MAC_CERT_P12_B64`, `MAC_CERT_PASSWORD` and `MAC_SIGN_IDENTITY` for CI (a Developer ID, or a self-signed code-signing certificate). With one signer, macOS keeps the microphone permission across updates (ad hoc, it asks again after each), and an installed copy accepts only updates signed the same way.
 
 ## The CLI
 
@@ -264,6 +294,13 @@ bounty calendar add --privacy title | ls | set 1 --privacy busy | regenerate 1 |
 bounty comment add 12 "oven too, please" | list 12 | edit 3 "oven too" | rm 3            # yours, or a member's you review
 bounty attach add 12 receipt.pdf | list 12 | get 5 -o receipt.pdf | rm 5 | limit 200      # limit: the admin's, in MB
 bounty activity [--task 12] [--limit 30] [--before ID]                                      # who did what, newest first
+bounty replan 12 [--to tomorrow | --due "+2h"] [--first-step "open the doc"] [--cue "after lunch"]
+bounty start 12 [--minutes 15] | stop | work [--history]                                 # five-minute starts
+bounty comeback show | fresh-start         bounty week show | plan 12 15 --cue 12="Tue after lunch"
+bounty avoidance ls | hide 12              bounty stuck on 12 --note "no idea where to begin" | ls | resolve 3
+bounty allowance show | explain | usage     bounty pause --days 7 | --end
+bounty recovery show | set allowanceMode on
+bounty bundle add 12 --app Narrate --item podcasts | ls 12 | rm 3              # free while you work on #12
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.
@@ -309,9 +346,18 @@ if not bounty.can_spend():
 bounty.spend(5, "export: report.pdf")
 ```
 
+**Allowance first.** When the member has turned the allowance on, gate on it and report usage; points become the price of time past it:
+
+```js
+const g = await bounty.gate();                  // {allow, reason, paid}; without the allowance: the points rule
+if (!g.allow) return showMessage((await bounty.cachedAllowance())?.message ?? "Out of time for today.");
+await bounty.reportUsage(60, "listening");      // every minute of real use; always accepted
+if (g.paid) await bounty.spend(price * (bounty.cachedAllowance()?.priceFactor ?? 1), "listening");
+```
+
 **How the SDK behaves:**
 - **Batched spends.** Spends go out about once a minute, each with an idempotency key, so a retry never double-charges.
-- **Offline.** Spends queue, and the gate uses the last balance minus what's queued. They're sent when the app reconnects.
+- **Offline.** Spends and usage queue, and the gate uses the last allowance (until its `validUntil`) minus queued usage, or the last balance minus queued spends. They're sent when the app reconnects.
 - **Proxy mode.** An app with its own server can keep the token there: `prefix: "/api/yourapp/bounty", auth: false` (see `skills/bounty-integrate/references/api.md`).
 
 ## Develop
@@ -320,5 +366,6 @@ bounty.spend(5, "export: report.pdf")
 cd server && uv run pytest                  # server, ledger, scheduler, CLI
 cd sdk/python && uv run pytest              # SDK against a real in-process server
 cd sdk/js && npm test
+cd macos && swift test                      # Mac app (BOUNTY_TEST_SERVER + BOUNTY_TEST_TOKEN also run it against a server)
 scripts/sync-skill-assets.sh                # after changing an SDK (CI checks with --check)
 ```
