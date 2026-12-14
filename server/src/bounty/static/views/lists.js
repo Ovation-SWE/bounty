@@ -30,6 +30,8 @@ export const browse = {
         linkRow("#anytime", "No date", { ico: "browse", count: c.undated || null }),
         linkRow("#habits", "Habits", { ico: "flame" }),
         linkRow("#insights", "Insights", { ico: "chart" }),
+        state.summary?.allowance ? linkRow("#allowance", "Allowance", { ico: "clock", count: `${state.summary.allowance.remainingMin} min` }) : null,
+        isMine() ? linkRow("#plan", "Plan the week", { ico: "upcoming" }) : null,
         linkRow("#finished", "Finished", { ico: "check" })),
       h("div", { class: "group-head" }, h("h2", { class: "label" }, "Projects"), h("span", { class: "spacer" }),
         h("button", { type: "button", class: "ghost small", onclick: run(() => newProject()) }, icon("plus", "ico sm"), " Project")),

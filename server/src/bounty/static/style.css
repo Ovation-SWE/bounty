@@ -675,20 +675,6 @@ dialog.palette { padding: 0; width: min(640px, calc(100% - 1.5rem)); margin-top:
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
-/* Touch screens: every control is at least 44px tall (the compact sizes above are for a mouse). */
-@media (pointer: coarse) {
-  input, select, textarea, .quick-form input[name=line] { font-size: 16px; } /* iOS zooms into fields under 16px */
-  button.small, .chip, .later-menu button, .seg button, .bulk-bar button, .toast button, .viewing, .wallet,
-  .small-select, .button-link, .side-link, .palette-list li, .cal-num, .group-head button, .goal-mini, .icon-btn, button,
-  .qa-tool, .qa-pill-main, .qa-pill-x, .qa-time, .qa-num, .qa-panel .day-other { min-height: var(--tap); }
-  .icon-btn { width: var(--tap); height: var(--tap); }
-  .wkday span { width: var(--tap); height: var(--tap); }
-  .checkline input, .row > input[type=checkbox] { width: 24px; height: 24px; }
-  .task .fold { width: var(--tap); }
-  .check { width: var(--tap); height: var(--tap); }
-  .task .body { min-height: var(--tap); }
-}
-
 /* task extras: files, comments, activity (components/taskExtras.js) */
 .task-extras { border-top: 1px solid var(--tui-outline-variant); margin-top: var(--tui-gutter-lg); padding-top: var(--tui-gutter-md); }
 .task-extras h3 { font-size: var(--tui-label-sm); margin: var(--tui-gutter-md) 0 var(--tui-gutter-xs); text-transform: uppercase; letter-spacing: .06em;
@@ -854,7 +840,13 @@ body.selecting .main-col { padding-bottom: calc(var(--tabbar) + env(safe-area-in
 .bulk-count { font-weight: 700; white-space: nowrap; padding: 0 var(--tui-gutter-md); align-self: stretch; display: flex; align-items: center;
   background: var(--tui-primary); color: var(--tui-on-primary); }
 @media (min-width: 640px) { .bulk-bar { bottom: calc(var(--statusbar) + var(--tui-gutter-md)); } }
-@media (max-width: 639px) { .bulk-bar .bl { display: none; } .bulk-bar .spacer { display: none; } }
+/* a phone: every action fits without scrolling sideways (the count drops "selected", the icons share the width) */
+@media (max-width: 639px) {
+  .bulk-bar .bl, .bulk-bar .spacer { display: none; }
+  .bulk-bar { overflow-x: visible; }
+  .bulk-bar button { flex: 1 1 0; min-width: 0; padding: 0 2px; }
+  .bulk-count { padding: 0 var(--tui-gutter-sm); }
+}
 dialog.pick .pick-list { list-style: none; padding: 0; margin: 0; max-height: 55vh; overflow-y: auto; }
 dialog.pick .pick-list button { width: 100%; justify-content: flex-start; border: 0; border-bottom: 1px solid var(--tui-outline-variant); }
 
@@ -931,9 +923,10 @@ body { overflow-x: clip; }
   .dock { left: var(--tui-gutter-sm); right: var(--tui-gutter-sm); max-height: 66vh; gap: var(--tui-gutter-xs); padding: var(--tui-gutter-sm); }
   .dock.at-bottom { bottom: calc(var(--tui-gutter-sm) + env(safe-area-inset-bottom)); transform: translateY(12px); }
   .dock.at-top { top: calc(var(--tui-gutter-sm) + env(safe-area-inset-top)); transform: translateY(-12px); }
-  .dock-pad { min-height: 38px; } /* drop targets, not taps: a little shorter so the whole dock fits */
+  .dock.in.at-bottom, .dock.in.at-top { transform: none; } /* the offset above is only where it slides in from */
+  .dock-pad { min-height: 36px; } /* drop targets, not taps: a little shorter so the whole dock fits */
   .dock-row.days { grid-template-columns: repeat(5, 1fr); }
-  .dock-clock .clock-face { width: min(160px, 21vh); }
+  .dock-clock .clock-face { width: min(160px, 17vh); }
 }
 
 /* the clock (a real dial, so the one round thing here) */
@@ -967,10 +960,6 @@ body { overflow-x: clip; }
 .num-exact { width: 6rem; }
 .when-picker > .row { width: 100%; }
 .when-picker > .clock { width: 100%; }
-@media (pointer: coarse) {
-  .prio-btn, .pts-btn { min-height: var(--tap); min-width: 36px; }
-  .day-other, .when-exact, .num-exact { min-height: var(--tap); }
-}
 
 /* the dock's projects: pages of six, turned by holding the ball on an edge */
 .dock-projects { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; gap: var(--tui-gutter-xs); align-items: stretch; }
@@ -998,7 +987,6 @@ body { overflow-x: clip; }
 .task.capture .body { flex: 1 1 60%; }
 .capture-points { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--tui-gutter-xs); }
 .capture-points .pts { width: 6rem; min-height: 28px; padding: 0 var(--tui-gutter-sm); }
-@media (pointer: coarse) { .capture-points .pts { min-height: var(--tap); } }
 
 /* the keybindings dialog's off switch for single-key shortcuts (WCAG 2.1.4) */
 .keys-switch input { width: 16px; height: 16px; flex: none; }
@@ -1023,9 +1011,14 @@ body.selecting .statusbar .m-select { display: inline; }
   margin: var(--tui-gutter-sm) 0; border: 1px solid var(--tui-outline-variant); background: var(--tui-surface-container-low); }
 .notice.calm::before { content: "[info]"; content: "[info]" / ""; color: var(--tui-info); font-weight: 700; }
 .notice.calm p { margin: 0; flex: 1 1 12rem; }
-.replan .chips .chip { display: inline-flex; gap: var(--tui-gutter-xs); align-items: baseline; }
+.replan .chips .chip { display: inline-flex; flex-wrap: wrap; gap: 0 var(--tui-gutter-xs); align-items: center; align-content: center; text-align: left; }
+/* a chosen chip's secondary text keeps the chip's (inverted) colour, so it stays readable */
+.chip.on .muted { color: inherit; }
 .work-bar { display: flex; align-items: center; gap: var(--tui-gutter-sm); padding: var(--tui-gutter-xs) var(--tui-gutter-md); margin: 0 0 var(--tui-gutter-sm);
-  background: var(--tui-surface-container-low); border: 1px solid var(--tui-primary); }
+  background: var(--tui-surface-container-low); border: 1px solid var(--tui-primary);
+  /* the running timer and its Stop stay in view under the header however far the list scrolls */
+  position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: 4; }
+@media (min-width: 640px) { .work-bar { top: calc(var(--top-h) + var(--tui-gutter-xs)); } }
 .work-bar::before { content: "[◐]"; content: "[◐]" / ""; color: var(--tui-primary); }
 .work-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-clock { font-variant-numeric: tabular-nums; font-weight: 700; }
@@ -1089,3 +1082,27 @@ p.lead { font-size: var(--tui-headline-sm); font-weight: 700; margin: var(--tui-
 .tp-primary { background: var(--accent-bg); color: var(--accent-fg); font-weight: 700; }
 .tp-ghost { border: 1px solid var(--line); outline: 2px solid var(--focus); outline-offset: 1px; }
 .theme-report { margin: var(--tui-gutter-xs) 0 0; }
+
+/* Touch screens: every control is at least 44px tall (the compact sizes above are for a mouse). This block stays the
+   last thing in the file, so no rule above can shrink a control back (tests/test_a11y.py checks). */
+@media (pointer: coarse) {
+  input, select, textarea, .quick-form input[name=line] { font-size: 16px; } /* iOS zooms into fields under 16px */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, .query-form input { min-height: var(--tap); }
+  button.small, .chip, .later-menu button, .seg button, .bulk-bar button, .toast button, .viewing, .wallet,
+  .small-select, .button-link, .side-link, .palette-list li, .cal-num, .group-head button, .goal-mini, .icon-btn, button,
+  .qa-tool, .qa-pill-main, .qa-pill-x, .qa-time, .qa-num, .qa-panel .day-other, .day-other, .when-exact, .num-exact,
+  .capture-points .pts, summary { min-height: var(--tap); }
+  summary { display: flex; align-items: center; gap: var(--tui-gutter-xs); }
+  summary::before { content: "▸"; content: "▸" / ""; }
+  details[open] > summary::before { content: "▾"; content: "▾" / ""; }
+  summary::-webkit-details-marker { display: none; }
+  .chip, .seg button, .pick-chips .chip { min-width: 36px; }
+  .icon-btn { width: var(--tap); height: var(--tap); }
+  .top .icon-btn, .top .wallet { flex: none; }
+  .wkday span { width: var(--tap); height: var(--tap); }
+  input[type=checkbox], input[type=radio], .checkline input, .row > input[type=checkbox], .keys-switch input { width: 22px; height: 22px; }
+  .task .fold { width: var(--tap); }
+  .check { width: var(--tap); height: var(--tap); }
+  .task .body { min-height: var(--tap); }
+  .prio-btn, .task .pts-btn { min-height: var(--tap); min-width: 36px; }
+}
