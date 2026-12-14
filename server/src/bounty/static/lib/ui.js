@@ -142,7 +142,7 @@ export function ask({ title, body = "", ok = "OK", danger = false, input = null,
         body ? h("p", { class: "muted" }, body) : null,
         field,
         h("div", { class: "row end" },
-          h("button", { value: "cancel", class: "ghost", formnovalidate: true }, "Cancel"),
+          h("button", { value: "cancel", class: "ghost", formnovalidate: true }, h("span", { class: "kc always", "aria-hidden": "true" }, "[esc] "), "Cancel"),
           h("button", { value: "ok", class: danger ? "danger solid" : "primary" }, ok))));
     dlg.addEventListener("close", () => {
       const yes = dlg.returnValue === "ok";

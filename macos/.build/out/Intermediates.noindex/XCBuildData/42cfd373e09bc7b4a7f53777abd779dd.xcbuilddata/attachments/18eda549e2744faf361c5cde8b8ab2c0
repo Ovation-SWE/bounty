@@ -1,0 +1,119 @@
+{
+  "" : {
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Bounty-primary.dia",
+    "emit-module-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Bounty-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Bounty-primary-emit-module.dia",
+    "pch" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Bounty-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Bounty-primary.swiftdeps"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/API.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/API~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/AppModel.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/AppModel~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/BountyApp.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/BountyApp~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Capture.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Capture~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Notifier.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Notifier~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/QuickCapture.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/QuickCapture~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Server.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Server~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Speech.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Speech~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Updater.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Updater~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Views.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/Views~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/WebView.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/Bounty-p.build/Objects-normal/arm64/WebView~partial.swiftmodule"
+  }
+}

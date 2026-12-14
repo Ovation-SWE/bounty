@@ -1,0 +1,11 @@
+{
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/API.swift" : {
+    "abi-baseline-json" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty.abi.json",
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary.dia",
+    "swiftdoc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty.swiftdoc",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty.swiftmodule",
+    "swiftsourceinfo" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty.swiftsourceinfo"
+  }
+}

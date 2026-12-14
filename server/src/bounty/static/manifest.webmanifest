@@ -5,8 +5,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#14161c",
-  "theme_color": "#14161c",
+  "background_color": "#1e1e2e",
+  "theme_color": "#181825",
   "shortcuts": [
     { "name": "Capture a task", "short_name": "Capture", "url": "/#capture",
       "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

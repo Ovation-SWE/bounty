@@ -15,10 +15,10 @@ import { actions as bulkActions, clearSelection, initSelect, selecting, selected
 import { loadAi } from "./lib/ai.js";
 import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
-import { applyPrefs } from "./lib/prefs.js";
+import { applyPrefs, prefs, setPref } from "./lib/prefs.js";
 import { go, link, parse, register, route, setHashHandler, setRouteHandler, show } from "./lib/router.js";
 import { isMine, onChange, projectTree, refresh, reviewing, setAccount, startPolling, state, view } from "./lib/store.js";
-import { $, fill, fmtPts, h, icon, runToastAction, showModal, toast } from "./lib/ui.js";
+import { $, announce, fill, fmtPts, h, icon, runToastAction, showModal, toast } from "./lib/ui.js";
 import activity from "./views/activity.js";
 import { all, anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import { filter, query, search } from "./views/filter.js";
@@ -136,7 +136,17 @@ function drawChrome() {
     $("#balance").classList.toggle("neg", w.balance <= 0);
     $("#wallet").title = (who ? `${who.name}'s points` : "Your points") + (!w.canSpend ? ": out of points, apps are locked"
       : w.pending ? ` (${fmtPts(w.pending)} awaiting review)` : "");
+    $("#sbBalance").textContent = fmtPts(w.balance);
+    $("#sbWallet").classList.toggle("neg", w.balance <= 0);
+    $("#sbWallet").title = $("#wallet").title;
   }
+  // the status bar's middle cell: what needs attention, in words (never colour alone)
+  const st = [who ? `viewing ${who.name}` : null, w && !w.canSpend ? (w.balance < 0 ? "[debt] apps locked" : "[locked] earn points to unlock apps") : null,
+    w?.pending ? `${fmtPts(w.pending)} pending` : null, c.overdue ? `${c.overdue} overdue` : null,
+    c.needsYou ? `${c.needsYou} needs you` : null].filter(Boolean);
+  $("#sbState").hidden = !st.length;
+  $("#sbState").textContent = st.join(" · ");
+  $("#sbState").classList.toggle("hot", Boolean(c.overdue || (w && !w.canSpend)));
   drawSwitcher();
   $("#bellCount").hidden = !c.needsYou;
   $("#bellCount").textContent = c.needsYou || "";
@@ -166,7 +176,8 @@ $("#viewing").addEventListener("change", async (e) => {
   render(VIEWS[r.name], r.name, r.arg);
 });
 
-$("#sideAdd").append(icon("plus"), h("span", { class: "label" }, "Add task"));
+$("#sideAdd").append(icon("plus"), h("span", { class: "label" }, "Add task", h("span", { class: "kc", "aria-hidden": "true" }, " [q]")));
+$("#helpBtn").addEventListener("click", () => showKeys());
 $("#sideAdd").addEventListener("click", () => openQuickAdd());
 $("#searchBtn").append(icon("search"));
 $("#searchBtn").addEventListener("click", () => openPalette());
@@ -265,9 +276,12 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && detailOpen()) { closeDetail(); return; }
   if (e.key === "Escape" && selecting()) { clearSelection(); return; }
   if (typing || mod) return;
+  // WCAG 2.1.4: single-character shortcuts can be switched off (the Keys dialog); Enter, Esc, Delete and arrows stay.
+  if (e.key.length === 1 && !e.altKey && prefs().singleKeys === false) return;
   if (e.altKey) { taskKeys(e); return; }
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
+    if (["1", "2", "3"].includes(e.key)) { e.preventDefault(); focusPane(Number(e.key)); return; }
     const dest = { t: "today", u: "upcoming", n: "needs", b: "browse", p: "points", s: "settings", i: "inbox", a: "all", h: "habits", f: "finished" }[e.key];
     if (dest) { e.preventDefault(); go(dest); }
     return;
@@ -321,15 +335,36 @@ function moveSelection(step) {
   rows[Math.max(0, Math.min(rows.length - 1, i < 0 ? 0 : i + step))].focus();
 }
 
+// g then 1 / 2 / 3: focus a pane (its title shows the number). The sidebar's current link, the list's focused (or
+// first) task, the open task's first control.
+function focusPane(n) {
+  if (n === 1) {
+    const nav = $("#sideNav");
+    if (nav.offsetParent) (nav.querySelector(".side-link.on") || nav.querySelector(".side-link"))?.focus();
+  } else if (n === 2) {
+    const rows = viewRows();
+    (rows[Math.max(0, viewFocusAt)] || rows[0] || $("#view")).focus();
+  } else if (n === 3 && detailOpen()) {
+    $("#detail").querySelector("textarea, input, button:not(.close), [tabindex]")?.focus();
+  }
+}
+
 function showKeys() {
   const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i / a", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox, All tasks"],
+    ["g then 1 / 2 / 3", "Focus a pane: [1] the sidebar, [2] the list, [3] the open task"],
     ["j / k", "Move between tasks"], ["e or Enter", "Open the task"], ["x", "Select the task (shift-click: a range)"],
-    ["m / d", "Move / reschedule the task or the selection (also on a board or calendar)"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
+    ["m", "Move the task or the selection to a project (also on a board)"], ["d", "Reschedule the task or the selection (also on the calendar)"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
     ["Delete", "Delete the task or the selection"], ["z", "Undo (the action in the last message)"],
     ["Esc", "Close, or clear the selection"], ["[", "Collapse the sidebar"], ["?", "This list"]];
-  const d = h("dialog", { class: "ask", "aria-label": "Keyboard shortcuts" }, h("form", { method: "dialog" }, h("h3", {}, "Keyboard shortcuts"),
+  const single = h("input", { type: "checkbox", checked: prefs().singleKeys !== false });
+  single.addEventListener("change", () => {
+    setPref("singleKeys", single.checked);
+    announce(single.checked ? "Single-key shortcuts on" : "Single-key shortcuts off");
+  });
+  const d = h("dialog", { class: "ask", "aria-label": "Keyboard shortcuts" }, h("form", { method: "dialog" }, h("h3", {}, "Keybindings"),
     h("dl", { class: "facts keys" }, rows.flatMap(([k, v]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, v)])),
-    h("div", { class: "row end" }, h("button", { class: "primary" }, "Done"))));
+    h("label", { class: "keys-switch" }, single, h("span", {}, "Single-key shortcuts (letters, numbers, / and ?). Esc, Enter, Delete and ⌘K always work.")),
+    h("div", { class: "row end" }, h("button", { class: "primary" }, h("span", { class: "kc always", "aria-hidden": "true" }, "[esc] "), "Done"))));
   d.addEventListener("close", () => d.remove());
   showModal(d);
 }
