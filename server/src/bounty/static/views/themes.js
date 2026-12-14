@@ -14,7 +14,7 @@ const MODES = [["system", "Follow system"], ["light", "Light"], ["dark", "Dark"]
 // The variables a swatch needs for one of Bounty's own themes (style.css holds the real ones).
 function bountyVars(dark) {
   const b = BOUNTY[dark ? "dark" : "light"];
-  return { "--bg": b.bg, "--card": b.card, "--accent-bg": b.accent, "--focus": b.focus, "--good": b.good, "--bad": b.bad };
+  return { "--bg": b.bg, "--card": b.card, "--fg": b.fg, "--accent-bg": b.accent, "--focus": b.focus, "--good": b.good, "--bad": b.bad };
 }
 function varsFor(id, p) {
   if (id === "auto") return bountyVars(systemDark());
