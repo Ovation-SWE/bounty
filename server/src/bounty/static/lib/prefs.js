@@ -1,4 +1,5 @@
-// Per-device look: theme, accent, generated themes and density. Kept in localStorage; the page works without it.
+// Per-device look and keys: theme, accent, generated themes, density, and whether single-key shortcuts are on
+// (WCAG 2.1.4). Kept in localStorage; the page works without it.
 //
 // theme: "auto" | "light" | "dark" (style.css's own) | a Catppuccin flavour | "catppuccin" | "custom:<id>".
 // Any theme but Bounty's own is painted as inline variables on <html> (lib/theme.js), and cached under
@@ -8,7 +9,7 @@ import { VARS, followsSystem, themeVars } from "./theme.js";
 
 const KEY = "bountyPrefs";
 export const THEME_CACHE = "bountyTheme";
-const DEFAULTS = { theme: "auto", density: "comfortable", accent: "mauve", customThemes: {} };
+const DEFAULTS = { theme: "auto", density: "comfortable", accent: "mauve", customThemes: {}, singleKeys: true };
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 
 export function prefs() {
@@ -36,6 +37,7 @@ export function applyPrefs(p = prefs()) {
   const scheme = vars ? vars["color-scheme"] : p.theme === "auto" ? null : p.theme;
   if (scheme) root.dataset.theme = scheme; else delete root.dataset.theme;
   root.dataset.density = p.density;
+  if (p.singleKeys === false) root.dataset.keys = "off"; else delete root.dataset.keys;
   try { if (vars) localStorage.setItem(THEME_CACHE, JSON.stringify(vars)); else localStorage.removeItem(THEME_CACHE); } catch { /* private mode */ }
   // the browser's own chrome (the address bar, the installed app's title bar) takes the page colour
   const paper = vars?.["--bg"];

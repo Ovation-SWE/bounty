@@ -35,7 +35,7 @@ export const browse = {
         h("button", { type: "button", class: "ghost small", onclick: run(() => newProject()) }, icon("plus", "ico sm"), " Project")),
       h("nav", { class: "browse", "aria-label": "Projects" }, tree.map(({ project: p, depth }) =>
         h("div", { class: depth ? "tree" : "", style: depth ? `padding-left: ${depth * 1.25}rem` : null },
-          linkRow(link("project", p.name), p.favorite ? `${p.name} ★` : p.name,
+          linkRow(link("project", p.name), p.favorite ? `${p.name} *` : p.name,
             { lead: colorDot(p.color), count: count((t) => t.projectId === p.id) })))),
       labels.length ? h("h2", { class: "label" }, "Labels") : null,
       h("nav", { class: "browse", "aria-label": "Labels" }, labels.map((l) =>
@@ -92,7 +92,7 @@ export const project = {
       h("button", { type: "button", class: "ghost small", onclick: run(() => newProject(p.id)) }, icon("plus", "ico sm"), " Sub-project"),
       h("button", { type: "button", class: "ghost small", "aria-pressed": String(p.favorite), onclick: run(async () => {
         await patch(`/api/projects/${p.id}`, { favorite: !p.favorite }); await changed();
-      }) }, p.favorite ? "★ Favorite" : "☆ Favorite"),
+      }) }, p.favorite ? "[*] Favorite" : "[ ] Favorite"),
       h("button", { type: "button", class: "ghost small", onclick: run(() => editProject(p)) }, "Edit"),
       h("button", { type: "button", class: "ghost small", onclick: () => go("insights", p.name) }, icon("chart", "ico sm"), " Insights"),
       h("span", { class: "spacer" }),
@@ -278,7 +278,7 @@ export const habits = {
           s.daysOff ? h("span", {}, `${s.daysOff} paused (days off)`) : null)),
       h("div", { class: "dots", role: "img", "aria-label": s.outcomes.slice(-10).map((o) => DOT[o][1]).join(", ") || "no results yet" },
         s.outcomes.slice(-10).map((o) => h("span", { class: `dot ${o}`, title: DOT[o][1] }, DOT[o][0]))),
-      h("span", { class: "reward", title: "Current streak" }, s.current ? `🔥${s.current}` : "0"))))
+      h("span", { class: "reward", title: "Current streak" }, s.current ? `*${s.current}` : "0"))))
       : empty("Repeating tasks show their streaks here."),
     ss.length ? h("p", { class: "muted small" }, "● on time · ◐ late · ○ missed · ✕ rejected") : null);
   },

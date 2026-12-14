@@ -81,7 +81,7 @@ function filterView({ saved }) {
         h("span", { class: "spacer" }),
         saved ? h("button", { type: "button", class: "ghost small", "aria-pressed": String(f.favorite),
           onclick: run(async () => { await patch(`/api/filters/${f.id}`, { favorite: !f.favorite }); await changed(); }) },
-        f.favorite ? "★ Favorite" : "☆ Favorite") : null,
+        f.favorite ? "[*] Favorite" : "[ ] Favorite") : null,
         saved ? h("select", { class: "small-select", "aria-label": "Colour", onchange: run(async (e) => {
           await patch(`/api/filters/${f.id}`, { color: e.target.value }); await changed(); }) },
         COLORS.map((c) => h("option", { value: c, selected: c === f.color }, c || "no colour"))) : null,
@@ -141,7 +141,7 @@ export function filterLinks() {
   return [
     h("div", { class: "group-head" }, h("h2", { class: "label" }, "Filters"), h("span", { class: "spacer" }),
       h("a", { class: "ghost small button-link", href: link("query", "") }, icon("plus", "ico sm"), " Filter")),
-    fs.length ? h("nav", { class: "browse", "aria-label": "Filters" }, fs.map((f) => linkRow(link("filter", String(f.id)), f.favorite ? `${f.name} ★` : f.name,
+    fs.length ? h("nav", { class: "browse", "aria-label": "Filters" }, fs.map((f) => linkRow(link("filter", String(f.id)), f.favorite ? `${f.name} *` : f.name,
       { lead: f.color ? colorDot(f.color) : icon("filter") })))
       : h("p", { class: "muted small" }, "Save a query, like “today | overdue”, to come back to it."),
   ];

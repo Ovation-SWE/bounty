@@ -89,7 +89,7 @@ export function refreshDetail() {
 
 function head(label, extra = null) {
   return h("div", { class: "detail-head" },
-    h("span", { class: "muted" }, label), extra, h("span", { class: "spacer" }),
+    h("span", { class: "pane-key", "aria-hidden": "true" }, "[3]-"), h("span", { class: "muted" }, label), extra, h("span", { class: "spacer" }),
     h("button", { type: "button", class: "icon-btn close", "aria-label": "Close", onclick: closeDetail }, icon("close")));
 }
 

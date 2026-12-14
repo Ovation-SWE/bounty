@@ -1,0 +1,4 @@
+module Bounty {
+header "Bounty-Swift.h"
+export *
+}

@@ -1,0 +1,39 @@
+{
+  "" : {
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests-primary.dia",
+    "emit-module-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests-primary-emit-module.dia",
+    "pch" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests-primary.swiftdeps"
+  },
+  "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/DerivedSources/test_entry_point.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/test_entry_point~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Tests/BountyTests/BountyTests.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/BountyTests~partial.swiftmodule"
+  },
+  "/Users/ovation/Projects/bounty/macos/Tests/BountyTests/LiveServerTests.swift" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests.dia",
+    "index-unit-output-path" : "/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests.o",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests.swiftdeps",
+    "swiftmodule" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Debug/BountyTests-p.build/Objects-normal/arm64/LiveServerTests~partial.swiftmodule"
+  }
+}

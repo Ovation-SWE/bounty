@@ -1,0 +1,66 @@
+{
+  "" : {
+    "const-values" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary.swiftconstvalues",
+    "dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary.d",
+    "diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary.dia",
+    "emit-module-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary-emit-module.dia",
+    "pch" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Bounty-primary.swiftdeps"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/API.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/API.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/API.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/API.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/AppModel.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/AppModel.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/AppModel.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/AppModel.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/BountyApp.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/BountyApp.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/BountyApp.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/BountyApp.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Capture.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Capture.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Capture.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Capture.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Notifier.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Notifier.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Notifier.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Notifier.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/QuickCapture.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/QuickCapture.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/QuickCapture.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/QuickCapture.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Server.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Server.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Server.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Server.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Speech.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Speech.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Speech.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Speech.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Updater.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Updater.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Updater.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Updater.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/Views.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Views.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Views.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/Views.o"
+  },
+  "/Users/ovation/Projects/bounty/macos/Sources/Bounty/WebView.swift" : {
+    "index-unit-output-path" : "/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/WebView.o",
+    "llvm-bc" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/WebView.bc",
+    "object" : "/Users/ovation/Projects/bounty/macos/.build/out/Intermediates.noindex/Bounty.build/Release/Bounty-p.build/Objects-normal/x86_64/WebView.o"
+  }
+}

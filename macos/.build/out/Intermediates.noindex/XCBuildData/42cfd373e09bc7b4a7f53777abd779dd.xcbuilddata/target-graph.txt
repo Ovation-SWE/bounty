@@ -1,0 +1,10 @@
+Target dependency graph (4 targets)
+Target 'AllIncludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'BountyTests-product' in project 'Bounty'
+➜ Dependency on target 'BountyTests-product' in project 'Bounty' via transitive dependency through 'BountyTests-test-runner'
+➜ Explicit dependency on target 'Bounty-product' in project 'Bounty'
+Target 'BountyTests-product' in project 'Bounty'
+➜ Explicit dependency on target 'Bounty-product' in project 'Bounty'
+➜ Explicit dependency on target 'Bounty' in project 'Bounty'
+Target 'Bounty' in project 'Bounty' (no dependencies)
+Target 'Bounty-product' in project 'Bounty' (no dependencies)
