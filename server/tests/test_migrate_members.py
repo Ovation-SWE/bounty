@@ -1,5 +1,7 @@
 """Opening a one-owner, one-partner database (schema 2) with the members code loses nothing: the owner becomes the
-admin and keeps every row, and the partner becomes their reviewer."""
+admin and keeps every row, and the partner becomes their reviewer, then (migrations._partners) their accountability
+partner. Nothing waits on the partner any more: a check-off awaiting review counts as finished, and pending change
+requests are cancelled."""
 
 import json
 from datetime import timedelta
@@ -136,21 +138,26 @@ def test_nothing_is_lost(migrated):
     assert migrations.version(store.conn) == migrations.LATEST
     assert store.all("PRAGMA foreign_key_check") == []
     after = snapshot(m["path"])
-    for k in ("balance", "entries", "tasks", "offers", "inbox", "changes", "users", "sessions"):
+    for k in ("balance", "entries", "offers", "inbox", "users", "sessions"):
         assert after[k] == b[k], k  # same ids, same rows; the sessions didn't cascade away when users was rebuilt
+    # the same tasks and requests, with nothing left waiting on anyone
+    assert after["tasks"] == [(*r[:2], "approved" if r[2] == "done" else r[2], *r[3:]) for r in b["tasks"]]
+    assert after["changes"] == [(i, "cancelled" if st == "pending" else st, t) for i, st, t in b["changes"]]
     # every row now belongs to the old owner
     for table in migrations.OWNED:
         assert store.one(f"SELECT COUNT(*) AS n FROM {table} WHERE user_id IS NOT 1")["n"] == 0, table
     assert [(r["id"], r["user_id"]) for r in store.all("SELECT id, user_id FROM pairs ORDER BY id")] == [("p1", 1), ("p2", None)]
 
 
-def test_people_become_an_admin_and_their_reviewer(migrated):
+def test_people_become_an_admin_and_their_partner(migrated):
     owner, partner = migrated["owner"], migrated["partner"]
     me = owner.get("/api/me").json()
     assert me["user"] == {"id": 1, "name": "me", "role": "admin"} and me["isAdmin"] is True
-    assert me["hasPartner"] is True and me["reviewer"] == {"id": 2, "name": "pal"} and me["reviewees"] == []
+    assert me["hasPartner"] is True and me["partner"] == {"id": 2, "name": "pal"} and me["partnerOf"] == []
     pal = partner.get("/api/me").json()
-    assert pal["user"]["role"] == "member" and pal["reviewer"] is None and pal["reviewees"] == [{"id": 1, "name": "me"}]
+    assert pal["user"]["role"] == "member" and pal["partner"] is None and pal["partnerOf"] == [{"id": 1, "name": "me"}]
+    # pal had offered me tasks, so pal is in my contacts
+    assert [c["name"] for c in owner.get("/api/contacts").json()] == ["pal"]
     # passwords still work
     assert migrated["client"].post("/api/login", json={"name": "pal", "password": "partner-pass"}).status_code == 200
 
@@ -158,8 +165,8 @@ def test_people_become_an_admin_and_their_reviewer(migrated):
 def test_wallet_history_tasks_and_streaks_are_the_same(migrated):
     owner, partner, b = migrated["owner"], migrated["partner"], migrated["before"]
     w = owner.get("/api/wallet").json()
-    assert w["balance"] == b["balance"] / 100 and w["pending"] == 40
-    assert partner.get("/api/wallet", params={"member": 1}).json()["balance"] == w["balance"]
+    assert w["balance"] == b["balance"] / 100 and w["pending"] == 0  # the task awaiting review is finished
+    assert partner.get("/api/wallet", params={"member": 1}).status_code == 403
     assert partner.get("/api/wallet").json()["balance"] == 0  # the partner's own, new wallet
     hist = owner.get("/api/ledger").json()
     assert [(e["id"], e["kind"], round(e["points"] * 100)) for e in hist] == [(e[0], e[1], e[2]) for e in reversed(b["entries"])]
@@ -171,19 +178,17 @@ def test_wallet_history_tasks_and_streaks_are_the_same(migrated):
     [s] = owner.get("/api/streaks").json()
     assert s["outcomes"] == ["hit", "hit", "miss", "rejected", "hit"] and (s["current"], s["best"]) == (1, 2)
     assert s["next"]["taskId"] == 6
-    assert partner.get("/api/streaks", params={"member": 1}).json() == [s]
+    assert partner.get("/api/streaks", params={"member": 1}).status_code == 403
 
 
-def test_the_partner_still_reviews_and_decides(migrated):
+def test_nothing_waits_on_the_partner(migrated):
     owner, partner = migrated["owner"], migrated["partner"]
-    q = partner.get("/api/review").json()
-    assert [x["id"] for x in q["tasks"]] == [7] and [c["id"] for c in q["changes"]] == [1]
-    assert partner.get("/api/summary").json()["counts"]["needsYou"] == 2
-    assert owner.post("/api/tasks/7/approve").status_code == 403
-    assert partner.post("/api/tasks/7/approve").json()["wallet"]["pending"] == 0
-    assert partner.post("/api/changes/1/approve").json()["status"] == "approved"
-    assert owner.get("/api/tasks/9").json()["penalty"] == 0
-    assert [c["status"] for c in owner.get("/api/changes", params={"status": ""}).json()] == ["denied", "approved"]
+    assert partner.get("/api/review").status_code == 404
+    assert partner.get("/api/summary").json()["counts"]["needsYou"] == 0
+    assert owner.get("/api/tasks/7").json()["status"] == "approved"
+    assert owner.post("/api/tasks/7/undo").status_code == 200  # the owner's own to undo now
+    assert owner.get("/api/tasks/9").json()["penalty"] == 10  # the pending request was cancelled, not applied
+    assert partner.get("/api/partner/failures").json()["members"][0]["failures"] == []  # none before partners
 
 
 def test_offers_invites_inbox_and_apps_keep_belonging_to_the_owner(migrated):
@@ -192,7 +197,7 @@ def test_offers_invites_inbox_and_apps_keep_belonging_to_the_owner(migrated):
     assert sorted(o["id"] for o in partner.get("/api/offers").json()) == [1, 2]  # the ones the partner sent
     o = owner.post("/api/offers/1/accept").json()
     assert o["task"]["penalty"] == 4 and o["task"]["userId"] == 1
-    assert partner.post("/api/offers/3/withdraw").status_code == 403  # a guest's offer
+    assert partner.post("/api/offers/3/withdraw").status_code == 404  # a guest's offer: not pal's to see
     assert client.get(f"/api/inbox/{tok['invite']}").json() == {"label": "Sam", "owner": "me"}
     assert client.post(f"/api/inbox/{tok['invite']}", json={"name": "Sam", "title": "x", "points": 1}).json()["toUserId"] == 1
     assert [i["label"] for i in owner.get("/api/invites").json()] == ["Gone", "Sam"]
@@ -211,8 +216,7 @@ def test_notifications_and_settings_go_to_the_right_person(migrated):
     assert [n["title"] for n in owner.get("/api/notifications").json()] == ["owner 5", "owner 3", "owner 1"]
     assert [n["title"] for n in partner.get("/api/notifications").json()] == ["partner 4", "partner 2"]
     s = owner.get("/api/settings").json()
-    assert (s["timezone"], s["reminderMinutes"], s["ntfyTopic"], s["ntfyPartnerTopic"]) == \
-        ("America/Denver", 45, "me-topic", "pal-topic")
+    assert (s["timezone"], s["reminderMinutes"], s["ntfyTopic"]) == ("America/Denver", 45, "me-topic")
     assert (s["ntfyServer"], s["publicUrl"]) == ("https://ntfy.example", "http://nas")
     p = partner.get("/api/settings").json()
     assert (p["timezone"], p["reminderMinutes"], p["ntfyTopic"]) == ("America/Denver", None, "pal-topic")

@@ -10,7 +10,7 @@ its SHA-256 is computed, so a large file never sits in memory. The cap is the se
 (default 100, the admin's to change); a bigger upload is refused with 413 as soon as it passes the cap.
 
 Download: only over /api/* with a member's session or user token, and only for someone who can see the task
-(its member and their reviewer). It is always sent as a download (`Content-Disposition: attachment`) with
+(its member). It is always sent as a download (`Content-Disposition: attachment`) with
 `nosniff` and a sandboxing CSP, and with a harmless Content-Type, so an uploaded HTML or SVG file can't run in
 the app's origin.
 """

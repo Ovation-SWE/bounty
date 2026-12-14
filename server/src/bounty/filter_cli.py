@@ -1,7 +1,7 @@
 """`bounty filter`, `bounty search`, `bounty bulk` and `bounty layout`: views and filters from the command line.
 
 Registered by cli.parser() with one call (`add_filter_commands`). Same conventions as cli.py: --json prints one
-document, and a reviewer's --member reads (and, where allowed, acts on) a member's lists.
+document.
 """
 
 import argparse
@@ -138,14 +138,11 @@ def cmd_bulk(args):
     for x in r["results"]:
         if not x["ok"]:
             lines.append(f"#{x['id']:<4} failed: {x['error']}")
-        elif x.get("change"):
-            lines.append(f"#{x['id']:<4} sent to your reviewer: {x['change']['summary']}")
         elif x.get("task"):
             lines.append(fmt_task(x["task"]))
         else:
             lines.append(f"#{x['id']:<4} {'deleted' if x.get('deleted') else 'done'}")
-    summary = f"{r['ok']} of {len(r['results'])} {args.action}" + (f", {r['changes']} waiting for your reviewer"
-                                                                   if r["changes"] else "")
+    summary = f"{r['ok']} of {len(r['results'])} {args.action}"
     out(args, r, "\n".join(lines + [summary]))
 
 

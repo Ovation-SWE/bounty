@@ -224,7 +224,6 @@ label.inline { display: inline-flex; align-items: center; gap: var(--tui-gutter-
 .app:not(:focus-within) .main-col .view-title { color: var(--tui-primary); }
 /* a reviewer's "whose lists" picker; flagged while showing someone else's */
 .viewing { max-width: 12rem; min-height: 32px; padding: 0 var(--tui-gutter-sm); text-overflow: ellipsis; width: auto; }
-.reviewing .viewing { border-color: var(--tui-primary); color: var(--tui-primary); }
 .wallet { display: flex; align-items: baseline; gap: var(--tui-gutter-xs); text-decoration: none; padding: 0 var(--tui-gutter-sm);
   border: 1px solid var(--tui-outline); margin-left: var(--tui-gutter-xs); min-height: 32px; align-items: center; }
 .wallet::before { content: "["; content: "[" / ""; color: var(--tui-on-surface-variant); }
@@ -992,11 +991,9 @@ body { overflow-x: clip; }
 .keys-switch input { width: 16px; height: 16px; flex: none; }
 .keys-switch { display: flex; align-items: center; gap: var(--tui-gutter-sm); border-top: 1px solid var(--tui-outline-variant); padding-top: var(--tui-gutter-md); }
 
-/* status bar mode: NORMAL, SELECT while tasks are selected, REVIEW while showing a member you review */
-.statusbar .m-select, .statusbar .m-review { display: none; }
-body.reviewing .statusbar .m-normal { display: none; }
-body.reviewing .statusbar .m-review { display: inline; }
-body.selecting .statusbar .m-normal, body.selecting .statusbar .m-review { display: none; }
+/* status bar mode: NORMAL, SELECT while tasks are selected */
+.statusbar .m-select { display: none; }
+body.selecting .statusbar .m-normal { display: none; }
 body.selecting .statusbar .m-select { display: inline; }
 /* single-key shortcuts switched off: their hints go too */
 :root[data-keys="off"] .kc:not(.always), :root[data-keys="off"] .keys-hint { display: none !important; }
@@ -1082,6 +1079,12 @@ p.lead { font-size: var(--tui-headline-sm); font-weight: 700; margin: var(--tui-
 .tp-primary { background: var(--accent-bg); color: var(--accent-fg); font-weight: 700; }
 .tp-ghost { border: 1px solid var(--line); outline: 2px solid var(--focus); outline-offset: 1px; }
 .theme-report { margin: var(--tui-gutter-xs) 0 0; }
+
+/* shared projects, the board, focus together */
+.team .chip { display: inline-flex; align-items: center; gap: .25rem; }
+.team .chip .icon-btn { min-height: 0; min-width: 0; padding: 0; }
+label.invite { display: inline-flex; align-items: center; gap: .3rem; }
+.task.post.claimed .title, .task.post.withdrawn .title, .team .task.done .title { color: var(--muted); }
 
 /* Touch screens: every control is at least 44px tall (the compact sizes above are for a mouse). This block stays the
    last thing in the file, so no rule above can shrink a control back (tests/test_a11y.py checks). */

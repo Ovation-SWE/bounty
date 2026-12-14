@@ -3,22 +3,20 @@
 // so it shows once per absence.
 
 import { get, post } from "../lib/api.js";
-import { changed, isMine, state } from "../lib/store.js";
+import { changed } from "../lib/store.js";
 import { h, showModal, toast } from "../lib/ui.js";
 import { startWork } from "./work.js";
 
 /** Read GET /api/comeback, then say "I'm here". Shows the sheet first when it's due. */
 export async function checkComeback() {
-  if (!isMine()) return;
   let r = null;
-  try { r = await get("/api/comeback", { member: null }); } catch { /* offline: no sheet */ }
+  try { r = await get("/api/comeback"); } catch { /* offline: no sheet */ }
   post("/api/active").catch(() => {});
   if (r?.show) await showComeback(r);
 }
 
 export function movedText(m) {
   const bits = [`${m.moved} moved`];
-  if (m.waiting) bits.push(`${m.waiting} waiting for ${state.account.reviewer?.name || "your reviewer"}`);
   if (m.failed) bits.push(`${m.failed} couldn't move`);
   return bits.join(", ") + ".";
 }

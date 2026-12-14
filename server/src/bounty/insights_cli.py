@@ -1,7 +1,7 @@
 """`bounty insights`, `bounty goals` and `bounty daysoff`: insights, goals and days off from the command line.
 
 Registered by cli.parser() with one call (`add_insights_commands`). Same conventions as cli.py: --json prints one
-document, and a reviewer's --member reads a member's insights and goals (only your own can be changed).
+document.
 """
 
 from .cli import CliError, api, find_project, fmt_pts, out
@@ -75,8 +75,6 @@ def cmd_goals_show(args):
 
 
 def _own(args):
-    if args.member:
-        raise CliError("Goals and days off are each member's own: you can read a member's, not change them.")
     return api(args)
 
 
@@ -120,8 +118,7 @@ def cmd_vacation_rm(args):
 
 
 def add_insights_commands(cmd, actions) -> None:
-    c = cmd("insights", cmd_insights, "what you got done: per day and week, points, on time vs late, goals"
-            " (--member: a member you review)")
+    c = cmd("insights", cmd_insights, "what you got done: per day and week, points, on time vs late, goals")
     c.add_argument("--days", type=int, default=7, help="how many days back (1 to 90, default 7)")
     c.add_argument("--project", help="one project's insights instead (name or id)")
     c.add_argument("--no-subprojects", action="store_true", help="with --project: leave its sub-projects out")

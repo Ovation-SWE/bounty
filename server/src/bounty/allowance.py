@@ -181,7 +181,7 @@ def pauses(store: Store, uid: int) -> list[dict]:
 
 def pause(store: Store, user: dict, days: int = 7, note: str = "", when: datetime | None = None) -> dict:
     """Pause from today for `days`: the full allowance, no capacity counted, at most 14 days in any 30. Penalties and
-    the ledger are untouched. The member's reviewer is told."""
+    the ledger are untouched."""
     if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= PAUSE_MAX:
         raise AllowanceError(f"A pause is 1 to {PAUSE_MAX} days.")
     uid = user["id"]
@@ -201,8 +201,6 @@ def pause(store: Store, user: dict, days: int = 7, note: str = "", when: datetim
         cur = store.run("INSERT INTO pauses (user_id, first_day, last_day, note, created) VALUES (?, ?, ?, ?, ?)",
                         uid, first.isoformat(), last.isoformat(), str(note or "")[:200], iso(when))
     today(store, uid, when)  # a paused day is the full allowance, and the budget only rises within a day: at once
-    notify.send(store, members.reviewer_of(store, uid), f"{user['name']} is taking a hard week",
-                f"Paused until {last.isoformat()}. Penalties and points are unchanged.", "/#needs")
     return {**_pause(store.one("SELECT * FROM pauses WHERE id = ?", cur.lastrowid)), "pauses": pauses(store, uid)}
 
 
@@ -389,7 +387,7 @@ def router(store: Store, current_user: Callable, current_app: Callable) -> APIRo
 
     @rt.get("/api/allowance")
     def get_allowance(member: int | None = None, user: dict = Depends(current_user)):
-        """Today's allowance and why: yours, or (reviewer) a member's."""
+        """Today's allowance and why."""
         return state(store, members.target(store, user, member))
 
     @rt.get("/api/allowance/usage")

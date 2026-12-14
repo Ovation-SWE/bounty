@@ -7,16 +7,14 @@ Settings (each member's own, in user_settings; `GET/PUT /api/allowance/settings`
     softFail            true   overdue notices are soft ("It happens. Pick a new time, or make it smaller.") and offer
                                a re-plan button; false keeps the plain "Overdue: <title> / -5 points"
     showPenaltyInNotice true   say the points a penalty cost in that notice
-    rescueHours         2      the rescue window: for N hours after a task's due time, re-planning it isn't easing a
-                               penalty (no change request), and the penalty is charged at due + N instead of at due.
-                               0 turns it off. Only the reviewer sets it when the member has one (it weakens penalties)
+    rescueHours         2      the rescue window: for N hours after a task's due time, re-planning it saves it: the
+                               penalty is charged (and the failure recorded) at due + N instead of at due. 0 turns it off
     comebackDays, nudgeDays, weeklyReviewDay        P2: welcome-back screen, gentle nudge, weekly planning
     allowanceMode ... priceK                         P5: the daily allowance for apps (allowance.py)
 
 The re-plan flow (`POST /api/tasks/{id}/replan`) moves the due time to a fresh-start landmark (this evening, tomorrow
 morning, this weekend, next Monday, the first of next month) or any time, and takes the smallest next step and a cue
-("when and where"). The due time goes through changes.py like any edit: with a reviewer and outside the rescue window,
-moving it later is a change request, and the answer says so.
+("when and where"). The due time goes through edits.py like any edit.
 """
 
 import re
@@ -26,7 +24,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends
 
-from . import changes, members, tasks
+from . import edits, members, tasks
 from .db import Store, iso, now as utcnow, parse_time
 from .tasks import TaskError
 
@@ -101,7 +99,6 @@ SETTINGS: dict[str, tuple[Any, Callable]] = {
     "pointsExtend": (True, _bool),
     "priceK": (1.0, _num(0, 10)),
 }
-REVIEWER_ONLY = {"rescueHours"}  # weakens penalties: the reviewer's to set when there is one
 
 
 def settings(store: Store, user_id: int) -> dict:
@@ -117,7 +114,7 @@ def setting(store: Store, user_id: int, key: str):
 
 
 def update_settings(store: Store, user: dict, data: dict, member: int | None = None) -> dict:
-    """Change your settings, or (as their reviewer, with `member`) a member's rescueHours. null resets a key."""
+    """Change your settings. null resets a key."""
     uid = members.target(store, user, member)
     if not isinstance(data, dict):
         raise SettingError("Send an object of settings.")
@@ -125,10 +122,6 @@ def update_settings(store: Store, user: dict, data: dict, member: int | None = N
     for k, v in data.items():
         if k not in SETTINGS:
             raise SettingError(f"Unknown setting {k!r}.")
-        if uid != user["id"] and k not in REVIEWER_ONLY:
-            raise SettingError(f"{k} is the member's own to set.", 403)
-        if k in REVIEWER_ONLY and uid == user["id"] and members.has_reviewer(store, uid):
-            raise SettingError(f"Your reviewer sets {k}: it changes when penalties are charged.", 403)
         clean[k] = None if v is None else SETTINGS[k][1](v, k)
     s = {**settings(store, uid), **{k: v for k, v in clean.items() if v is not None}}
     if s["allowanceFloorMin"] > s["allowanceDefaultMin"]:
@@ -191,13 +184,12 @@ def replan_options(store: Store, user: dict, task_id: int) -> dict:
     n = rescue_hours(store, r["user_id"])
     return {"task": tasks.to_dict(r), "landmarks": landmarks(tasks.zone(store, r["user_id"])),
             "rescue": in_rescue(store, r), "rescueHours": n,
-            "rescueUntil": iso(parse_time(r["due"]) + timedelta(hours=n)) if r["due"] and n else None,
-            "needsReviewer": changes.gated(store, user, r) and not in_rescue(store, r)}
+            "rescueUntil": iso(parse_time(r["due"]) + timedelta(hours=n)) if r["due"] and n else None}
 
 
 def replan(store: Store, user: dict, task_id: int, data: dict) -> dict:
     """{landmark | due, firstStep?, cue?}: a new time and, if given, the smallest next step and a cue. Returns
-    {task, change, due}; `change` is the request to the reviewer when the new time has to wait for them."""
+    {task, due}."""
     r = tasks.visible(store, user, task_id)
     if r["user_id"] != user["id"]:
         raise TaskError("Only the member whose task it is re-plans it.", 403)
@@ -213,11 +205,10 @@ def replan(store: Store, user: dict, task_id: int, data: dict) -> dict:
         raise TaskError("Say when (landmark or due), or give a first step or a cue.")
     if fields.get("due") and parse_time(tasks._when(fields["due"], "due time")) <= utcnow():
         raise TaskError("Pick a time that hasn't passed yet.")
-    task, change = changes.edit(store, user, task_id, fields)
+    task = edits.edit(store, user, task_id, fields)
     from . import activity
-    activity.record(store, r["user_id"], user["id"], "replanned", task_id, due=task["due"],
-                    waiting=bool(change) or None)
-    return {"task": task, "change": change, "due": fields.get("due")}
+    activity.record(store, r["user_id"], user["id"], "replanned", task_id, due=task["due"])
+    return {"task": task, "due": fields.get("due")}
 
 
 # --- routes ------------------------------------------------------------------------------------------------
@@ -227,21 +218,18 @@ def router(store: Store, current_user: Callable) -> APIRouter:
 
     @rt.get("/api/allowance/settings")
     def get_settings(member: int | None = None, user: dict = Depends(current_user)):
-        """Pressure and recovery settings: yours, or (reviewer) a member's. See recovery.py and allowance.py."""
-        uid = members.target(store, user, member)
-        return {**settings(store, uid), "canSetRescue": uid != user["id"] or not members.has_reviewer(store, uid)}
+        """Your pressure and recovery settings. See recovery.py and allowance.py."""
+        return settings(store, members.target(store, user, member))
 
     @rt.put("/api/allowance/settings")
     def put_settings(data: dict[str, Any] = Body(...), member: int | None = None, user: dict = Depends(current_user)):
-        """Your settings ({key: value}, null resets one); a reviewer sets a member's rescueHours with `member`."""
-        uid = members.target(store, user, member)
+        """Your settings ({key: value}, null resets one)."""
         update_settings(store, user, data, member)
-        return {**settings(store, uid), "canSetRescue": uid != user["id"] or not members.has_reviewer(store, uid)}
+        return settings(store, members.target(store, user, member))
 
     @rt.get("/api/tasks/{task_id}/replan")
     def get_replan(task_id: int, user: dict = Depends(current_user)):
-        """The fresh-start landmarks for this task, whether it's in its rescue window, and whether a later time
-        would wait for the reviewer."""
+        """The fresh-start landmarks for this task, and whether it's in its rescue window."""
         return replan_options(store, user, task_id)
 
     @rt.post("/api/tasks/{task_id}/replan")

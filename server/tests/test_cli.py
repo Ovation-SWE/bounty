@@ -54,7 +54,8 @@ def test_parse_due():
 
 def test_every_command_has_help():
     text = cli.parser().format_help()
-    for c in ("add", "done", "review", "apps", "offers", "invites", "inbox", "parse", "changes", "streaks", "balance", "serve", "members", "reviewer"):
+    for c in ("add", "done", "apps", "offers", "invites", "inbox", "parse", "streaks", "balance", "serve", "members",
+              "partner", "failures", "contacts"):
         assert c in text
 
 
@@ -69,8 +70,8 @@ def test_cli_offers(run, app):
     code, r = run("offers", "accept", str(pending[0]["id"]), "-p", "20")
     assert r["task"]["points"] == 20 and r["task"]["offeredBy"] == "Sam"
     assert run("offers", "ls")[1] == []
-    code, err = run("offers", "send", "x", "-p", "5")
-    assert code == 2 and "who the offer is for" in err["error"]  # nobody else here yet: they add a task
+    code, err = run("offers", "send", "x", "-p", "5", "--to", "nobody")
+    assert code == 2 and "No member called nobody" in err["error"]
     assert run("invites", "revoke", str(inv["id"]))[0] == 0
 
 
@@ -98,27 +99,15 @@ def test_cli_one_line_capture_and_parse(run):
     assert r["points"] == 5 and r["title"] == "walk" and r["due"]
 
 
-def test_cli_changes(run, app, store):
-    from datetime import timedelta
-
-    from bounty.db import iso, now
-
+def test_cli_edits_apply_at_once(run, app, store):
     run("setup", "me")
     code, t = run("add", "Gym", "-p", "20", "--penalty", "10", "--due", "+1d")
     assert code == 0
-    assert run("edit", str(t["id"]), "--penalty", "0")[1]["change"] is None  # no partner yet
-    run("edit", str(t["id"]), "--penalty", "10")
-    TestClient(app).post("/api/login", json={"name": "me", "password": "owner-pass"})
     assert run("partner", "add", "pal")[0] == 0
-    store.run("UPDATE tasks SET created = ? WHERE id = ?", iso(now() - timedelta(hours=1)), t["id"])
-    code, r = run("edit", str(t["id"]), "--penalty", "0")
-    assert r["change"]["summary"] == "penalty 10 → 0"
-    code, d = run("rm", str(t["id"]))
-    assert d["deleted"] is False
-    assert [c["kind"] for c in run("changes", "ls")[1]] == ["delete"]  # it replaced the edit request
-    assert run("changes", "cancel", str(d["change"]["id"]))[1]["status"] == "cancelled"
-    code, err = run("changes", "approve", str(r["change"]["id"]))
-    assert code == 4  # only the partner approves
+    assert run("edit", str(t["id"]), "--penalty", "0")[1]["penalty"] == 0  # a partner has no say
+    assert run("rm", str(t["id"]))[1]["deleted"] is True
+    with pytest.raises(SystemExit):
+        run("changes", "ls")  # gone
 
 
 def test_cli_streaks(run):
@@ -171,7 +160,7 @@ def test_cli_summary(run):
     assert code == 0 and s["counts"]["overdue"] == 1 and "wallet" in s
 
 
-def test_cli_members_reviewers_and_member_flag(run, monkeypatch):
+def test_cli_members_partners_and_contacts(run, monkeypatch, store):
     run("setup", "me")
     monkeypatch.setenv("BOUNTY_PASSWORD", "bob-pass-1")
     code, bob = run("members", "add", "bob")
@@ -179,27 +168,78 @@ def test_cli_members_reviewers_and_member_flag(run, monkeypatch):
     run("members", "add", "temp")
     assert [m["name"] for m in run("members", "ls")[1]] == ["me", "bob", "temp"]
     assert run("members", "rm", "temp")[1]["ok"] is True
-    code, t = run("add", "Gym", "-p", "20")
-    run("done", str(t["id"]))
+    with pytest.raises(SystemExit):
+        run("--member", "me", "ls")  # no such flag any more
 
-    # bob logs in, and once he's my reviewer reads, reviews and fines through --member
-    assert run("login", "bob")[0] == 0
-    assert run("reviewer", "show")[1]["reviewer"] is None
+    # I choose bob as my partner and miss a task; bob hears about it, and sees nothing else of mine
+    assert run("partner", "show")[1]["partner"] is None
+    assert run("partner", "set", "bob")[1]["partner"]["name"] == "bob"
+    code, t = run("add", "Gym", "-p", "20", "--due", "2020-01-01T09:00:00Z")
+    run("add", "Diary", "-p", "5", "--due", "2020-01-01T09:00:00Z", "-t", "private")
+    from bounty import scheduler
+    scheduler.tick(store)
+    assert {f["title"] for f in run("failures")[1]} == {"Gym", "Diary"}
+    run("login", "bob")
+    assert [m["name"] for m in run("partner", "show")[1]["partnerOf"]] == ["me"]
+    feed = run("partner", "failures")[1]
+    assert [f["title"] for f in feed["members"][0]["failures"]] == ["Gym"] and feed["new"] == 1
+    assert run("partner", "failures")[1]["new"] == 0  # marked seen
     assert run("balance")[1]["balance"] == 0  # his own wallet
-    assert run("--member", "me", "ls")[0] == 4  # he doesn't review me yet
+
+    # bob can offer me tasks (he's my partner); I can't offer him any until he adds me
+    code, o = run("offers", "send", "Walk", "-p", "3", "--penalty", "1", "--to", "me")
+    assert code == 0 and o["penalty"] == 1
     monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
     run("login", "me")
-    assert run("reviewer", "set", "bob")[1]["reviewer"]["name"] == "bob"
-    code, t2 = run("add", "Taxes", "-p", "5")
-    run("done", str(t2["id"]))
+    assert run("offers", "send", "Dishes", "-p", "3", "--to", "bob")[0] == 4
+    assert run("offers", "accept", str(o["id"]), "--penalty", "0")[1]["task"]["penalty"] == 0
     monkeypatch.setenv("BOUNTY_PASSWORD", "bob-pass-1")
     run("login", "bob")
-    assert [m["name"] for m in run("reviewer", "show")[1]["reviewees"]] == ["me"]
-    assert [x["title"] for x in run("--member", "me", "ls", "--all")[1]] == ["Taxes", "Gym"]
-    assert [x["title"] for x in run("review", "ls")[1]] == ["Taxes"]
-    assert run("review", "approve", str(t2["id"]))[1]["task"]["status"] == "approved"
-    assert run("--member", "me", "adjust", "--", "-5", "late")[1]["balance"] == 20
-    assert run("--member", "me", "balance")[1]["balance"] == 20 and run("balance")[1]["balance"] == 0
-    code, o = run("offers", "send", "Walk", "-p", "3", "--penalty", "1")  # to the one member he reviews
-    assert code == 0 and o["penalty"] == 1
-    assert run("--member", "nobody", "ls")[0] == 1
+    assert [c["name"] for c in run("contacts", "add", "me")[1]] == ["me"]
+    assert [c["name"] for c in run("contacts", "ls")[1]] == ["me"]
+    monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
+    run("login", "me")
+    assert run("offers", "send", "Dishes", "-p", "3", "--to", "bob")[0] == 0
+    assert run("partner", "clear")[1]["partner"] is None
+
+
+
+def test_cli_working_together(run, monkeypatch):
+    """share, board, offers send --shared, start --together, focus, templates share, postponed."""
+    run("setup", "me")
+    monkeypatch.setenv("BOUNTY_PASSWORD", "sam-pass-1")
+    run("members", "add", "sam")
+    run("projects", "add", "House")
+    people = run("share", "add", "House", "sam")[1]
+    assert [p["name"] for p in people] == ["me", "sam"]
+    assert [p["name"] for p in run("share", "ls")[1]] == ["House"]
+    code, post = run("board", "post", "Bins", "-p", "5", "--project", "House")
+    assert code == 0 and post["project"] == "House"
+    code, o = run("offers", "send", "Fix tap", "-p", "9", "--to", "sam", "--shared", "House")
+    assert code == 0 and o["projectId"] == post["projectId"]
+    run("add", "Strip beds", "-p", "2", "--project", "Reset")
+    run("templates", "save", "Reset", "--project", "Reset")
+    code, t = run("add", "Report", "-p", "3", "--due", "+2h")
+    code, s = run("start", str(t["id"]), "--minutes", "25", "--invite", "sam")
+    assert code == 0 and s["together"]
+    for h in ("+3h", "+4h", "+5h"):
+        run("edit", str(t["id"]), "--due", h)
+    assert [(p["title"], p["count"]) for p in run("postponed")[1]] == [("Report", 3)]
+
+    run("login", "sam")
+    assert run("templates", "share", "Reset", "--to", "me")[0] != 0  # sam has no templates
+    view = run("share", "show", "House")[1]
+    assert [p["title"] for p in view["posts"]] == ["Bins"] and [x["title"] for x in view["offers"]] == ["Fix tap"]
+    assert [p["title"] for p in run("board", "ls")[1]["open"]] == ["Bins"]
+    code, got = run("board", "claim", str(post["id"]))
+    assert code == 0 and got["task"]["projectId"] == post["projectId"]
+    groups = run("focus", "ls")[1]["groups"]
+    assert len(groups) == 1
+    code, j = run("focus", "join", str(groups[0]["id"]), str(got["task"]["id"]))
+    assert code == 0 and [p["name"] for p in j["with"]] == ["me"]
+    left = run("share", "rm", "House")[1]
+    assert [p["name"] for p in left] == ["me"]
+
+    monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
+    run("login", "me")
+    assert run("templates", "share", "Reset", "--to", "sam")[0] != 0  # sam hasn't added me, and left the project

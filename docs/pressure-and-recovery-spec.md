@@ -2,6 +2,8 @@
 
 Status: draft for implementation, written 2026-12-11. Base branch: `todoist-parity` (all ten Todoist-parity phases are on it; not pushed, not merged to `main`).
 
+> **Since 2026-12-12 (branch `group-features`) there are no reviewers.** Read "reviewer" below as the member's accountability partner, who has no powers: edits (re-plans included) apply at once through `edits.py` (`changes.py` is gone), `rescueHours` is the member's own setting, the pause tells nobody, reads are your own data only, and "I'm stuck" notifies the partner, while the member resolves it. A miss past the rescue window is a failure (`failures.py`) the partner hears about unless the task is labelled `private`.
+
 Bounty today enforces behaviour with points: a penalty when a task goes overdue, debt, and every paired app locked at a balance of 0 or below. This spec adds a second mechanism that works on the member's **circumstances** instead of their balance, and it is built for someone whose habit, when something goes wrong, is to dismiss it and stop looking. Points, penalties and the ledger stay, as a lesser feature.
 
 ## 0. How to use this document
@@ -67,8 +69,8 @@ Not verified: the claim that a shrinking limit increases dread is the author's i
 - The ledger is append-only; retryable writes carry `idem_key`. Spends are always accepted. Apps own prices; Bounty never learns what an app sells.
 - `/api/v1` is additive only. App tokens reach only `/api/v1`, user tokens only `/api/*`. Don't raise `API_VERSION` unless unavoidable.
 - Migrations: add a numbered step in `migrations.py`; never edit a shipped step or `db_schema.py`.
-- Every owned row has `user_id`; filter every query by it. A reviewer reads (never writes) a reviewee's data through `members.target` / `can_view`.
-- Easing a penalty (later due time, lower penalty, deleting) goes through `changes.py`. The re-plan flow must use it, never `tasks.update` directly.
+- Every owned row has `user_id`; filter every query by it. Nobody reads another member's data (`members.target` / `can_view`).
+- Every task edit goes through `edits.py` (formerly `changes.py`). The re-plan flow must use it, never `tasks.update` directly.
 - The web app uses `h()` and `textContent`; never `innerHTML` with data. New modules go in `SHELL` in `sw.js` (`tests/test_static.py`), and the cache name is bumped.
 - CLI parity: every new `/api/*` route has a `bounty` command with `--json` (or an entry in `NOT_CLI` with the reason). SDK parity: `sdk/openapi.yaml`, `sdk/js` and `sdk/python` change together with identical semantics, then `scripts/sync-skill-assets.sh`.
 - AI features: raw `httpx` with the `transport` hook, tests mock it, every call supports `preview`, nothing is created without the member's say-so, the key is never returned or logged.

@@ -10,7 +10,7 @@ own refresh) are reads, so they don't count. It is written at most once an hour.
     GET  /api/comeback              {show, daysAway, overdue, open, suggestion, freshStart}; read it before anything
                                     else when the app opens, since opening the app counts as being back
     POST /api/comeback/fresh-start  move every overdue task to the landmark, through bulk.py (each task through
-                                    changes.py: with a reviewer some may wait for them, and the answer says how many)
+                                    edits.py)
     POST /api/active                "I'm here": the welcome-back screen's Not now, and the web app on open
 
 Nudges (scheduler): after `nudgeDays` away, one notification: "Nothing is on fire. One small thing when you're ready:
@@ -28,7 +28,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends
 
-from . import bulk, changes, goals, members, notify, recovery, tasks
+from . import bulk, edits, goals, members, notify, recovery, tasks
 from .db import Store, iso, now as utcnow, parse_time
 from .tasks import TaskError
 
@@ -99,18 +99,16 @@ def comeback(store: Store, user: dict, member: int | None = None, when: datetime
 
 
 def _moved(result: dict) -> dict:
-    waiting = sum(1 for r in result["results"] if r.get("ok") and r.get("change"))
-    return {"moved": result["ok"] - waiting, "waiting": waiting, "failed": result["failed"],
-            "results": result["results"]}
+    return {"moved": result["ok"], "failed": result["failed"], "results": result["results"]}
 
 
 def move_overdue(store: Store, user: dict, to: str, idem_key: str | None = None, when: datetime | None = None) -> dict:
-    """Move every overdue task of the user to `to` (a landmark key or an ISO time), each through changes.py."""
+    """Move every overdue task of the user to `to` (a landmark key or an ISO time), each through edits.py."""
     t = when or utcnow()
     at = recovery.landmark(store, user["id"], to, t)["at"] if not any(c.isdigit() for c in to) else to
     ids = _overdue_ids(store, user["id"], t)
     if not ids:
-        return {"moved": 0, "waiting": 0, "failed": 0, "results": [], "to": at}
+        return {"moved": 0, "failed": 0, "results": [], "to": at}
     got = bulk.apply(store, user, {"action": "reschedule", "ids": ids, "due": at,
                                    **({"idem_key": idem_key} if idem_key else {})})
     return {**_moved(got), "to": at}
@@ -211,7 +209,7 @@ def week_plan(store: Store, user: dict, member: int | None = None, when: datetim
 
 def save_week_plan(store: Store, user: dict, data: dict, when: datetime | None = None) -> dict:
     """{taskIds (up to 3), cues: {id: text}, moveOverdueTo: landmark key or ISO time (optional), idem_key}.
-    Each cue is a normal edit (changes.py); the move is bulk.py's reschedule."""
+    Each cue is a normal edit (edits.py); the move is bulk.py's reschedule."""
     ids = data.get("taskIds") or []
     if not isinstance(ids, list) or len(ids) > MAX_FOCUS or not all(isinstance(i, int) and not isinstance(i, bool)
                                                                    for i in ids):
@@ -230,7 +228,7 @@ def save_week_plan(store: Store, user: dict, data: dict, when: datetime | None =
         if r["user_id"] != user["id"] or r["status"] != "open":
             raise TaskError(f"Task #{tid} isn't an open task of yours.", 409)
         if str(cue or "") != r["cue"]:
-            changes.edit(store, user, tid, {"cue": cue})
+            edits.edit(store, user, tid, {"cue": cue})
             edited += 1
     week = plan_week_start(store, user["id"], when)
     store.set_user_setting(user["id"], "weekFocus", {"week": week, "taskIds": ids})
@@ -252,7 +250,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
 
     @rt.post("/api/comeback/fresh-start")
     def post_fresh_start(idem_key: str | None = Body(None, embed=True), user: dict = Depends(current_user)):
-        """Move every overdue task to tomorrow morning. {moved, waiting (for your reviewer), failed, to, results}."""
+        """Move every overdue task to tomorrow morning. {moved, failed, to, results}."""
         return fresh_start(store, user, idem_key)
 
     @rt.post("/api/active")

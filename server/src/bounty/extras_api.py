@@ -1,7 +1,7 @@
 """/api routes for what hangs off a task: comments, attachments, and the activity log.
 
 Mounted with one `include_router` in app.py. Every route takes the people login (`current_user`), so app tokens
-(bty_app_) and invite tokens (bty_inv_) never reach them. Access follows the task: its member and their reviewer.
+(bty_app_) and invite tokens (bty_inv_) never reach them. Access follows the task: only its member.
 """
 
 from collections.abc import Callable
@@ -76,7 +76,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     @r.get("/api/activity")
     def feed(task: int | None = None, limit: int = 50, before: int | None = None, member: int | None = None,
              user: dict = Depends(current_user)):
-        """Your activity (or, as their reviewer, `member`'s), newest first. Page with `before`."""
+        """Your activity, newest first. Page with `before`."""
         if task is not None:
             return activity.for_task(store, user, task, limit, before)
         return activity.feed(store, members.target(store, user, member), None, limit, before)

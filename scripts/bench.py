@@ -5,7 +5,7 @@
 
 Targets (see the plan): API p95 under 50 ms, idle memory under 200 MB, first load under 150 KB gzipped.
 In-process mode seeds ~20k tasks and ~10k ledger entries for the member it times, plus another member with a
-quarter as much (who reviews them), so every query has someone else's rows to skip. Against a live server nothing is written.
+quarter as much (their accountability partner), so every query has someone else's rows to skip. Against a live server nothing is written.
 Run it on the NAS itself for numbers that mean anything.
 """
 
@@ -37,9 +37,8 @@ CALLS = [
     "/api/tasks?status=active&projectId=0",
     "/api/ledger?limit=50",
     "/api/streaks",
-    "/api/changes",
     "/api/offers?status=pending",
-    "/api/review",
+    "/api/partner/failures",
     "/api/insights?days=7",
     "/api/insights?days=30",
     "/api/insights/projects/3",
@@ -59,7 +58,7 @@ TARGET_P95_MS, TARGET_RSS_MB, TARGET_SHELL_KB = 50, 200, 150
 
 
 def seed(store, n_tasks: int) -> None:
-    """Member 1 (timed) gets `n_tasks`; member 2, who reviews member 1, gets a quarter as many."""
+    """Member 1 (timed) gets `n_tasks`; member 2, member 1's partner, gets a quarter as many."""
     rnd = random.Random(7)
     now = datetime.now(UTC)
     statuses = ["open"] * 2 + ["approved"] * 7 + ["rejected"]
@@ -68,7 +67,7 @@ def seed(store, n_tasks: int) -> None:
                   now.isoformat())
         store.run("INSERT INTO users (id, name, role, pw_hash, created) VALUES (2, 'other', 'member', 'x', ?)",
                   now.isoformat())
-        store.run("INSERT INTO reviewers (user_id, reviewer_id, created) VALUES (1, 2, ?)", now.isoformat())
+        store.run("INSERT INTO partners (user_id, partner_id, created) VALUES (1, 2, ?)", now.isoformat())
         tasks, entries = [], []
         for user, n in ((1, n_tasks), (2, n_tasks // 4)):
             for i in range(n):

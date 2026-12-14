@@ -15,8 +15,8 @@ A task without time reminders of its own still gets the member's default "due so
 `reminderMinutes` setting, 60 by default), exactly as before reminders existed. Adding an absolute or relative
 reminder replaces that default for the task; a location reminder doesn't.
 
-A reminder belongs to its task's member (`user_id`). They add, change, snooze and delete it; their reviewer can
-read it. Nobody else sees it.
+A reminder belongs to its task's member (`user_id`). They add, change, snooze and delete it. Nobody
+else sees it.
 """
 
 import math
@@ -190,7 +190,7 @@ def _clean(data: dict, kind: str, task) -> dict:
 
 
 def _own_task(store: Store, user: dict, task_id: int):
-    """The task, if it is the user's own. Their reviewer may read its reminders but not change them."""
+    """The task, if it is the user's own."""
     t = tasks.visible(store, user, task_id)
     if t["user_id"] != user["id"]:
         raise ReminderError("Only the member whose task it is sets its reminders.", 403)
@@ -375,7 +375,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     @rt.get("/api/reminders")
     def list_(kind: str | None = None, all: bool = False, member: int | None = None,
               user: dict = Depends(current_user)):
-        """Your reminders (or, with `member`, those of a member you review), soonest first, with each task's title.
+        """Your reminders, soonest first, with each task's title.
         Only those of open tasks unless `all`. The Android app reads `kind=location` to set its geofences."""
         return list_reminders(store, members.target(store, user, member), kind, all)
 

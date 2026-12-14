@@ -2,9 +2,9 @@
 // time back, the forecast, and the pause. Also the "Pressure and recovery" settings page. Charts are inline SVG
 // with a title, a description and the same numbers as a table, as in Insights.
 
-import { api, del, get, post, scoped } from "../lib/api.js";
+import { api, del, get, post } from "../lib/api.js";
 import { link } from "../lib/router.js";
-import { changed, isMine, reviewing, state } from "../lib/store.js";
+import { changed, state } from "../lib/store.js";
 import { ask, fill, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { startButton } from "../components/work.js";
 
@@ -76,41 +76,40 @@ function sentence(a) {
 }
 
 export default {
-  title: () => (isMine() ? "Allowance" : `${reviewing()?.name || "Member"}'s allowance`),
+  title: () => "Allowance",
   back: () => "#points",
   async render(main) {
     const a = await get("/api/allowance");
-    const mine = isMine();
     if (!a.enabled) {
       fill(main, h("div", { class: "card" }, h("h3", {}, "The allowance is off"),
         h("p", { class: "muted" }, "With it on, your apps get minutes a day instead of only points: the full time when things are calm, "
           + "less as deadlines close in (never below a floor, and never less later in the same day). Work sessions give time back."),
-        mine ? h("button", { type: "button", class: "primary", onclick: run(async () => {
+        h("button", { type: "button", class: "primary", onclick: run(async () => {
           await api("PUT", "/api/allowance/settings", { allowanceMode: true });
           toast("The allowance is on"); await changed();
-        }) }, "Turn it on") : null,
+        }) }, "Turn it on"),
         h("p", {}, h("a", { href: link("settings", "recovery") }, "Pressure and recovery settings"))));
       return;
     }
     const giveBack = a.binding.map((b) => {
       const t = state.tasks.find((x) => x.id === b.taskId) || { id: b.taskId, title: b.title, userId: null };
       return h("li", { class: "row" }, h("a", { class: "grow", href: `#task-${b.taskId}` }, b.title),
-        h("span", { class: "muted small" }, `about ${mins(b.minutes)}`), mine ? startButton(t) : null);
+        h("span", { class: "muted small" }, `about ${mins(b.minutes)}`), startButton(t));
     });
     const pauseCard = h("div", { class: "card" }, h("h3", {}, "A hard week?"),
       a.pausedUntil
         ? h("div", {}, h("p", { class: "muted" }, `Paused until ${a.pausedUntil}.`),
-          mine ? h("button", { type: "button", class: "ghost", onclick: run(async () => {
+          h("button", { type: "button", class: "ghost", onclick: run(async () => {
             await del("/api/pause"); toast("Pause ended"); await changed();
-          }) }, "End the pause") : null)
-        : h("div", {}, h("p", { class: "muted" }, "Pause for up to 14 days (in any 30): the full allowance, and your reviewer is told. "
+          }) }, "End the pause"))
+        : h("div", {}, h("p", { class: "muted" }, "Pause for up to 14 days (in any 30): the full allowance. "
           + "Penalties and points don't change."),
-        mine ? h("button", { type: "button", class: "ghost", onclick: run(async () => {
+        h("button", { type: "button", class: "ghost", onclick: run(async () => {
           const days = await ask({ title: "Pause for how many days?", body: "From today, 1 to 14.", input: "Days", value: "7", ok: "Pause" });
           if (!days) return;
           await post("/api/pause", { days: Number(days) });
           toast("Paused. Take care."); await changed();
-        }) }, "Pause") : null));
+        }) }, "Pause")));
     fill(main,
       h("p", { class: "lead", role: "status" }, `${mins(a.remainingMin)} left today.`),
       todayBar(a),
@@ -158,39 +157,36 @@ const FIELDS = [
 
 export async function recoveryPage(el) {
   const cur = await get("/api/allowance/settings");
-  const mine = isMine();
   const form = h("form", { class: "card fields" });
   for (const [title, fields] of FIELDS) {
     form.append(h("h3", { class: "wide" }, title));
     for (const [key, label, kind] of fields) {
-      const locked = !mine || (key === "rescueHours" && !cur.canSetRescue);
       const input = kind === "bool"
-        ? h("input", { type: "checkbox", name: key, checked: Boolean(cur[key]), disabled: locked })
-        : h("input", { name: key, value: cur[key] ?? "", disabled: locked && !(key === "rescueHours" && cur.canSetRescue),
+        ? h("input", { type: "checkbox", name: key, checked: Boolean(cur[key]) })
+        : h("input", { name: key, value: cur[key] ?? "",
           ...(kind === "text" ? {} : { type: "number", step: kind === "int" ? "1" : "0.05", min: "0" }) });
       form.append(h("label", { class: kind === "bool" ? "field check" : "field" },
-        kind === "bool" ? input : null, h("span", {}, label), kind === "bool" ? null : input,
-        key === "rescueHours" && !cur.canSetRescue ? h("span", { class: "muted small" }, "Your reviewer sets this.") : null));
+        kind === "bool" ? input : null, h("span", {}, label), kind === "bool" ? null : input));
     }
   }
-  if (mine || cur.canSetRescue) form.append(h("div", { class: "row wide" }, h("button", { class: "primary" }, "Save")));
+  form.append(h("div", { class: "row wide" }, h("button", { class: "primary" }, "Save")));
   form.addEventListener("submit", run(async (e) => {
     e?.preventDefault?.();
     const body = {};
     for (const [, fields] of FIELDS) {
       for (const [key, , kind] of fields) {
         const input = form.elements[key];
-        if (!input || input.disabled) continue;
+        if (!input) continue;
         const v = kind === "bool" ? input.checked : kind === "text" ? input.value.trim() : input.value === "" ? null : Number(input.value);
         if (v !== cur[key]) body[key] = v;
       }
     }
     if (!Object.keys(body).length) { toast("Nothing changed"); return; }
-    Object.assign(cur, await api("PUT", scoped("/api/allowance/settings"), body));
+    Object.assign(cur, await api("PUT", "/api/allowance/settings", body));
     toast("Saved");
     await changed();
   }));
   fill(el, h("p", { class: "muted" }, "How Bounty handles slipping and coming back, and the daily app time. "
-    + "Points, penalties and your reviewer work as before."), form,
+    + "Points and penalties work as before."), form,
     h("p", {}, h("a", { href: "#allowance" }, "See today's allowance")));
 }

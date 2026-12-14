@@ -3,7 +3,7 @@
 Productivity (`GET /api/insights`): completions per day (the last `days`) and per week (the last 12), points
 earned, spent and lost to penalties per day and week (the member's own ledger entries), completed on time vs
 late vs missed, completions by project, and goals (goals.progress). Days are the member's own (their timezone).
-    completed  done or approved (awaiting review counts; a rejection takes it back)
+    completed  checked off (approved; `done` rows from before partners count too)
     on time    completed with no penalty charged and not after its due time
     late       completed after its due time or after its penalty was charged
     missed     its penalty was charged (due in the window) and it was never done
@@ -14,8 +14,7 @@ completed and overdue counts, progress (completed / (open + completed)), complet
 burn-down of the last 28 days (tasks still open at the end of each day, and completed that day), each
 direct sub-project's counts, and the project's recent activity.
 
-All counting is SQL aggregation over indexes (migrations._goals_days_off). A reviewer reads a member's insights
-with `member`; a project's insights go to whoever may see its member.
+All counting is SQL aggregation over indexes (migrations._goals_days_off). Each member reads only their own.
 """
 
 from collections.abc import Callable
@@ -181,7 +180,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
 
     @r.get("/api/insights")
     def get_insights(days: int = 7, member: int | None = None, user: dict = Depends(current_user)):
-        """Your productivity (or, as their reviewer, `member`'s) over the last `days` (1 to 90)."""
+        """Your productivity over the last `days` (1 to 90)."""
         return productivity(store, members.target(store, user, member), days)
 
     @r.get("/api/insights/projects/{project_id}")
@@ -191,7 +190,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
 
     @r.get("/api/goals")
     def get_goals(member: int | None = None, user: dict = Depends(current_user)):
-        """Goals, days off, progress and goal streaks: yours, or a member's you review."""
+        """Your goals, days off, progress and goal streaks."""
         return goals.progress(store, members.target(store, user, member))
 
     @r.patch("/api/goals")

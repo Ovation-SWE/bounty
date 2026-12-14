@@ -149,7 +149,7 @@ def test_app_tokens_and_user_tokens_stay_apart(owner, client):
     assert owner.get("/api/v1/allowance").status_code == 401
 
 
-def test_pause_is_the_full_allowance_and_tells_the_reviewer(owner, partner, store):
+def test_pause_is_the_full_allowance_and_stays_private(owner, partner, store):
     on(owner)
     owner.post("/api/tasks", json={"title": "late", "points": 5, "effort": 900, "due": iso(now() - timedelta(hours=1))})
     assert owner.get("/api/allowance").json()["budgetMin"] == 20
@@ -158,7 +158,7 @@ def test_pause_is_the_full_allowance_and_tells_the_reviewer(owner, partner, stor
     st = owner.get("/api/allowance").json()
     assert st["budgetMin"] == 120 and st["pausedUntil"] == r.json()["last"] and st["band"] == "open"
     notes = partner.get("/api/notifications").json()
-    assert any("hard week" in n["title"] for n in (notes["items"] if isinstance(notes, dict) else notes))
+    assert not any("hard week" in n["title"] for n in (notes["items"] if isinstance(notes, dict) else notes))
     assert owner.get("/api/wallet").json()["balance"] == 0
     assert owner.post("/api/pause", json={"days": 3}).status_code == 409  # one at a time
     assert owner.delete("/api/pause").json()["ended"] == 1
@@ -172,10 +172,10 @@ def test_pause_is_the_full_allowance_and_tells_the_reviewer(owner, partner, stor
     assert owner.post("/api/pause", json={"days": 4}).status_code == 200
 
 
-def test_a_reviewer_reads_a_members_allowance(owner, partner):
+def test_nobody_reads_a_members_allowance(owner, partner):
     on(owner)
     me = owner.get("/api/me").json()["user"]["id"]
-    assert partner.get(f"/api/allowance?member={me}").json()["budgetMin"] == 120
+    assert partner.get(f"/api/allowance?member={me}").status_code == 403
     pal = partner.get("/api/me").json()["user"]["id"]
     assert owner.get(f"/api/allowance?member={pal}").status_code == 403
 

@@ -1,7 +1,7 @@
 """Users, passwords and tokens.
 
-Every person is a member with their own tasks and wallet; the first account is the admin. Who reviews whom,
-and who may see what, is in members.py.
+Every person is a member with their own tasks and wallet; the first account is the admin. Accountability
+partners, contacts and who may see what are in members.py.
 
 There are two kinds of bearer token, told apart by prefix:
     bty_usr_...  a person's session (web cookie, CLI): reaches /api/*

@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from bounty import comeback, scheduler
+from bounty import comeback
 from bounty.db import iso, now, parse_time
 
 
@@ -47,23 +47,10 @@ def test_fresh_start_moves_overdue_and_is_idempotent(owner, store):
     for i in range(3):
         owner.post("/api/tasks", json={"title": f"t{i}", "points": 5, "due": iso(now() - timedelta(days=i + 1))})
     r = owner.post("/api/comeback/fresh-start", json={"idem_key": "k1"}).json()
-    assert (r["moved"], r["waiting"], r["failed"]) == (3, 0, 0)
+    assert (r["moved"], r["failed"]) == (3, 0) and "waiting" not in r
     assert owner.get("/api/summary").json()["counts"]["overdue"] == 0
     assert owner.post("/api/comeback/fresh-start", json={"idem_key": "k1"}).json()["moved"] == 0
     assert owner.post("/api/comeback/fresh-start", json={}).json()["moved"] == 0
-
-
-def test_fresh_start_with_a_reviewer_says_what_waits(owner, partner, store):
-    me = owner.get("/api/me").json()["user"]["id"]
-    partner.put(f"/api/allowance/settings?member={me}", json={"rescueHours": 0})
-    owner.post("/api/tasks", json={"title": "charged", "points": 5, "due": iso(now() - timedelta(days=2))})
-    t = owner.post("/api/tasks", json={"title": "fresh", "points": 5, "due": iso(now() - timedelta(minutes=1))}).json()
-    scheduler.tick(store, now() - timedelta(minutes=30))  # nothing is charged yet: both are open and exposed
-    store.run("UPDATE tasks SET created = '2000-01-01T00:00:00+00:00'")
-    store.run("UPDATE tasks SET penalized = 1 WHERE title = 'charged'")
-    r = owner.post("/api/comeback/fresh-start", json={}).json()
-    assert (r["moved"], r["waiting"]) == (1, 1)
-    assert [x for x in r["results"] if x["id"] == t["id"]][0]["change"]
 
 
 def test_nudge_once_per_absence_not_on_days_off(owner, store, ntfy_log):

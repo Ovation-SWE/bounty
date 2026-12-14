@@ -406,8 +406,8 @@ STATUSES = ["active", "open", "done", "approved", "rejected", "archived"]
 
 FILTER_SYSTEM = """You turn a request for a list of tasks into a query for Bounty, a todo app.
 Fields (null when the request doesn't say):
-- status: "active" (open or awaiting review; the default for "my tasks"), "open", "done" (checked off, awaiting
-  review), "approved" (finished), "rejected", "archived". "overdue" means status "open" with dueBefore = now.
+- status: "active" (open; the default for "my tasks"), "open", "approved" (checked off, finished), "done" (old:
+  awaiting review), "rejected" (old), "archived". "overdue" means status "open" with dueBefore = now.
   Use null only for "everything, finished or not".
 - project: one existing project name, exactly as listed below.
 - tag: one existing tag name, exactly as listed below, without #.

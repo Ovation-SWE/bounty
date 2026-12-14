@@ -2,7 +2,7 @@
 // overdue ones a fresh start. Opened from the Sunday-evening (and first-of-the-month) notification, or from Today.
 
 import { get, post } from "../lib/api.js";
-import { changed, isMine } from "../lib/store.js";
+import { changed } from "../lib/store.js";
 import { fill, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { movedText } from "../components/comeback.js";
 import { empty } from "./common.js";
@@ -31,7 +31,6 @@ export default {
     const move = p.overdue ? h("select", { "aria-label": "Move the overdue tasks to" },
       h("option", { value: "" }, `Leave the ${p.overdue} overdue where they are`),
       p.landmarks.map((m) => h("option", { value: m.key }, `Move the ${p.overdue} overdue to ${m.label.toLowerCase()}`))) : null;
-    if (!isMine()) return fill(main, empty("Only the member plans their own week."));
     fill(main,
       h("p", { class: "muted" }, `Week of ${new Date(`${p.week}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. Pick up to ${p.maxFocus}, and say when you'll do each.`),
       p.candidates.length ? list : empty("Nothing open. A quiet week."),

@@ -7,7 +7,6 @@
 import { RESCHEDULE, canCheck, canUndo, complete, reschedule, save, undo } from "../lib/actions.js";
 import { liftFromSwipe } from "../lib/dnd.js";
 import { isSelected } from "../lib/select.js";
-import { state } from "../lib/store.js";
 import { dayDiff, fmtDuration, fmtPts, fmtTime, fmtWhen, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
 import { startButton } from "./work.js";
@@ -29,10 +28,7 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     ...t.tags.map((x) => h("span", { class: "tag" }, `#${x}`)),
     t.offeredBy ? h("span", {}, `from ${t.offeredBy}`) : null,
     t.firstStep && t.status === "open" ? h("span", { class: "step" }, sr("first step "), `Next: ${t.firstStep}`) : null,
-    t.status === "done" ? h("span", { class: "status done" }, "awaiting review") : null,
-    state.pending?.has(t.id) ? h("span", { class: "status done", title: state.pending.get(t.id).summary }, "change waiting for reviewer") : null,
-    t.status === "rejected" ? h("span", { class: "status rejected" }, "rejected") : null,
-    t.status === "approved" && t.reviewedAt && state.hasPartner ? h("span", { class: "status" }, "approved") : null);
+    t.status === "rejected" ? h("span", { class: "status rejected" }, "rejected") : null);
 
   const checkable = canCheck(t), undoable = canUndo(t);
   const check = h("button", {

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from bounty import summary
+from bounty import scheduler, summary
 
 
 def _iso(**kw):
@@ -15,22 +15,25 @@ def test_summary_counts_and_badges(owner, partner, store):
     t = owner.post("/api/tasks", json={"title": "undated", "points": 5}).json()
     owner.post(f"/api/tasks/{t['id']}/done")
     owner.post("/api/capture", json={"text": "think about it"})
-    partner.post("/api/offers", json={"title": "walk", "points": 3})
+    partner.post("/api/offers", json={"title": "walk", "points": 3, "to": "me"})  # pal is my partner: pal may offer
 
     s = owner.get("/api/summary").json()
     c = s["counts"]
-    assert c["open"] == 3 and c["overdue"] == 1 and c["upcoming"] == 1 and c["review"] == 1
+    assert c["open"] == 3 and c["overdue"] == 1 and c["upcoming"] == 1
     assert c["today"] in (1, 0)  # "soon" is today unless the test runs a minute before midnight UTC
     assert c["inbox"] == 1 and c["offers"] == 1 and c["needsYou"] == 2 and c["doneToday"] == 1
-    assert s["wallet"]["balance"] == 5 and s["wallet"]["pending"] == 5
+    assert s["wallet"]["balance"] == 5 and s["wallet"]["pending"] == 0
 
     p = partner.get("/api/summary").json()["counts"]
-    assert p["needsYou"] == 1 and p["inbox"] == 0 and p["offersSent"] == 1 and p["toReview"] == 1
-    assert p["review"] == 0 and p["open"] == 0  # the partner's own lists are empty
-    # a reviewer can look at the member they review: their lists, their wallet; needsYou stays the reviewer's
+    assert p["needsYou"] == 0 and p["inbox"] == 0 and p["offersSent"] == 1 and p["partnerNew"] == 0
+    assert p["open"] == 0  # the partner's own lists are empty
+    # the partner hears about my missed tasks: one new one once the scheduler marks "late" as failed
+    store.run("UPDATE tasks SET due = ? WHERE title = 'late'", _iso(hours=-5))
+    scheduler.tick(store)
+    p = partner.get("/api/summary").json()["counts"]
+    assert p["partnerNew"] == 1 and p["needsYou"] == 1
     me = owner.get("/api/me").json()["user"]["id"]
-    o = partner.get("/api/summary", params={"member": me}).json()
-    assert o["counts"]["open"] == 3 and o["wallet"]["balance"] == 5 and o["counts"]["needsYou"] == 1
+    assert partner.get("/api/summary", params={"member": me}).status_code == 403
 
 
 def test_rev_moves_on_writes_only(owner):

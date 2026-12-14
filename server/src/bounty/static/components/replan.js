@@ -1,7 +1,6 @@
 // The re-plan sheet: a fresh start for a task. A new time (landmarks first: this evening, tomorrow morning, this
 // weekend, next Monday, the first of next month, or any time), then "What's the smallest next step?" and "When and
-// where will you do it?". The new time goes through the normal edit path: with a reviewer it may wait for them, and
-// the sheet says so instead of pretending it's done.
+// where will you do it?". The new time goes through the normal edit path and applies at once.
 
 import { get, post } from "../lib/api.js";
 import { aiCall, aiOn } from "../lib/ai.js";
@@ -44,7 +43,6 @@ export async function openReplan(taskOrId) {
     choices, exactInput,
     h("label", { class: "field" }, h("span", {}, "What's the smallest next step?"), h("div", { class: "row" }, step, suggest)),
     h("label", { class: "field" }, h("span", {}, "When and where will you do it?"), cue),
-    opts.needsReviewer ? h("p", { class: "muted small" }, `A later time goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null,
     status,
     h("div", { class: "row end" },
       h("button", { value: "cancel", class: "ghost", formnovalidate: true }, "Not now"),
@@ -56,8 +54,7 @@ export async function openReplan(taskOrId) {
       const body = { firstStep: step.value, cue: cue.value, ...(exact ? { due: exact } : pick ? { landmark: pick } : {}) };
       try {
         const r = await post(`/api/tasks/${id}/replan`, body);
-        toast(r.change ? `Sent to ${state.account.reviewer?.name || "your reviewer"}: the new time waits for them.`
-          : `Re-planned for ${fmtWhen(r.task.due)}.`);
+        toast(`Re-planned for ${fmtWhen(r.task.due)}.`);
         await changed();
         resolve(r);
       } catch (e) { toast(e.message); resolve(null); }

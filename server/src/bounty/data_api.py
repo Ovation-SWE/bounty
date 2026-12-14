@@ -62,6 +62,11 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     def apply_template(ref: str, user: dict = Depends(data_user), data: dict[str, Any] = Body(default_factory=dict)):
         return templates.apply(store, user, ref, data.get("project"), data.get("idem_key"))
 
+    @r.post("/api/templates/{ref}/share")
+    def share_template(ref: str, user: dict = Depends(data_user), to: int | str = Body(..., embed=True)):
+        """Give a member a copy of your template (someone who added you, or shares a project with you)."""
+        return templates.share(store, user, ref, to)
+
     @r.delete("/api/templates/{ref}")
     def delete_template(ref: str, user: dict = Depends(data_user)):
         return templates.delete(store, user, ref)

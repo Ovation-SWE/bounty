@@ -1,7 +1,7 @@
 """`bounty replan`, `bounty recovery` and the other pressure-and-recovery commands (docs/pressure-and-recovery-spec.md).
 
 Registered by cli.parser() with one call (`add_recovery_commands`). Same conventions as cli.py: --json prints one
-document, and a reviewer's --member reads a member's data (and sets their rescueHours).
+document.
 """
 
 import json
@@ -44,8 +44,6 @@ def cmd_replan(args):
         lines = [fmt_task(r["task"])]
         if r["rescue"]:
             lines.append(f"Re-plan before {fmt_due(r['rescueUntil'])} and there's no penalty.")
-        elif r["needsReviewer"]:
-            lines.append("A later time goes to your reviewer to approve.")
         lines += [f"  --to {m['key']:9} {m['label']}, {fmt_due(m['at'])}" for m in r["landmarks"]]
         out(args, r, "\n".join(lines))
         return
@@ -59,10 +57,7 @@ def cmd_replan(args):
     if args.cue is not None:
         body["cue"] = args.cue
     r = a("POST", f"/api/tasks/{args.id}/replan", json=body)
-    text = fmt_task(r["task"])
-    if r["change"]:
-        text += f"\nThe new time waits for your reviewer: {r['change']['summary']} (change request #{r['change']['id']})"
-    out(args, r, text)
+    out(args, r, fmt_task(r["task"]))
 
 
 def cmd_comeback_show(args):
@@ -80,8 +75,6 @@ def cmd_comeback_show(args):
 
 def _moved_text(m: dict) -> str:
     text = f"{m['moved']} moved"
-    if m["waiting"]:
-        text += f", {m['waiting']} waiting for your reviewer"
     if m["failed"]:
         text += f", {m['failed']} couldn't move"
     return text + (f" (to {fmt_due(m['to'])})." if m.get("to") else ".")
@@ -129,7 +122,10 @@ def fmt_session(w: dict | None) -> str:
 
 
 def cmd_start(args):
-    r = api(args)("POST", f"/api/tasks/{args.id}/start", json={"minutes": args.minutes})
+    body = {"minutes": args.minutes}
+    if args.together or args.invite:
+        body.update(together=True, invite=args.invite or [])
+    r = api(args)("POST", f"/api/tasks/{args.id}/start", json=body)
     out(args, r, ("Already running. " if r.get("alreadyRunning") else "Started. Stopping early is fine. ") + fmt_session(r))
 
 
@@ -171,14 +167,14 @@ def cmd_avoidance_hide(args):
 
 def cmd_stuck_on(args):
     r = api(args)("POST", f"/api/tasks/{args.id}/stuck", json={"note": args.note or ""})
-    out(args, r, "Your reviewer knows. Not late, just stuck: they'll answer in the task's comments.")
+    out(args, r, "Your accountability partner knows. Not late, just stuck. `bounty stuck resolve` when you're moving again.")
 
 
 def cmd_stuck_ls(args):
     r = api(args)("GET", "/api/stuck", params={"all": "true"} if args.all else None)
-    out(args, r, "\n".join(f"#{s['id']} {s['member']} is stuck on #{s['taskId']} {s['title']}"
+    out(args, r, "\n".join(f"#{s['id']} stuck on #{s['taskId']} {s['title']}"
                            + (f": {s['note']}" if s["note"] else "") + (" (resolved)" if s["resolvedAt"] else "")
-                           for s in r) or "Nobody is stuck.")
+                           for s in r) or "Not stuck on anything.")
 
 
 def cmd_stuck_resolve(args):
@@ -271,7 +267,7 @@ def add_recovery_commands(cmd, actions) -> None:
     a.add_argument("--item", help="the app's own name for it (default: anything in the app)")
     act("rm", cmd_bundle_rm, "remove a bundle").add_argument("id", type=int)
     act = actions(cmd("allowance", None, "today's app time, set by how tight your deadlines are"), "action")
-    act("show", cmd_allowance_show, "minutes left today (a reviewer adds --member)")
+    act("show", cmd_allowance_show, "minutes left today")
     act("explain", cmd_allowance_explain, "why: the deadline that binds, its tasks, and the forecast")
     act("usage", cmd_allowance_usage, "what apps reported").add_argument("--day", help="YYYY-MM-DD")
     c = cmd("pause", cmd_pause, "a hard week: the full allowance for up to 14 days in any 30 (without options: list)")
@@ -279,18 +275,20 @@ def add_recovery_commands(cmd, actions) -> None:
     c.add_argument("--note")
     c.add_argument("--end", action="store_true", help="end the pause going on now")
     act = actions(cmd("avoidance", None, "tasks that keep slipping, and the help on offer"), "action")
-    act("ls", cmd_avoidance_ls, "list them (a reviewer adds --member)")
+    act("ls", cmd_avoidance_ls, "list them")
     act("hide", cmd_avoidance_hide, "hide a task's card for 7 days").add_argument("id", type=int)
-    act = actions(cmd("stuck", None, "tell your reviewer you're stuck on a task (no penalty, nothing changes)"), "action")
+    act = actions(cmd("stuck", None, "tell your accountability partner you're stuck on a task (no penalty, nothing changes)"), "action")
     a = act("on", cmd_stuck_on, "say you're stuck on a task")
     a.add_argument("id", type=int)
     a.add_argument("--note")
-    act("ls", cmd_stuck_ls, "stuck signals: yours, and those of the members you review")\
+    act("ls", cmd_stuck_ls, "your stuck signals")\
         .add_argument("--all", action="store_true", help="resolved ones too")
     act("resolve", cmd_stuck_resolve, "mark one answered").add_argument("id", type=int)
     c = cmd("start", cmd_start, "start a short work session on a task (stopping early is fine)")
     c.add_argument("id", type=int)
     c.add_argument("--minutes", type=int, choices=[5, 15, 25], default=5)
+    c.add_argument("--together", action="store_true", help="people you know may see it and join (`bounty focus`)")
+    c.add_argument("--invite", action="append", help="tell this member (repeat it); implies --together")
     cmd("stop", cmd_stop, "end the running work session").add_argument("--outcome", choices=["done", "stopped"])
     cmd("work", cmd_work, "the running work session").add_argument("--history", action="store_true", help="recent sessions")
     act = actions(cmd("comeback", None, "the welcome-back screen after time away, and its fresh start"), "action")
@@ -306,7 +304,7 @@ def add_recovery_commands(cmd, actions) -> None:
     act = actions(cmd("recovery", None, "pressure and recovery settings: soft notices, the rescue window, the "
                                         "welcome-back screen, the allowance"), "action")
     act("show", cmd_recovery_show, "show the settings")
-    a = act("set", cmd_recovery_set, "change one (null resets it); a reviewer sets a member's rescueHours with --member")
+    a = act("set", cmd_recovery_set, "change one (null resets it)")
     a.add_argument("key")
     a.add_argument("value")
     c = cmd("replan", cmd_replan, "give a task a fresh start: a new time, the smallest next step, a cue "

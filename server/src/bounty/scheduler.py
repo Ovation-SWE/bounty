@@ -5,6 +5,9 @@ falls due, with a re-plan button, and its penalty is charged (and a repeat's nex
 if it is still open and not re-planned. With `softFail` the notices say what happened to the task, never to the
 person, and end with one action. Without either setting, the notice is the plain "Overdue: <title> / -5 points".
 
+Marking a task overdue for good records a failure (failures.py), which the member's accountability partner hears
+about unless the task is labelled private.
+
 Each member is handled on their own: a penalty comes out of the task's member's wallet, reminders use that
 member's reminder setting, and repeats follow their timezone. A task's own reminders fire from reminders.py;
 a task without time reminders of its own gets the member's default "due soon" reminder here, as it always did.
@@ -16,7 +19,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from . import backup, changes, comeback, goals, ledger, notify, recovery, reminders, tasks
+from . import backup, comeback, failures, goals, ledger, notify, recovery, reminders, tasks
 from .db import Store, iso, now as utcnow, parse_time, points
 
 log = logging.getLogger("bounty.scheduler")
@@ -54,9 +57,10 @@ def tick(store: Store, now: datetime | None = None) -> dict:
                 ledger.record(store, r["user_id"], "penalty", r["penalty"], raw=True, task_id=r["id"],
                               item=r["title"], note="overdue", idem_key=f"penalty:{r['id']}")
             store.run("UPDATE tasks SET penalized = 1 WHERE id = ?", r["id"])
-            changes.expire_for_task(store, r["id"])
+            failed = failures.record(store, r)
             tasks.spawn_next(store, r)
         charged += 1
+        failures.notify_partner(store, failed)  # the member's partner hears, unless the task is private
         if r["penalty"] > 0:
             if p["softFail"]:
                 cost = f"-{points(r['penalty']):g} points. " if p["showPenaltyInNotice"] else ""

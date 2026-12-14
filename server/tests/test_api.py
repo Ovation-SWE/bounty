@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from bounty import scheduler
 from bounty.db import iso, now, parse_time
-from conftest import pair_app, topic
+from conftest import pair_app, topic, uid
 
 
 def balance(c):
@@ -37,24 +37,20 @@ def test_done_without_partner_pays_and_approves(owner):
     assert owner.post(f"/api/tasks/{t['id']}/undo").json()["wallet"]["balance"] == 0
 
 
-def test_partner_review_flow(owner, partner, ntfy_log, store):
+def test_check_off_pays_at_once_and_the_partner_has_no_say(owner, partner, ntfy_log):
     topic(partner, "pal-topic")
     a = owner.post("/api/tasks", json={"title": "Gym", "points": 40}).json()
     b = owner.post("/api/tasks", json={"title": "Taxes", "points": 100}).json()
-    assert partner.post(f"/api/tasks/{a['id']}/done").status_code == 403
-    owner.post(f"/api/tasks/{a['id']}/done")
+    assert partner.post(f"/api/tasks/{a['id']}/done").status_code == 404
+    assert owner.post(f"/api/tasks/{a['id']}/done").json()["task"]["status"] == "approved"
     owner.post(f"/api/tasks/{b['id']}/done")
     w = owner.get("/api/wallet").json()
-    assert w["balance"] == 140 and w["pending"] == 140  # paid now, reviewable later
-    assert any(n["url"].endswith("/pal-topic") and n["title"] == "Review: Gym" for n in ntfy_log)
-
-    assert owner.post(f"/api/tasks/{a['id']}/approve").status_code == 403
-    assert partner.post(f"/api/tasks/{a['id']}/approve", json={"note": "nice"}).json()["task"]["status"] == "approved"
-    r = partner.post(f"/api/tasks/{b['id']}/reject", json={"note": "not filed"}).json()
-    assert r["task"]["status"] == "rejected"
-    assert r["wallet"]["balance"] == 40 and r["wallet"]["pending"] == 0
-    # approved tasks can't be undone once a partner reviewed them
-    assert owner.post(f"/api/tasks/{a['id']}/undo").status_code == 409
+    assert w["balance"] == 140 and w["pending"] == 0
+    assert not any(n["url"].endswith("/pal-topic") for n in ntfy_log)  # finishing isn't news for the partner
+    for verb in ("approve", "reject"):
+        assert partner.post(f"/api/tasks/{a['id']}/{verb}").status_code in (404, 405)
+    # the member can undo a check-off any time
+    assert owner.post(f"/api/tasks/{b['id']}/undo").json()["wallet"]["balance"] == 40
     kinds = [e["kind"] for e in owner.get("/api/ledger").json()]
     assert kinds == ["revoke", "earn", "earn"]
 
@@ -169,9 +165,12 @@ def test_revoked_app_cannot_spend(owner, client):
     assert client.get("/api/v1/wallet", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
-def test_partner_adjust_and_owner_cannot(owner, partner):
-    assert owner.post("/api/ledger/adjust", json={"points": 50, "note": "gift"}).status_code == 403
+def test_each_member_adjusts_only_their_own_wallet(owner, partner):
+    assert owner.post("/api/ledger/adjust", json={"points": 50, "note": "gift"}).json()["balance"] == 50
     assert partner.post("/api/ledger/adjust", json={"points": -5, "note": "skipped gym"}).json()["balance"] == -5
+    assert partner.post("/api/ledger/adjust", params={"member": uid(owner)},
+                        json={"points": -5, "note": "fine"}).status_code == 403
+    assert owner.post("/api/ledger/adjust", json={"points": 1, "note": " "}).status_code == 400
 
 
 def test_settings_personal_and_server(owner, partner):
@@ -185,9 +184,8 @@ def test_settings_personal_and_server(owner, partner):
     assert partner.patch("/api/settings", json={"ntfyServer": "https://x"}).status_code == 403
     assert partner.patch("/api/settings", json={"reminderMinutes": 5}).json()["reminderMinutes"] == 5
     assert owner.get("/api/settings").json()["reminderMinutes"] == 30
-    # from before members: the admin sets their reviewer's topic as the partner's
-    assert owner.patch("/api/settings", json={"ntfyPartnerTopic": "pal-t"}).json()["ntfyPartnerTopic"] == "pal-t"
-    assert partner.get("/api/settings").json()["ntfyTopic"] == "pal-t"
+    # nobody sets another member's topic any more
+    assert owner.patch("/api/settings", json={"ntfyPartnerTopic": "pal-t"}).status_code == 400
 
 
 def test_push_key_and_subscribe(owner):
