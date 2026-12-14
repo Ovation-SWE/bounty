@@ -48,8 +48,9 @@ export const BUILTIN = [
 ];
 // Bounty's own colours, for the swatches in Settings (style.css is the source of truth for the page).
 export const BOUNTY = {
-  light: { bg: "#eff1f5", card: "#e6e9ef", accent: "#c0103a", focus: "#7a2fd9", good: "#2a7019", bad: "#c0103a" },  // Latte + Red
-  dark: { bg: "#1e1e2e", card: "#181825", accent: "#f38ba8", focus: "#cba6f7", good: "#a6e3a1", bad: "#f38ba8" },   // Mocha + Red
+// The swatch shows the page (bg: the sidebar's tier) with a pane on it (card), as the TUI draws them.
+  light: { bg: "#e6e9ef", card: "#eff1f5", fg: "#4c4f69", accent: "#c0103a", focus: "#7a2fd9", good: "#2a7019", bad: "#c0103a" },  // Latte + Red
+  dark: { bg: "#11111b", card: "#1e1e2e", fg: "#cdd6f4", accent: "#f38ba8", focus: "#cba6f7", good: "#a6e3a1", bad: "#f38ba8" },   // Mocha + Red
 };
 
 export const HARMONIES = {  // hue offsets from the primary, in degrees, after colour-wheel convention
