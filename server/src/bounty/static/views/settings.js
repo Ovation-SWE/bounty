@@ -133,7 +133,59 @@ async function members(el) {
     add(el, h("div", { class: "card" }, h("h3", {}, "Members"),
       h("p", { class: "muted" }, "Everyone here has their own tasks, wallet and apps."), list, f));
   }
+  add(el, await joining());
   add(el, await invites());
+}
+
+// --- who can sign up (the admin picks), and join links (anyone, unless sign-up is closed) ---------------
+
+const SIGNUP = {
+  open: ["Anyone", "Anyone who can reach this server can create an account from the login screen."],
+  invite: ["With a join link", "Only people with a join link from a member can create an account."],
+  closed: ["Nobody", "Nobody can sign up. The admin adds members above."],
+};
+
+async function joining() {
+  const { signup } = await get("/api/settings");
+  const card = h("div", { class: "card" }, h("h3", {}, "Joining"));
+  if (isAdmin()) {
+    const pick = h("select", { name: "signup", "aria-label": "Who can sign up" },
+      ...Object.entries(SIGNUP).map(([v, [label]]) => h("option", { value: v }, label)));
+    pick.value = signup;
+    pick.addEventListener("change", run(async () => {
+      await patch("/api/settings", { signup: pick.value });
+      toast(`Sign-up: ${SIGNUP[pick.value][0].toLowerCase()}`);
+      await hooks.restart();
+    }));
+    add(card, h("label", { class: "field" }, h("span", {}, "Who can sign up"), pick));
+  }
+  add(card, h("p", { class: "muted" }, SIGNUP[signup][1]
+    + (signup === "open" ? " Send them this server's address, or a join link." : "")));
+  if (signup === "closed") return card;
+
+  const list = h("ul", { class: "plain" });
+  const draw = async () => {
+    const links = (await get("/api/join-links", { member: null })).filter((j) => j.active);
+    fill(list, ...links.map((j) => h("li", {},
+      h("span", { class: "grow" }, j.label || "Join link",
+        h("span", { class: "muted small" }, ` · until ${new Date(j.expires).toLocaleDateString()}`)),
+      h("button", { type: "button", class: "danger", onclick: run(async () => {
+        if (!(await ask({ title: "Turn off this join link?", ok: "Turn off", danger: true }))) return;
+        await del(`/api/join-links/${j.id}`); await draw();
+      }) }, "Revoke"))));
+  };
+  const label = h("input", { name: "label", placeholder: "Who it's for (optional)", "aria-label": "Who it's for" });
+  const f = h("form", { class: "row" }, label, h("button", { class: "primary" }, "Make join link"));
+  f.addEventListener("submit", run(async () => {
+    const j = await post("/api/join-links", { label: label.value });
+    f.reset();
+    showOnce({ title: "Send this join link", body: "It's shown only now. It lets one person create an account, within 7 days.",
+      text: location.origin + j.path });
+    await draw();
+  }));
+  add(card, f, list);
+  await draw();
+  return card;
 }
 
 const api_put = (reviewer) => api("PUT", "/api/reviewer", { reviewer });

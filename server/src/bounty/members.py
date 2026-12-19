@@ -2,6 +2,7 @@
 
 Every person is a member with their own tasks, inbox, offers, apps and wallet (the sum of their own ledger
 entries). The first account is the admin, who adds and removes members; otherwise the admin is a member too.
+Others can also sign up themselves, as the admin allows (signup.py).
 
 Any member can name another member as their **reviewer** (one each; one person may review several members).
 The reviewer approves or rejects what the member checks off, decides their change requests, gives bonuses and
@@ -132,6 +133,8 @@ def remove(store: Store, admin: dict, member_id: int) -> None:
     with store.tx():
         store.run("UPDATE tasks SET created_by = NULL WHERE created_by = ?", member_id)
         store.run("DELETE FROM invites WHERE user_id = ?", member_id)
+        store.run("DELETE FROM join_links WHERE user_id = ?", member_id)
+        store.run("UPDATE join_links SET used_by = NULL WHERE used_by = ?", member_id)
         store.run("DELETE FROM changes WHERE user_id = ?", member_id)
         store.run("UPDATE pairs SET user_id = NULL WHERE user_id = ?", member_id)
         store.run("DELETE FROM users WHERE id = ?", member_id)

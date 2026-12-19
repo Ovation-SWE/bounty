@@ -244,7 +244,7 @@ function offerDialog(to = null, prefill = "") {
   get("/api/members", { member: null }).then((ms) => {
     const others = ms.filter((m) => m.id !== state.me.id);
     who.replaceChildren(...others.map((m) => h("option", { value: String(m.id) }, m.name)));
-    if (!others.length) hint.textContent = "There's nobody else here yet. The admin adds members in Settings › Members.";
+    if (!others.length) hint.textContent = "There's nobody else here yet. Invite someone in Settings › Members.";
     else { if (to) who.value = String(to); sync(); }
   }).catch((e) => toast(e.message));
   const form = h("form", { method: "dialog", class: "quick-form" },

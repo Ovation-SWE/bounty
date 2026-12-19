@@ -42,7 +42,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Points under review show separately from the balance.
 
 **People**
-- Members: the first account is the admin, who adds and removes the others. Each member has their own tasks, inbox, apps and wallet; nobody sees anyone else's.
+- Members: the first account is the admin, who adds and removes the others. Others can also sign up from the login screen: the admin lets anyone sign up (the default), only people with a join link, or nobody. Each member has their own tasks, inbox, apps and wallet; nobody sees anyone else's.
 - An optional reviewer per member, who approves or rejects finished tasks (a rejection takes the points back) and gives bonuses or fines. A reviewer can switch to the lists of the members they review, and Needs you gathers everything waiting on them.
 - Loophole-proof penalties: with a reviewer, easing a task's penalty (a lower penalty, a later due time, a changed or removed repeat, or deleting it) becomes a change request the reviewer approves. Making a task stricter is free, and so are the first 10 minutes after you create it.
 - Offers: another member (assigning a task), or anyone with an invite link, can propose a task. You accept or decline each one, and only your reviewer can attach a penalty.
@@ -210,7 +210,7 @@ uv run bounty serve --host 0.0.0.0        # http://<this machine>:8777; data in 
 
 Open it in a browser and create the first account (the admin), or run `uv run bounty setup NAME`. On a NAS, use `deploy/docker-compose.yml`. GitHub Actions builds the image to `ghcr.io/<owner>/bounty`.
 
-**Members and reviewers.** The admin adds members in Settings › Members (or `bounty members add NAME`); invite them to your tailnet. They open `http://<machine>:8777` and log in. Each member picks their reviewer in Settings › Members (or `bounty reviewer set NAME`). Upgrading a one-owner Bounty keeps everything: the owner becomes the admin and the partner becomes their reviewer. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
+**Members and reviewers.** Invite people to your tailnet; they open `http://<machine>:8777` and pick "New here? Create an account" (or run `bounty signup NAME`). Settings › Members › Joining (or `bounty settings set signup open|invite|closed`) decides who may sign up: anyone who reaches the server (the default), only people with a join link, or nobody. Any member can make a single-use join link, good for 7 days (`bounty join add sam`); the admin sees and revokes all of them. The admin can still add members by hand (`bounty members add NAME`). Each member picks their reviewer in Settings › Members (or `bounty reviewer set NAME`). Upgrading a one-owner Bounty keeps everything: the owner becomes the admin and the partner becomes their reviewer. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
 
 **Notifications.**
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
@@ -253,6 +253,8 @@ bounty invites add Sam                                                        # 
 bounty --member sam adjust -- -10 "skipped the gym"                     # a reviewer: a fine or a bonus
 bounty --member sam ls                                                        # a reviewer: a member's lists
 bounty members ls | add sam | rm sam                                          # the admin adds and removes members
+bounty signup sam [--join LINK]                                               # create your own account
+bounty join add sam | ls | revoke 3                                           # join links: let someone sign up
 bounty reviewer show | set pat | clear                                        # who reviews you
 bounty apps ls | approve 123456 | revoke 2
 bounty settings set ntfyTopic my-long-random-topic

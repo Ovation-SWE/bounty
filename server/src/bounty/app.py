@@ -20,13 +20,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, apps, auth, bulk, changes, data_api, extras_api, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, streaks, summary, tasks
+from . import ai, apps, auth, bulk, changes, data_api, extras_api, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, signup, streaks, summary, tasks
 from .db import Store
 from .version import API_VERSION, build
 
 COOKIE = "bounty_session"
 STATIC = Path(__file__).parent / "static"
-SERVER_SETTINGS = ("ntfyServer", "ntfyToken", "publicUrl", "vapidSubject", "calendarUrl")  # the admin changes these
+SERVER_SETTINGS = ("ntfyServer", "ntfyToken", "publicUrl", "vapidSubject", "calendarUrl", "signup")  # the admin changes these
 PERSONAL_SETTINGS = ("timezone", "reminderMinutes", "ntfyTopic")  # each member's own
 
 
@@ -118,7 +118,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.get("/api/hello")
     def hello():
         return {"app": "bounty", "api": API_VERSION, "build": build(),
-                "needsSetup": store.one("SELECT 1 FROM users") is None}
+                "needsSetup": store.one("SELECT 1 FROM users") is None, "signup": signup.mode(store)}
 
     @app.post("/api/setup")
     def setup(resp: Response, name: str = Body(...), password: str = Body(...)):
@@ -136,6 +136,20 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
             raise HTTPException(401, "Wrong name or password.")
         set_cookie(resp, got[0])
         return {"token": got[0], "user": got[1]}
+
+    @app.post("/api/signup")
+    def sign_up(resp: Response, name: str = Body(...), password: str = Body(...), join: str | None = Body(None),
+                label: str = Body("")):
+        """Create your own account (a member), as the server's `signup` mode allows, and log in."""
+        signup.sign_up(store, name, password, join)
+        token, user = auth.login(store, name, password, label or "signup")
+        set_cookie(resp, token)
+        return {"token": token, "user": user}
+
+    @app.get("/api/signup/{token}")
+    def check_join_link(token: str):
+        """Whether a join link still works, and who made it: the sign-up page reads this before you sign up."""
+        return signup.check_link(store, token)
 
     @app.post("/api/logout")
     def logout(request: Request, resp: Response):
@@ -189,6 +203,21 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     @app.delete("/api/members/{user_id}")
     def remove_member(user_id: int, user: dict = Depends(admin)):
         members.remove(store, user, user_id)
+        return {"ok": True}
+
+    @app.get("/api/join-links")
+    def list_join_links(user: dict = Depends(current_user)):
+        """Your join links (the admin: everyone's)."""
+        return signup.list_links(store, user)
+
+    @app.post("/api/join-links")
+    def create_join_link(user: dict = Depends(current_user), label: str = Body("", embed=True)):
+        """A single-use link that lets someone sign up, for JOIN_DAYS days. The token is shown only now."""
+        return signup.create_link(store, user, label)
+
+    @app.delete("/api/join-links/{link_id}")
+    def revoke_join_link(link_id: int, user: dict = Depends(current_user)):
+        signup.revoke_link(store, user, link_id)
         return {"ok": True}
 
     @app.put("/api/reviewer")
@@ -412,6 +441,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     def read_settings(user: dict) -> dict:
         s = store.settings()
         out = {k: s.get(k) for k in SERVER_SETTINGS}
+        out["signup"] = signup.mode(store)
         if user["role"] != "admin":
             out["ntfyToken"] = None  # a secret; members see only that the server has one
         for k in PERSONAL_SETTINGS:
@@ -434,6 +464,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
                 raise HTTPException(400, f"Unknown setting {k!r}.")
             if k in SERVER_SETTINGS and user["role"] != "admin":
                 raise HTTPException(403, f"Only the admin changes {k}.")
+            if k == "signup":
+                signup.check_mode(v)
             if k == "reminderMinutes" and v is not None and (not isinstance(v, int) or not 0 <= v <= 10080):
                 raise HTTPException(400, "reminderMinutes must be 0 to 10080.")
             if k == "timezone" and v:

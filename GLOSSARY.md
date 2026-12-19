@@ -6,6 +6,12 @@
 **Admin**
 : The first account. The admin adds and removes members and changes server-wide settings (publicUrl, ntfy server and token). Otherwise an ordinary member.
 
+**Sign-up**
+: A person creating their own member account from the login screen (`/api/signup`). The admin's `signup` setting says who may: `open` (anyone who reaches the server, the default), `invite` (only with a join link) or `closed`.
+
+**Join link**
+: A single-use link (`/#join=bty_join_...`) that lets one person sign up within 7 days. Any member can make one unless sign-up is closed. Not the same as an invite link, which lets someone offer you tasks without an account. API: `/api/join-links`.
+
 **Reviewer** (formerly the accountability partner)
 : Another member who reviews what a member checks off. Each member has at most one; one person may review several members. Only the reviewer approves, rejects, decides change requests or adjusts the member's points while one exists, and only they can attach a penalty to an offer for that member. A reviewer can see the data of the members they review (`member` on reads), nothing else. API: `/api/reviewer`, `hasPartner` in `/api/me` means "has a reviewer".
 

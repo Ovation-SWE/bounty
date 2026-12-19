@@ -28,6 +28,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
   - `reminders.py`: a task's own reminders (absolute, relative, location), their routes and their firing (`fire_due`, by an indexed `next_fire_at`; claimed before sending, so never twice). Location reminders are fired only by the Android app. `tasks.update` re-arms them when the due time moves; `tasks.spawn_next` copies them to the next round. `remind_cli.py` is `bounty remind`.
   - `apps.py`: pairing and spends. An app belongs to the member who approved it.
   - `auth.py`: users, sessions, tokens.
+  - `signup.py`: members signing themselves up, as the admin's `signup` setting allows (open, invite, closed), and single-use join links.
   - `notify.py`: ntfy, web push and stored notifications, addressed to a member. `extra` carries a reminder's task and actions to web push (the service worker's Complete / Snooze buttons); ntfy gets only a `view` action, never a token.
   - `ai.py`: the optional Claude API features (Assist, Filter Assist), off until the owner sets a key. Raw `httpx` with a `transport` hook; tests mock it and never call Anthropic. Every call supports `preview`. Assist answers in quick-add lines that `quick.py` reads; it never creates tasks. The key (`aiKey` in `ai.SECRET_SETTINGS`) is never returned, exported or logged. Access rules live in `ai.may_configure` / `ai.may_use`.
   - `cli.py`: the `bounty` CLI.
@@ -43,7 +44,7 @@ Bounty is a self-hosted todo app whose points pay for time in other apps. Read `
 - **Apps own prices.** Bounty never learns what an app sells, only `{points, item}`.
 - **Spends are always accepted**, even when they push the balance below zero. Only apps gate usage. Offline usage has already happened.
 - **The `/api/v1` API stays additive.** Phones and apps lag behind, so add fields and endpoints rather than changing existing ones. Raise `API_VERSION` only for a change old SDKs can't read.
-- **App tokens (`bty_app_`) only reach `/api/v1`. User tokens (`bty_usr_`) only reach `/api/*`. Invite tokens (`bty_inv_`) only reach `/api/inbox/{token}`.**
+- **App tokens (`bty_app_`) only reach `/api/v1`. User tokens (`bty_usr_`) only reach `/api/*`. Invite tokens (`bty_inv_`) only reach `/api/inbox/{token}`. Join tokens (`bty_join_`) only reach `/api/signup`.**
 - **Wallets are separate.** A member sees their own data; a reviewer also sees (reads, reviews) the members they review; nobody sees anything else. Reads take an optional `member` (user id) for a reviewer; writes check access by the row's `user_id`.
 - **Only the recipient's reviewer can attach a penalty to an offer.** Offers never touch the ledger or the task list until the recipient accepts.
 - **CLI parity.** Every user-facing feature in the web app has a `bounty` command, with `--json` output (one document on stdout). `tests/test_cli_parity.py` fails on any `/api` route not mapped to a command (or listed, with the reason, in `NOT_CLI`). `tests/test_sdk_parity.py` checks `sdk/openapi.yaml` against the server's `/api/v1` and that both SDKs call the same endpoints.

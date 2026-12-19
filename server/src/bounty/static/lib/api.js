@@ -13,7 +13,7 @@ export async function api(method, path, body) {
   });
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
-  if (r.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/setup")) {
+  if (r.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/setup") && !path.startsWith("/api/signup")) {
     onLoggedOut();
     throw new Error("Please log in.");
   }
