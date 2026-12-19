@@ -84,7 +84,8 @@ def app_for(store: Store, token: str | None) -> dict | None:
     """The app a token belongs to: {id, name, userId}. It reaches only that member's wallet."""
     if not token or not token.startswith(APP_PREFIX):
         return None
-    row = store.one("SELECT * FROM apps WHERE token_hash = ? AND revoked = 0", token_hash(token))
+    row = store.one("SELECT a.* FROM apps a LEFT JOIN users u ON u.id = a.user_id WHERE a.token_hash = ? AND a.revoked = 0"
+                    " AND u.disabled IS NULL", token_hash(token))  # a closed account's apps stop (accounts.py)
     if not row:
         return None
     store.run("UPDATE apps SET last_seen = ? WHERE id = ?", iso(), row["id"])

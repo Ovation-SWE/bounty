@@ -155,6 +155,32 @@ async function backupsCard() {
     }) }, "Back up now"));
 }
 
+// Any member: get your own open tasks and inbox back from a backup (your data only; finished tasks and points stay
+// as they are). A preview first, then the import.
+async function myBackupsCard() {
+  const bs = await get("/api/backups/mine");
+  const out = h("div", { "aria-live": "polite" });
+  const pick = h("select", { "aria-label": "Backup" }, bs.map((b) => h("option", { value: b.name }, fmtWhen(b.created))));
+  const restore = async (dryRun) => {
+    const r = await fetch(`/api/backups/${encodeURIComponent(pick.value)}/export`, { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Error ${r.status}`);
+    return sendImport(await r.text(), { format: "bounty", filename: pick.value, dryRun });
+  };
+  return h("div", { class: "card" }, h("h3", {}, "Get tasks back from a backup"),
+    h("p", { class: "muted" }, "Lost or deleted something? Your open tasks and inbox items from a day's backup come back. Only your own; anything still here is skipped, and your points don't change."),
+    bs.length ? h("div", { class: "row wrap" }, pick, h("button", { type: "button", class: "ghost", onclick: run(async () => {
+      const r = await restore(true);
+      fill(out, h("p", {}, `${r.created} task${r.created === 1 ? "" : "s"} and ${r.inboxed} inbox item${r.inboxed === 1 ? "" : "s"} would come back.`),
+        h("ul", { class: "plain small" }, r.items.filter((i) => i.action !== "skip").slice(0, 50).map((i) => h("li", {}, i.title))),
+        r.created || r.inboxed ? h("button", { type: "button", class: "primary", onclick: run(async () => {
+          const done = await restore(false);
+          fill(out, h("p", {}, `Brought back ${done.created} tasks and ${done.inboxed} inbox items.`));
+          toast("Brought back");
+        }) }, "Bring them back") : null);
+    }) }, "Preview")) : h("p", { class: "muted small" }, "No backups yet. One is made each day."),
+    out);
+}
+
 async function templatesCard() {
   const list = h("ul", { class: "plain" });
   const draw = async () => {
@@ -181,5 +207,5 @@ export async function data(el) {
         h("button", { type: "button", class: "ghost", onclick: () => download("/api/export?format=json") }, "Download JSON"),
         h("button", { type: "button", class: "ghost", onclick: () => download("/api/export?format=csv") }, "Download CSV"))),
     importCard());
-  add(el, await templatesCard(), isAdmin() ? await backupsCard() : null);
+  add(el, await templatesCard(), await myBackupsCard(), isAdmin() ? await backupsCard() : null);
 }

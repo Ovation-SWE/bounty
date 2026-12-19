@@ -137,10 +137,11 @@ export function showModal(dlg) {
 
 /** Ask a question in a <dialog>. Resolves to false (cancelled), true, the typed text when `input` is set, or the
  *  chosen value when `options` ([[value, label]]) is: a select, labelled by `input`. */
-export function ask({ title, body = "", ok = "OK", danger = false, input = null, value = "", options = null }) {
+export function ask({ title, body = "", ok = "OK", danger = false, input = null, value = "", options = null, password = false }) {
   return new Promise((resolve) => {
     const field = options ? h("select", { "aria-label": input || title }, options.map(([v, l]) => h("option", { value: String(v) }, l)))
-      : input ? h("input", { placeholder: input, value, "aria-label": input }) : null;
+      : input ? h("input", { placeholder: input, value, "aria-label": input,
+        ...(password ? { type: "password", autocomplete: "current-password", required: true } : {}) }) : null;
     if (options && value !== "") field.value = String(value);
     const dlg = h("dialog", { class: "ask", "aria-label": title },
       h("form", { method: "dialog" },

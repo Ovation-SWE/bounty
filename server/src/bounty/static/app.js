@@ -44,20 +44,27 @@ for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
 
-// Three ways in: `setup` (the first account, the admin), `login`, and `signup` (a member's own account, when
-// the admin allows it: anyone, or whoever has a join link, #join=bty_join_...).
+// Four ways in: `setup` (the first account, the admin), `login`, `signup` (a member's own account, when the admin
+// allows it: anyone, or whoever has a join link, #join=bty_join_...) and `reset` (a new password, with a reset link
+// from the admin, #reset=bty_reset_...). `adding`: logging in to another account while staying in this one.
 let authMode = "login";
 let hello = {};
 let joinToken = null;
 let joinFrom = null;
+let resetToken = null;
+let adding = false;
 {
   const m = /^#join=(bty_join_[\w-]+)/.exec(location.hash);
   if (m) { joinToken = m[1]; history.replaceState(null, "", location.pathname + location.search); }
+  const r = /^#reset=(bty_reset_[\w-]+)/.exec(location.hash);
+  if (r) { resetToken = r[1]; history.replaceState(null, "", location.pathname + location.search); }
 }
 
 const AUTH = {
   setup: { btn: "Create account", hint: () => "Welcome. Create the first account: you'll be the admin, and others can join later." },
-  login: { btn: "Log in", hint: () => "Log in to your Bounty." },
+  login: { btn: "Log in", hint: () => (adding ? "Log in to another account. You stay signed in to this one, and can switch in Settings › Account."
+    : "Log in to your Bounty. Forgot your password? Ask the admin for a reset link.") },
+  reset: { btn: "Set password", hint: () => "Choose a new password. You'll be signed out everywhere else." },
   signup: { btn: "Create account", hint: () => (joinFrom ? `${joinFrom} invited you to Bounty. ` : "Welcome. ")
     + "Pick a name and password: you'll have your own tasks and points." },
 };
@@ -68,13 +75,15 @@ function setAuthMode(mode, hint) {
   $("#authHint").textContent = hint || AUTH[mode].hint();
   $("#authBtn").textContent = AUTH[mode].btn;
   $("#authForm [name=password]").autocomplete = fresh ? "new-password" : "current-password";
+  $("#authForm [name=name]").readOnly = mode === "reset";
+  $("#authCancel").hidden = !adding;
   $("#authConfirm").hidden = !fresh;
   $("#authForm [name=confirm]").required = fresh;
   $("#authErr").textContent = "";
   // Sign-up is offered from the login screen when anyone may join, or when this visit came with a join link.
   const canSignUp = !hello.needsSetup && hello.signup !== "closed" && (hello.signup === "open" || joinFrom !== null);
   const sw = $("#authSwitch");
-  sw.hidden = mode === "setup" || !canSignUp;
+  sw.hidden = mode === "setup" || mode === "reset" || !canSignUp;
   sw.textContent = mode === "signup" ? "I have an account: log in" : "New here? Create an account";
   $("#authForm [name=name]").focus();
 }
@@ -84,6 +93,12 @@ async function showAuth() {
   $("#auth").hidden = false;
   hello = await fetch("/api/hello").then((r) => r.json()).catch(() => ({}));
   if (hello.needsSetup) return setAuthMode("setup");
+  if (resetToken) {
+    const got = await fetch(`/api/password/reset/${encodeURIComponent(resetToken)}`).then((r) => r.json()).catch(() => ({}));
+    if (got.valid) { $("#authForm [name=name]").value = got.name; return setAuthMode("reset", `Choose a new password for ${got.name}. You'll be signed out everywhere else.`); }
+    resetToken = null;
+    return setAuthMode("login", "That reset link has been used or has expired. Ask the admin for a new one.");
+  }
   if (joinToken && joinFrom === null) {
     const got = await fetch(`/api/signup/${encodeURIComponent(joinToken)}`).then((r) => r.json()).catch(() => ({}));
     if (got.valid) { joinFrom = got.from || ""; return setAuthMode("signup"); }
@@ -104,24 +119,35 @@ $("#authForm").addEventListener("submit", async (e) => {
     $("#authErr").textContent = "The two passwords don't match.";
     return;
   }
-  const body = { name: f.get("name"), password: f.get("password") };
-  const path = { setup: "/api/setup", login: "/api/login", signup: "/api/signup" }[authMode];
-  if (authMode === "login") body.label = "web";
-  if (authMode === "signup") Object.assign(body, { label: "web", join: joinToken });
+  const body = authMode === "reset" ? { token: resetToken, password: f.get("password") }
+    : { name: f.get("name"), password: f.get("password") };
+  const path = { setup: "/api/setup", login: "/api/login", signup: "/api/signup", reset: "/api/password/reset" }[authMode];
+  if (authMode === "login") Object.assign(body, { label: "web", keep: adding });
+  if (authMode === "signup") Object.assign(body, { label: "web", join: joinToken, keep: adding });
   try {
     await api("POST", path, body);
     $("#authErr").textContent = "";
     e.target.reset();
-    joinToken = null; joinFrom = null;
+    $("#authForm [name=name]").readOnly = false;
+    joinToken = null; joinFrom = null; resetToken = null; adding = false;
     await start();
   } catch (err) {
     $("#authErr").textContent = err.message;
   }
 });
 
+$("#authCancel").addEventListener("click", () => { adding = false; start(); });
+
 setSettingsHooks({
-  logout: async () => { await api("POST", "/api/logout"); state.me = null; await showAuth(); },
+  logout: async () => {
+    await sync().catch(() => {});
+    const r = await api("POST", "/api/logout");
+    state.me = null;
+    if (r?.switchedTo) { toast(`Switched to ${r.switchedTo.name}`); await start(); } else await showAuth();
+  },
   restart: () => start(),
+  addAccount: async () => { await sync().catch(() => {}); adding = true; await showAuth(); },
+  flush: () => sync().catch(() => {}),
 });
 
 // --- navigation chrome --------------------------------------------------------------------------------

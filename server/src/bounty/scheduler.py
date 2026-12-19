@@ -39,7 +39,9 @@ def tick(store: Store, now: datetime | None = None) -> dict:
             prefs[uid] = recovery.settings(store, uid)
         return prefs[uid]
 
-    for r in store.all("SELECT * FROM tasks WHERE status = 'open' AND due < ? AND penalized = 0", iso(now)):
+    # A closed account (accounts.py) is left alone: nothing is charged, and reopening it doesn't charge either.
+    for r in store.all("SELECT * FROM tasks WHERE status = 'open' AND due < ? AND penalized = 0 AND user_id NOT IN"
+                       " (SELECT id FROM users WHERE disabled IS NOT NULL)", iso(now)):
         due = parse_time(r["due"])
         if due >= now:
             continue
@@ -70,7 +72,7 @@ def tick(store: Store, now: datetime | None = None) -> dict:
             else:
                 notify.send(store, r["user_id"], f"Overdue: {r['title']}", f"-{points(r['penalty']):g} points", "/")
 
-    for u in store.all("SELECT id FROM users"):
+    for u in store.all("SELECT id FROM users WHERE disabled IS NULL"):
         window = timedelta(minutes=store.user_setting(u["id"], "reminderMinutes", DEFAULT_REMINDER_MINUTES))
         for r in store.all("SELECT * FROM tasks WHERE user_id = ? AND status = 'open' AND due >= ? AND due <= ?"
                            " AND reminded = 0 AND NOT EXISTS (SELECT 1 FROM reminders x WHERE x.task_id = tasks.id"

@@ -60,7 +60,13 @@ def partner(app, owner):
     """A second member, "pal", the admin's ("me") accountability partner: the old owner and partner."""
     r = owner.post("/api/users", json={"name": "pal", "password": "partner-pass"})
     assert r.status_code == 200, r.text
+    accept_all(app)
     return login(app, "pal", "partner-pass")
+
+
+def accept_all(app):
+    """Every pending partner request is accepted (quietly: the tests that check the request flow use the API)."""
+    app.state.store.run("UPDATE partners SET accepted = created WHERE accepted IS NULL")
 
 
 def member(app, admin, name, partner=None):
@@ -70,6 +76,7 @@ def member(app, admin, name, partner=None):
     c = login(app, name, f"{name}-pass-1")
     if partner:
         assert c.put("/api/partner", json={"partner": partner}).status_code == 200
+        accept_all(app)
     return c
 
 

@@ -35,7 +35,10 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 transport: httpx.BaseTransport | None = None  # tests swap in httpx.MockTransport; nothing here calls out in tests
 TIMEOUT = httpx.Timeout(180.0, connect=5.0)  # a long Assist text takes a while to answer
 
-KEY_SETTING, MODEL_SETTING = "aiKey", "aiModel"
+KEY_SETTING, MODEL_SETTING, LIMIT_SETTING = "aiKey", "aiModel", "aiDailyLimit"
+# The key is one bill: each member (not the admin) gets this many AI requests a day (UTC), unless the admin changes it
+# (`dailyLimit`: a number, or null for no limit). Previews are free.
+DEFAULT_DAILY_LIMIT = 50
 SECRET_SETTINGS = frozenset({KEY_SETTING})  # never returned, exported or logged
 
 # A small, fast model by default; the larger ones cost more and think harder.
@@ -97,17 +100,48 @@ def model(store: Store) -> str:
     return store.setting(MODEL_SETTING) or DEFAULT_MODEL
 
 
+def daily_limit(store: Store) -> int | None:
+    v = store.setting(LIMIT_SETTING)
+    if v is None:
+        return DEFAULT_DAILY_LIMIT
+    return None if v == "none" else int(v)
+
+
+def _today() -> str:
+    return now().strftime("%Y-%m-%d")
+
+
+def used_today(store: Store, user_id: int) -> int:
+    u = store.user_setting(user_id, "aiUsed") or {}
+    return int(u.get("calls", 0)) if u.get("day") == _today() else 0
+
+
+def _meter(store: Store, user: dict) -> None:
+    """Count one AI request against the member's daily limit, or refuse it. The admin isn't limited."""
+    limit = daily_limit(store)
+    if user["role"] == "admin" or limit is None:
+        return
+    with store.tx():
+        used = used_today(store, user["id"])
+        if used >= limit:
+            raise AiError(f"You've used today's {limit} AI requests. They start again at midnight UTC.", 429)
+        store.set_user_setting(user["id"], "aiUsed", {"day": _today(), "calls": used + 1})
+
+
 def status(store: Store, user: dict) -> dict:
     """What a client needs to know. Never the key, nor any part of it."""
     key_set = _key(store) is not None
     return {"enabled": key_set, "keySet": key_set, "model": model(store), "models": MODELS,
-            "canConfigure": may_configure(user), "canUse": may_use(user), "sends": SENDS}
+            "canConfigure": may_configure(user), "canUse": may_use(user), "sends": SENDS,
+            "dailyLimit": daily_limit(store), "usedToday": used_today(store, user["id"]),
+            "limited": user["role"] != "admin" and daily_limit(store) is not None}
 
 
 def configure(store: Store, user: dict, data: dict) -> dict:
-    """`key`: a new key, or "" / null to remove it (AI is then off). `model`: a model id."""
+    """`key`: a new key, or "" / null to remove it (AI is then off). `model`: a model id. `dailyLimit`: AI requests
+    each member may make a day (1 to 10000), or null for no limit."""
     _require(may_configure(user), "set up AI")
-    unknown = set(data) - {"key", "model"}
+    unknown = set(data) - {"key", "model", "dailyLimit"}
     if unknown:
         raise AiError(f"Unknown AI setting {min(unknown)!r}.")
     if "key" in data:
@@ -127,6 +161,14 @@ def configure(store: Store, user: dict, data: dict) -> dict:
             raise AiError("A model id looks like claude-haiku-5-5.")
         else:
             store.set_setting(MODEL_SETTING, m)
+    if "dailyLimit" in data:
+        n = data["dailyLimit"]
+        if n is None or n == "":
+            store.set_setting(LIMIT_SETTING, "none")
+        elif isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 10000:
+            raise AiError("dailyLimit is a number from 1 to 10000, or null for no limit.")
+        else:
+            store.set_setting(LIMIT_SETTING, n)
     return status(store, user)
 
 
@@ -397,6 +439,7 @@ def assist(store: Store, user: dict, text: str, preview: bool = False) -> dict:
     body = assist_body(store, text, user["id"])
     if preview:
         return _preview(store, "POST", "/v1/messages", body)
+    _meter(store, user)
     return {"preview": False, **read_proposals(store, user, _json_answer(_send(store, "POST", "/v1/messages", body)))}
 
 
@@ -507,6 +550,7 @@ def ai_filter(store: Store, user: dict, text: str, preview: bool = False) -> dic
     body = filter_body(store, text, user["id"])
     if preview:
         return _preview(store, "POST", "/v1/messages", body)
+    _meter(store, user)
     got = read_filter(_json_answer(_send(store, "POST", "/v1/messages", body)))
     return {"preview": False, **got, "tasks": run_filter(store, user["id"], got["params"])}
 
@@ -548,6 +592,7 @@ def first_step(store: Store, user: dict, task_id: int, preview: bool = False) ->
     body = first_step_body(store, user, task_id)
     if preview:
         return _preview(store, "POST", "/v1/messages", body)
+    _meter(store, user)
     step = _json_answer(_send(store, "POST", "/v1/messages", body)).get("step")
     if not isinstance(step, str) or not step.strip():
         raise _bad("step")

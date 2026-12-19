@@ -31,7 +31,8 @@ def bob(app, owner):
 @pytest.fixture
 def carol(app, owner, bob):
     c = member(app, owner, "carol")
-    assert bob.put("/api/partner", json={"partner": "carol"}).json()["partner"]["name"] == "carol"
+    assert bob.put("/api/partner", json={"partner": "carol"}).json()["partnerPending"]["name"] == "carol"
+    assert c.post("/api/partner/requests/bob/accept").json()["partnerOf"] == [{"id": uid(bob), "name": "bob"}]
     return c
 
 

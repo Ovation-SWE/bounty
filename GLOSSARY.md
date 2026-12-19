@@ -4,7 +4,19 @@
 : A person with an account. Each member has their own tasks, inbox, offers, invite links, paired apps and **wallet**. Older docs call the one member of a single-person Bounty the **owner**.
 
 **Admin**
-: The first account. The admin adds and removes members and changes server-wide settings (publicUrl, ntfy server and token). Otherwise an ordinary member.
+: The first account, or whoever it was handed to (`/api/admin/hand-over`). There is always exactly one. The admin adds, closes, reopens and deletes members, makes password reset links, and changes server-wide settings (publicUrl, ntfy server and token, sign-up, member list, the AI key and daily limit). Otherwise an ordinary member.
+
+**Closed account**
+: A member's account that was closed (by the admin, or by themselves). Its data and ledger stay; it can't sign in, its paired apps stop working, the scheduler charges nothing and sends nothing, and its partners and shared projects let go of it. Only the admin sees it in the member list, and can reopen it; what fell due meanwhile isn't charged. `users.disabled`; API: `/api/members/{id}/close`, `/reopen`, `/api/account/close`.
+
+**Reset link**
+: A single-use link (`/#reset=bty_reset_...`, 24 hours) that lets a member set a new password. The admin makes it (`/api/password/reset-links`), or `bounty recover` on the server itself. Using it ends every sign-in of that member. The token reaches only `/api/password/reset`.
+
+**Sign-in** (session)
+: A `bty_usr_` token from logging in, kept as a cookie or by the CLI. Each member lists theirs and ends any (`/api/sessions`). One unused for 90 days ends; changing your password ends all but the current one. A browser or app can hold several members' sign-ins and switch between them (`/api/device/*`).
+
+**Block**
+: One member shutting another out: their partnership, contacts, shared projects and pending offers end, neither can make new ones or see the other focusing, and the blocked member no longer sees them listed. The blocked member isn't told. API: `/api/blocks`.
 
 **Sign-up**
 : A person creating their own member account from the login screen (`/api/signup`). The admin's `signup` setting says who may: `open` (anyone who reaches the server, the default), `invite` (only with a join link) or `closed`.
@@ -13,7 +25,7 @@
 : A single-use link (`/#join=bty_join_...`) that lets one person sign up within 7 days. Any member can make one unless sign-up is closed. Not the same as an invite link, which lets someone offer you tasks without an account. API: `/api/join-links`.
 
 **Accountability partner** (replaced the reviewer)
-: Another member a member picks to hear about their **failures**. Each member has at most one; one person may be the partner of several members. A partner has no powers: they can't approve, reject, edit, delete or adjust anything, and they see none of the member's data except the failure feed. They can always offer the member tasks. API: `/api/partner`, `partner` and `partnerOf` in `/api/me`; CLI: `bounty partner`.
+: Another member a member picks to hear about their **failures**. Each member has at most one; one person may be the partner of several members. Naming someone sends a request: they become the partner only when they accept, and can step down later (`/api/partner/requests/{member}/accept`, `/decline`, `/api/partner/of/{member}`). A partner has no powers: they can't approve, reject, edit, delete or adjust anything, and they see none of the member's data except the failure feed. They can always offer the member tasks. API: `/api/partner`, `partner` and `partnerOf` in `/api/me`; CLI: `bounty partner`.
 
 **Failure**
 : A task a member missed: the scheduler charged its penalty (after the **rescue window**), or the member deleted it while open and past due. Recorded once per task in an append-only table, with a snapshot of its title, due, penalty, who gave it and whether it was **private**. The partner gets a notification and sees it in their feed, misses on tasks the partner gave first. API: `/api/failures` (your own), `/api/partner/failures` (as a partner); CLI: `bounty failures`, `bounty partner failures`.

@@ -3,7 +3,7 @@
 import { api, del, get, patch, post } from "../lib/api.js";
 import { go, link } from "../lib/router.js";
 import { isAdmin, state } from "../lib/store.js";
-import { add, ask, fill, h, icon, run, showOnce, toast } from "../lib/ui.js";
+import { add, ask, fill, fmtWhen, h, icon, run, showOnce, toast } from "../lib/ui.js";
 import { calendar, data } from "./settingsData.js";
 import { aiPage } from "./ai.js";
 import { goalsPage } from "./insights.js";
@@ -22,9 +22,6 @@ const PAGES = [
   ["data", "Data", "folder"],
   ["ai", "AI", "spark"],
 ];
-
-let hooks = { logout: async () => {}, restart: async () => {} };
-export const setSettingsHooks = (h_) => { hooks = h_; };
 
 export default {
   title: (arg) => PAGES.find(([k]) => k === arg)?.[1] || "Settings",
@@ -48,16 +45,111 @@ export default {
 
 // --- account ------------------------------------------------------------------------------------------
 
+let hooks = { logout: async () => {}, restart: async () => {}, addAccount: async () => {}, flush: async () => {} };
+export const setSettingsHooks = (h_) => { hooks = { ...hooks, ...h_ }; };
+
+const passwordInput = (name, label, auto = "new-password") => h("label", { class: "field" }, h("span", {}, label),
+  h("input", { name, type: "password", minlength: "8", required: true, autocomplete: auto }));
+
+/** Where a sign-in came from, in a few words: the label the client gave, and the browser or app. */
+function whatSignedIn(s) {
+  const ua = s.agent || "";
+  const app = /BountyAndroid|; wv\)/.test(ua) ? "Android app" : /BountyMac/.test(ua) ? "Mac app"
+    : /python-httpx|bounty-cli/.test(ua) || s.label === "cli" ? "Command line"
+    : /Firefox\//.test(ua) ? "Firefox" : /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X|Macintosh/.test(ua) ? "macOS"
+    : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  return [app || s.label || "Sign-in", os && !app.startsWith(os) ? os : ""].filter(Boolean).join(" · ");
+}
+
 async function account(el) {
   const a = state.account;
+  const name = h("input", { name: "name", value: state.me.name, required: true, autocomplete: "username", maxlength: "60" });
+  const rename = h("form", { class: "row" }, name, h("button", { class: "ghost" }, "Rename"));
+  rename.addEventListener("submit", run(async () => {
+    await patch("/api/me", { name: name.value });
+    toast("Renamed. Log in with your new name from now on.");
+    await hooks.restart();
+  }));
   fill(el, h("div", { class: "card" },
     h("h3", {}, state.me.name),
-    h("p", { class: "muted" }, (isAdmin() ? "Admin: you add and remove members. " : "") + "You earn and spend your own points."
+    h("p", { class: "muted" }, (isAdmin() ? "Admin: you add and close members. " : "") + "You earn and spend your own points."
       + (a.partner ? ` ${a.partner.name} is your accountability partner.` : "")
       + (a.partnerOf.length ? ` You're the accountability partner of ${a.partnerOf.map((m) => m.name).join(", ")}.` : "")),
-    h("button", { type: "button", class: "ghost", onclick: run(hooks.logout) }, "Log out")));
+    h("label", { class: "field" }, h("span", {}, "Your name (you log in with it)"), rename)));
+
+  const pw = h("form", { class: "card fields" }, h("h3", { class: "wide" }, "Password"),
+    passwordInput("current", "Current password", "current-password"), passwordInput("new", "New password"),
+    passwordInput("again", "New password again"),
+    h("p", { class: "muted small wide" }, "Changing it signs you out everywhere else. Forgot it? Ask the admin for a reset link."),
+    h("div", { class: "row wide" }, h("button", { class: "primary" }, "Change password")));
+  pw.addEventListener("submit", run(async () => {
+    const d = new FormData(pw);
+    if (d.get("new") !== d.get("again")) throw new Error("The two new passwords don't match.");
+    await post("/api/password", { current: d.get("current"), new: d.get("new") });
+    pw.reset();
+    toast("Password changed. Your other sign-ins were ended.");
+    await drawSessions();
+  }));
+  add(el, pw);
+
+  const sessions = h("ul", { class: "plain" });
+  const drawSessions = async () => {
+    const ss = await get("/api/sessions");
+    fill(sessions, ...ss.map((x) => h("li", {},
+      h("span", { class: "grow" }, whatSignedIn(x), h("span", { class: "muted small" },
+        x.current ? " · this one" : ` · last used ${fmtWhen(x.lastUsed)}`)),
+      x.current ? null : h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+        await del(`/api/sessions/${x.id}`); toast("Signed out there"); await drawSessions();
+      }) }, "Sign out"))));
+  };
+  await drawSessions();
+  add(el, h("div", { class: "card" }, h("h3", {}, "Where you're signed in"),
+    h("p", { class: "muted small" }, "A sign-in unused for 90 days ends by itself."), sessions,
+    h("div", { class: "row wrap" },
+      h("button", { type: "button", class: "ghost", onclick: run(async () => {
+        const { ended } = await post("/api/sessions/end-others");
+        toast(ended ? `Signed out of ${ended} other place${ended === 1 ? "" : "s"}` : "You weren't signed in anywhere else");
+        await drawSessions();
+      }) }, "Sign out everywhere else"))));
+
+  // several people on one device: each keeps their own sign-in; switch without typing passwords again
+  const accts = await get("/api/device/accounts").catch(() => []);
+  add(el, h("div", { class: "card" }, h("h3", {}, "Accounts on this device"),
+    accts.length > 1 ? h("ul", { class: "plain" }, accts.map((x) => h("li", {},
+      h("span", { class: "grow" }, x.name, x.current ? h("span", { class: "muted small" }, " · now") : null),
+      x.current ? null : h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+        await hooks.flush(); // captures waiting to sync belong to the account they were made in
+        await post("/api/device/switch", { userId: x.id }); toast(`Switched to ${x.name}`); await hooks.restart();
+      }) }, "Switch")))) : h("p", { class: "muted small" }, "Share this device? Add another account and switch between them. Notifications on this device are for the account in use."),
+    h("div", { class: "row wrap" },
+      h("button", { type: "button", class: "ghost", onclick: run(hooks.addAccount) }, "Add another account"),
+      h("button", { type: "button", class: "ghost", onclick: run(hooks.logout) }, accts.length > 1 ? `Log out ${state.me.name}` : "Log out"))));
+
   add(el, await serverSettings(["timezone"], "You"));
   if (isAdmin()) add(el, await serverSettings(["publicUrl"], "Server"));
+
+  add(el, h("div", { class: "card" }, h("h3", {}, "Leave Bounty"),
+    h("p", { class: "muted" }, isAdmin()
+      ? "You're the admin. Hand the role to another member (Settings › People) before you close your account."
+      : "Closing your account keeps your tasks and points history, and the admin can reopen it. You can't sign in, nothing is charged, and your partner and shared projects let go of you."),
+    isAdmin() ? null : h("div", { class: "row wrap" },
+      h("button", { type: "button", class: "danger", onclick: run(async () => {
+        const password = await ask({ title: "Close your account?", body: "Type your password to close it. The admin can reopen it.",
+          input: "Your password", password: true, ok: "Close my account", danger: true });
+        if (!password) return;
+        await post("/api/account/close", { password });
+        state.me = null;
+        await hooks.restart();
+      }) }, "Close my account"),
+      h("button", { type: "button", class: "danger", onclick: run(async () => {
+        const password = await ask({ title: "Delete your account?", body: "Only an account with no tasks, points or apps can be deleted; otherwise close it. This can't be undone.",
+          input: "Your password", password: true, ok: "Delete", danger: true });
+        if (!password) return;
+        await api("DELETE", "/api/account", { password });
+        state.me = null;
+        await hooks.restart();
+      }) }, "Delete my account"))));
 }
 
 const LABELS = {
@@ -88,67 +180,153 @@ async function serverSettings(keys, title) {
 async function members(el) {
   const all = await get("/api/members");
   const a = state.account;
-  const others = all.filter((m) => m.id !== state.me.id);
+  const others = all.filter((m) => m.id !== state.me.id && !m.disabled);
+  const reachable = others.filter((m) => !m.isBlocked);
+  const names = h("datalist", { id: "memberNames" }, reachable.map((m) => h("option", { value: m.name })));
+  const nameInput = (label, value = "") => h("input", { list: "memberNames", "aria-label": label, placeholder: "A member's name",
+    value, autocomplete: "off" });
+
+  // partner requests to you: you decide
+  fill(el, names);
+  if (a.partnerRequests?.length) {
+    add(el, h("div", { class: "card" }, h("h3", {}, "Asked you to be their partner"),
+      h("p", { class: "muted" }, "If you accept, you'll hear when they miss a task (not ones labelled #private), and you can offer them tasks. Nothing more: no access to their lists or points."),
+      h("ul", { class: "plain" }, a.partnerRequests.map((m) => h("li", {}, h("span", { class: "grow" }, m.name),
+        h("button", { type: "button", class: "primary small", onclick: run(async () => {
+          await post(`/api/partner/requests/${m.id}/accept`); toast(`You're ${m.name}'s partner now`); await hooks.restart();
+        }) }, "Accept"),
+        h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+          await post(`/api/partner/requests/${m.id}/decline`); toast("Declined"); await hooks.restart();
+        }) }, "Decline"))))));
+  }
 
   // your accountability partner: one other member, with no powers; they hear about what you miss
-  const pick = h("select", { name: "partner", "aria-label": "Your accountability partner" },
-    h("option", { value: "" }, "Nobody"), ...others.map((m) => h("option", { value: String(m.id) }, m.name)));
-  pick.value = a.partner ? String(a.partner.id) : "";
+  const pick = nameInput("Your accountability partner", a.partner?.name || a.partnerPending?.name || "");
   const save = h("button", { type: "button", class: "primary", onclick: run(async () => {
-    if (pick.value) await api("PUT", "/api/partner", { partner: Number(pick.value) });
+    const v = pick.value.trim();
+    if (v) await api("PUT", "/api/partner", { partner: v });
     else await del("/api/partner");
-    toast(pick.value ? "Saved" : "You have no accountability partner now");
+    toast(v ? `Asked ${v}. They become your partner when they accept.` : "You have no accountability partner now");
     await hooks.restart();
   }) }, "Save");
-  fill(el, h("div", { class: "card" }, h("h3", {}, "Your accountability partner"),
+  add(el, h("div", { class: "card" }, h("h3", {}, "Your accountability partner"),
     h("p", { class: "muted" }, a.partner
       ? `${a.partner.name} hears when you miss a task, unless it's labelled #private. Misses on tasks they gave you come first. They can always offer you tasks, and that's all: they can't change your tasks or your points.`
-      : "Nobody yet. A partner hears when you miss a task (not ones labelled #private), and can always offer you tasks. Nothing more."),
-    others.length ? h("div", { class: "row" }, pick, save)
-      : h("p", { class: "muted small" }, isAdmin() ? "Add a member below first." : "There's nobody else here yet.")));
+      : a.partnerPending ? `You asked ${a.partnerPending.name}. They become your partner when they accept.`
+        : "Nobody yet. A partner hears when you miss a task (not ones labelled #private), and can always offer you tasks. Nothing more. They have to accept."),
+    h("div", { class: "row" }, pick, save,
+      a.partner || a.partnerPending ? h("button", { type: "button", class: "ghost", onclick: run(async () => {
+        await del("/api/partner"); toast("You have no accountability partner now"); await hooks.restart();
+      }) }, a.partner ? "Drop" : "Cancel request") : null)));
   if (a.partnerOf.length) {
     add(el, h("div", { class: "card" }, h("h3", {}, "You're the partner of"),
-      h("ul", { class: "plain" }, a.partnerOf.map((m) => h("li", {}, m.name))),
+      h("ul", { class: "plain" }, a.partnerOf.map((m) => h("li", {}, h("span", { class: "grow" }, m.name),
+        h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+          if (!(await ask({ title: `Stop being ${m.name}'s partner?`, body: "They're told, and can ask someone else.", ok: "Stop" }))) return;
+          await del(`/api/partner/of/${m.id}`); toast(`You aren't ${m.name}'s partner any more`); await hooks.restart();
+        }) }, "Stop")))),
       h("p", { class: "muted small" }, h("a", { href: "#partner" }, "See what they've missed"), ".")));
   }
 
   // your contacts: the members who may offer you tasks (one-way: adding them doesn't let you offer to them)
   const contacts = others.filter((m) => m.isContact);
-  const rest = others.filter((m) => !m.isContact && m.id !== a.partner?.id);
-  const addPick = h("select", { "aria-label": "Member to add" }, rest.map((m) => h("option", { value: String(m.id) }, m.name)));
+  const addPick = nameInput("Member to add");
   add(el, h("div", { class: "card" }, h("h3", {}, "Who can offer you tasks"),
     h("p", { class: "muted" }, "The members you add here can send you offers. Your partner always can. Nothing reaches your list until you accept."),
     contacts.length ? h("ul", { class: "plain" }, contacts.map((m) => h("li", {}, h("span", { class: "grow" }, m.name),
       h("button", { type: "button", class: "ghost", onclick: run(async () => {
         await del(`/api/contacts/${m.id}`); toast(`${m.name} can't offer you tasks now`); await hooks.restart();
       }) }, "Remove")))) : h("p", { class: "muted small" }, "Nobody yet."),
-    rest.length ? h("div", { class: "row" }, addPick, h("button", { type: "button", class: "primary", onclick: run(async () => {
-      await post("/api/contacts", { member: Number(addPick.value) }); toast("Added"); await hooks.restart();
-    }) }, "Add")) : null));
+    h("div", { class: "row" }, addPick, h("button", { type: "button", class: "primary", onclick: run(async () => {
+      if (!addPick.value.trim()) throw new Error("Type a member's name.");
+      await post("/api/contacts", { member: addPick.value.trim() }); toast("Added"); await hooks.restart();
+    }) }, "Add"))));
 
-  if (isAdmin()) {
-    const list = h("ul", { class: "plain" }, all.map((m) => h("li", {},
-      h("span", { class: "grow" }, m.name, h("span", { class: "muted small" },
-        m.isAdmin ? " · admin" : "")),
-      m.isAdmin ? null : h("button", { type: "button", class: "danger", onclick: run(async () => {
-        if (!(await ask({ title: `Remove ${m.name}?`, body: "Only a member with no tasks, points or apps of their own can be removed.", ok: "Remove", danger: true }))) return;
-        await del(`/api/members/${m.id}`); toast(`Removed ${m.name}`); await hooks.restart();
-      }) }, "Remove"))));
-    const f = h("form", { class: "fields" },
-      h("label", { class: "field" }, h("span", {}, "Name"), h("input", { name: "name", required: true, autocomplete: "off" })),
-      h("label", { class: "field" }, h("span", {}, "Password"), h("input", { name: "password", type: "password", minlength: "8", required: true, autocomplete: "new-password" })),
-      h("div", { class: "row wide" }, h("button", { class: "primary" }, "Add member")));
-    f.addEventListener("submit", run(async () => {
-      const d = new FormData(f);
-      await post("/api/members", { name: d.get("name"), password: d.get("password") });
-      toast("Added. They can log in here with that name and password.");
-      await hooks.restart();
-    }));
-    add(el, h("div", { class: "card" }, h("h3", {}, "Members"),
-      h("p", { class: "muted" }, "Everyone here has their own tasks, wallet and apps."), list, f));
-  }
+  // blocks: no ties of any kind, and they don't see you; they aren't told
+  const blocked = others.filter((m) => m.isBlocked);
+  const blockPick = nameInput("Member to block");
+  add(el, h("div", { class: "card" }, h("h3", {}, "Blocked"),
+    h("p", { class: "muted" }, "Someone you block can't ask you to be their partner, offer you tasks, share a project with you or see you focusing, and doesn't see you in the member list. Any of those between you end now. They aren't told."),
+    blocked.length ? h("ul", { class: "plain" }, blocked.map((m) => h("li", {}, h("span", { class: "grow" }, m.name),
+      h("button", { type: "button", class: "ghost", onclick: run(async () => {
+        await del(`/api/blocks/${m.id}`); toast(`Unblocked ${m.name}`); await hooks.restart();
+      }) }, "Unblock")))) : null,
+    h("div", { class: "row" }, blockPick, h("button", { type: "button", class: "danger", onclick: run(async () => {
+      const v = blockPick.value.trim();
+      if (!v) throw new Error("Type a member's name.");
+      if (!(await ask({ title: `Block ${v}?`, body: "Your partnership, contacts, shared projects and pending offers with them end.", ok: "Block", danger: true }))) return;
+      await post("/api/blocks", { member: v }); toast(`Blocked ${v}`); await hooks.restart();
+    }) }, "Block"))));
+
+  if (isAdmin()) add(el, adminMembers(all));
   add(el, await joining());
   add(el, await invites());
+}
+
+const LIST = {
+  all: ["Everyone", "Every member sees everyone on this server."],
+  connected: ["People they're connected to", "Members see only their partner, contacts and people they share a project with. Others can be added by their exact name."],
+};
+
+function adminMembers(all) {
+  const rows = all.map((m) => {
+    const acts = [];
+    if (m.id !== state.me.id && !m.disabled) {
+      acts.push(h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+        const r = await post("/api/password/reset-links", { member: m.id });
+        showOnce({ title: `Reset link for ${m.name}`, body: "Send it to them. It's shown only now, works once, for 24 hours, and signs them out everywhere.",
+          text: location.origin + r.path });
+      }) }, "Reset password"));
+      acts.push(h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+        const password = await ask({ title: `Make ${m.name} the admin?`, body: "You become a member. Type your password to confirm.",
+          input: "Your password", password: true, ok: "Hand over" });
+        if (!password) return;
+        await post("/api/admin/hand-over", { member: m.id, password }); toast(`${m.name} is the admin now`); await hooks.restart();
+      }) }, "Make admin"));
+      acts.push(h("button", { type: "button", class: "danger small", onclick: run(async () => {
+        if (!(await ask({ title: `Close ${m.name}'s account?`, body: "Their data is kept and you can reopen it. They can't sign in, their apps stop, nothing is charged or sent, and their partner and shared projects let go of them.", ok: "Close account", danger: true }))) return;
+        await post(`/api/members/${m.id}/close`); toast(`Closed ${m.name}'s account`); await hooks.restart();
+      }) }, "Close"));
+    }
+    if (m.disabled) {
+      acts.push(h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+        await post(`/api/members/${m.id}/reopen`); toast(`Reopened ${m.name}'s account`); await hooks.restart();
+      }) }, "Reopen"));
+    }
+    if (!m.isAdmin) {
+      acts.push(h("button", { type: "button", class: "danger small", onclick: run(async () => {
+        if (!(await ask({ title: `Delete ${m.name}'s account?`, body: "Only an account with no tasks, points or apps of its own can be deleted. Close it otherwise.", ok: "Delete", danger: true }))) return;
+        await del(`/api/members/${m.id}`); toast(`Deleted ${m.name}`); await hooks.restart();
+      }) }, "Delete"));
+    }
+    return h("li", { class: "wrap" },
+      h("span", { class: "grow" }, m.name, h("span", { class: "muted small" },
+        m.isAdmin ? " · admin" : m.disabled ? " · closed" : "")),
+      h("span", { class: "row wrap" }, ...acts));
+  });
+  const f = h("form", { class: "fields" },
+    h("label", { class: "field" }, h("span", {}, "Name"), h("input", { name: "name", required: true, autocomplete: "off" })),
+    h("label", { class: "field" }, h("span", {}, "Password"), h("input", { name: "password", type: "password", minlength: "8", required: true, autocomplete: "new-password" })),
+    h("div", { class: "row wide" }, h("button", { class: "primary" }, "Add member")));
+  f.addEventListener("submit", run(async () => {
+    const d = new FormData(f);
+    await post("/api/members", { name: d.get("name"), password: d.get("password") });
+    toast("Added. They can log in here with that name and password.");
+    await hooks.restart();
+  }));
+  const listPick = h("select", { "aria-label": "Who members see" },
+    ...Object.entries(LIST).map(([v, [label]]) => h("option", { value: v }, label)));
+  const listNote = h("p", { class: "muted small" });
+  get("/api/settings").then((s) => { listPick.value = s.memberList || "all"; listNote.textContent = LIST[listPick.value][1]; }).catch(() => {});
+  listPick.addEventListener("change", run(async () => {
+    await patch("/api/settings", { memberList: listPick.value });
+    listNote.textContent = LIST[listPick.value][1];
+    toast("Saved");
+  }));
+  return h("div", { class: "card" }, h("h3", {}, "Members"),
+    h("p", { class: "muted" }, "Everyone here has their own tasks, wallet and apps. Closing an account keeps its data; only an empty account can be deleted."),
+    h("ul", { class: "plain" }, rows), f,
+    h("label", { class: "field" }, h("span", {}, "Who members see in the member list"), listPick), listNote);
 }
 
 // --- who can sign up (the admin picks), and join links (anyone, unless sign-up is closed) ---------------

@@ -43,8 +43,12 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 **People**
 - Members: the first account is the admin, who adds and removes the others. Others can also sign up from the login screen: the admin lets anyone sign up (the default), only people with a join link, or nobody. Each member has their own tasks, inbox, apps and wallet; nobody sees anyone else's.
-- An optional accountability partner per member (Settings › People, `bounty partner set NAME`). When you miss a task (the penalty is charged, or you delete it while overdue) they get a notification and see it on their Partner page, with the misses on tasks they gave you first. Label a task `#private` to keep it to yourself. That's all they get: no approvals, no edits, no access to your lists or points.
+- Accounts: change your name and password, see where you're signed in and sign out anywhere (Settings › Account, `bounty account`, `bounty password change`, `bounty sessions`). A sign-in unused for 90 days ends by itself, and too many wrong passwords lock a name for a few minutes. Forgot your password? The admin makes a one-time reset link (Settings › People › Reset password, `bounty password link NAME`); an admin who forgot theirs runs `bounty recover NAME --data DIR` on the server. Several people can share one browser or app: Settings › Account › Add another account, then switch.
+- Leaving: the admin closes a member's account, or you close your own. Its data stays (the admin can reopen it), but nobody can sign in, its apps stop, nothing is charged or sent, and partners and shared projects let go of it. An account with no data can be deleted. The admin hands the role to another member before leaving (`bounty members hand-over NAME`).
+- An optional accountability partner per member (Settings › People, `bounty partner set NAME`). They have to accept first (`bounty partner accept NAME`), and can step down later (`bounty partner leave NAME`). When you miss a task (the penalty is charged, or you delete it while overdue) they get a notification and see it on their Partner page, with the misses on tasks they gave you first. Label a task `#private` to keep it to yourself. That's all they get: no approvals, no edits, no access to your lists or points.
 - Contacts: the members you add (Settings › People, `bounty contacts add NAME`) can offer you tasks. It's one-way, and your partner always can.
+- Blocks: block a member (Settings › People, `bounty blocks add NAME`) and every tie between you ends (partner, contacts, shared projects, pending offers), they can't make new ones, and you drop out of their member list. They aren't told. The admin can also show members only the people they're connected to (`bounty settings set memberList connected`).
+- Get your own open tasks back from a day's backup (Settings › Data, `bounty backup restore NAME`); nobody else's data is read, and your points don't change.
 - Offers: a contact, your partner (assigning a task), or anyone with an invite link can propose a task. You accept or decline each one, and can change the points, the penalty or the due time when you accept. A link can't suggest a penalty. When a task someone gave you is finished, they hear about it (never about a miss; that's your partner's).
 - Shared projects: share a project with other members (its **Share** button, `bounty share add House sam`). Everyone in it adds their own tasks and sees everyone's (not `#private` ones), gives each other tasks in it as offers, and takes what's up for grabs. Each task stays its member's, with their own points; nobody can change anyone else's.
 - The bounty board: post a task for anyone who added you (or for a shared project's members); the first to claim it gets it on their list (`bounty board post "Wash the car" -p 30`, `bounty board claim 4`).
@@ -283,10 +287,16 @@ bounty offers send "Walk the dog" -p 20 --to sam --penalty 8                # sa
 bounty offers ls | accept 3 -p 25 --penalty 5 | decline 3 --note "not this week"          # you answer
 bounty invites add Sam                                                        # a link anyone can use to offer you tasks
 bounty adjust -- -10 "skipped the gym"                                        # correct your own points
-bounty members ls | add sam | rm sam                                          # the admin adds and removes members
+bounty members ls | add sam | rm sam | close sam | reopen sam | hand-over sam   # the admin's member list
+bounty account show | rename Sam | close | delete                             # your account
+bounty password change | link sam | reset LINK                                # change, or reset with the admin's link
+bounty recover me --data ~/.bounty                                            # on the server: a reset link for anyone
+bounty sessions ls | end 4 | end-others                                       # where you're signed in
+bounty blocks ls | add sam | rm sam                                           # no ties of any kind with someone
+bounty backup mine | restore bounty-20261218.db [--dry-run]                   # your own tasks back from a backup
 bounty signup sam [--join LINK]                                               # create your own account
 bounty join add sam | ls | revoke 3                                           # join links: let someone sign up
-bounty partner show | set pat | clear | failures                              # your accountability partner; what your members missed
+bounty partner show | set pat | clear | accept sam | decline sam | leave sam | failures   # partners, who must accept
 bounty contacts ls | add sam | rm sam                                         # who may offer you tasks
 bounty share ls | show House | add House sam | rm House sam | rm House | people House   # shared projects (rm with no name: leave)
 bounty board ls [--project House] [--mine] | post "Wash the car" -p 30 [--project House] | claim 4 [-p 25] | withdraw 4

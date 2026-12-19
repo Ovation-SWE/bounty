@@ -245,6 +245,7 @@ def test_sharing_a_template_gives_a_copy(owner, sam, eve, ntfy_log):
 def test_the_partner_hears_when_a_task_keeps_being_postponed(app, owner, sam, ntfy_log):
     pal = member(app, owner, "pal")
     sam.put("/api/partner", json={"partner": "pal"})
+    pal.post("/api/partner/requests/sam/accept")
     topic(pal, "pal-topic")
     t = task(sam, "Dentist", 5, due=soon(1))
     hidden = task(sam, "Rehab", 5, due=soon(1), labels=["private"])

@@ -137,7 +137,7 @@ def recipient(store: Store, user: dict, to) -> int:
     if to in (None, ""):
         raise TaskError("Say who the offer is for (`to`: a member's id or name).")
     try:
-        return members.find(store, to)["id"]
+        return members.find(store, to, user)["id"]
     except members.AccessError as e:
         raise TaskError(str(e), 404) from None
 
@@ -150,6 +150,8 @@ def from_member(store: Store, user: dict, data: dict) -> dict:
     from . import sharing
     shared = pid not in (None, "", 0) and str(pid).isdigit() and sharing.is_member(store, user["id"], int(pid)) \
         and sharing.is_member(store, to, int(pid))
+    if members.blocked_either(store, user["id"], to):
+        raise TaskError(f"No member called {data.get('to')}.", 404)
     if not shared and not members.may_offer(store, user["id"], to):
         raise TaskError(f"{members.name_of(store, to)} hasn't added you, so you can't offer them tasks yet.", 403)
     return _create(store, data, to=to, from_name=user["name"], user_id=user["id"], invite_id=None,

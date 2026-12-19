@@ -556,12 +556,43 @@ def _join_links(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX join_links_user ON join_links(user_id)")
 
 
+def _accounts(conn: sqlite3.Connection) -> None:
+    """Account upkeep (accounts.py). `users.disabled`: when the account was closed (no sign-in, no penalties, no
+    notifications; the data and ledger stay). Sessions remember when they were last used, and expire after a while
+    unused. A partner must accept (`partners.accepted`; existing partners count as accepted). Password reset links
+    (single use, sha256 only) and blocks."""
+    conn.execute("ALTER TABLE users ADD COLUMN disabled TEXT")
+    conn.execute("ALTER TABLE sessions ADD COLUMN last_used TEXT")
+    conn.execute("ALTER TABLE sessions ADD COLUMN agent TEXT")
+    conn.execute("UPDATE sessions SET last_used = created")
+    conn.execute("CREATE INDEX sessions_user ON sessions(user_id)")
+    conn.execute("ALTER TABLE partners ADD COLUMN accepted TEXT")
+    conn.execute("UPDATE partners SET accepted = created")
+    conn.execute("""CREATE TABLE reset_links (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        made_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created TEXT NOT NULL,
+        expires TEXT NOT NULL,
+        used TEXT)""")
+    conn.execute("CREATE INDEX reset_links_user ON reset_links(user_id)")
+    conn.execute("""CREATE TABLE blocks (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created TEXT NOT NULL,
+        PRIMARY KEY (user_id, blocked_id),
+        CHECK (user_id != blocked_id))""")
+    conn.execute("CREATE INDEX blocks_blocked ON blocks(blocked_id)")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
                                                      _pressure_foundation, _rescue, _work_sessions, _stuck,
-                                                     _allowance, _bundles, _partners, _together, _join_links]
+                                                     _allowance, _bundles, _partners, _together, _join_links,
+                                                     _accounts]
 LATEST = len(STEPS)
 
 

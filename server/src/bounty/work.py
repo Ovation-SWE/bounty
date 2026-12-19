@@ -87,7 +87,7 @@ def start(store: Store, user: dict, task_id: int, minutes: int = 5, together: bo
     guests = []
     for who in invite or []:
         try:
-            m = members.find(store, who)
+            m = members.find(store, who, user)
         except members.AccessError as e:
             raise TaskError(str(e), 404) from None
         if m["id"] != user["id"] and not members.connected(store, user["id"], m["id"]):
