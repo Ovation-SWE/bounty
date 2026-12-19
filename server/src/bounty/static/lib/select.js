@@ -1,7 +1,6 @@
 // Multi-select and the bulk bar. Hold a row still and let go on a phone; shift-, cmd- or ctrl-click on a desktop, or `x` on
 // the focused row. While anything is selected a plain tap toggles rows instead of opening them; Esc clears.
-// Every bulk action is one POST /api/tasks/bulk: the server applies each task through its normal path and edits
-// that ease a penalty wait for the reviewer (the result says which).
+// Every bulk action is one POST /api/tasks/bulk: the server applies each task through its normal path.
 
 import { post } from "./api.js";
 import { changed, projectTree, sectionsOf, state } from "./store.js";
@@ -61,10 +60,9 @@ const key = (what) => `${what}-${Date.now().toString(36)}-${Math.random().toStri
 export async function bulk(action, ids, extra = {}) {
   const r = await post("/api/tasks/bulk", { action, ids, idem_key: key(action), ...extra });
   const failed = r.results.filter((x) => !x.ok);
-  const bits = [`${r.ok - r.changes} of ${r.results.length} ${verb[action] || "changed"}`];
-  if (r.changes) bits.push(`${r.changes} sent to your reviewer`);
+  const bits = [`${r.ok} of ${r.results.length} ${verb[action] || "changed"}`];
   if (failed.length) bits.push(`${failed.length} failed: ${failed[0].error}`);
-  toast(r.results.length === 1 && !failed.length && !r.changes ? cap(verb[action] || "Done") : bits.join(", "));
+  toast(r.results.length === 1 && !failed.length ? cap(verb[action] || "Done") : bits.join(", "));
   await changed();
   return r;
 }
@@ -144,7 +142,7 @@ export const actions = {
   },
   async delete(ids) {
     if (await ask({ title: `Delete ${ids.length} task${ids.length === 1 ? "" : "s"}?`,
-      body: "Tasks with a penalty you can't quietly drop go to your reviewer instead.", ok: "Delete", danger: true })) {
+      body: "An overdue task still counts as missed for your partner.", ok: "Delete", danger: true })) {
       await bulk("delete", ids);
     }
   },
@@ -170,7 +168,7 @@ function drawBar() {
     onclick: run(async () => { await fn(ids()); clearSelection(); }) }, icon(ic, "ico"), h("span", { class: "bl" }, label));
   fill(bar,
     h("button", { type: "button", class: "ghost", "aria-label": "Clear the selection", title: "Clear (Esc)", onclick: clearSelection }, icon("close")),
-    h("span", { class: "bulk-count" }, `${sel.size} selected`), // read out through #live (see sync)
+    h("span", { class: "bulk-count" }, String(sel.size), h("span", { class: "bl" }, " selected")), // read out through #live (see sync)
     h("button", { type: "button", class: "ghost small", onclick: () => { for (const li of rows()) sel.add(Number(li.dataset.id)); sync(); } }, "All"),
     h("span", { class: "spacer" }),
     act("Complete", "check", actions.complete),

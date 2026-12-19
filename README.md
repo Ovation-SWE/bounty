@@ -6,12 +6,13 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 - **Todo:** custom points per task, due dates with reminders, penalties for missing them, repeating tasks and habits, projects with sections, sub-tasks, labels and priorities.
 - **Members, separate wallets:** a household or team shares one server; everyone has their own tasks, apps and points.
-- **Reviewers:** someone you trust reviews what you check off. Points are paid right away, and a rejection takes them back. One person can review several members.
-- **Offers:** another member, or anyone with an invite link you made, can offer you a task. It joins your list only when you accept it, and only your reviewer can attach a penalty.
-- **Debt:** penalties and rejections can take your balance below zero. Every paired app stays locked until you're back above zero.
+- **An accountability partner:** someone you trust hears about every task you miss, except the ones labelled `#private`. Misses on tasks they gave you come first. They have no other powers over your tasks or points.
+- **Offers:** members you've added, your partner, or anyone with an invite link you made can offer you a task. It joins your list only when you accept it, and you can change its points or penalty first.
+- **Debt:** penalties can take your balance below zero. Every paired app stays locked until you're back above zero (unless the allowance is on).
+- **Pressure and recovery:** calm overdue notices with a rescue window, a welcome-back screen after time away, five-minute starts, help with tasks that keep slipping, and an optional daily **allowance** of app time that shrinks as deadlines close in. See [Pressure and recovery](#pressure-and-recovery).
 - **Apps own their prices.** Each app decides what costs points and how much. Bounty is the wallet.
 - **Self-hosted:** one small server (Mac or NAS) with SQLite. Other members reach it over Tailscale.
-- **Everywhere:** a web app (installable PWA), an Android app, the `bounty` CLI, and notifications by web push, Android or [ntfy](https://ntfy.sh).
+- **Everywhere:** a web app (installable PWA), an Android app, a Mac app, the `bounty` CLI, and notifications by web push, Android, Mac or [ntfy](https://ntfy.sh).
 
 ## Features
 
@@ -23,9 +24,9 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Due times, with a reminder before they pass (default 60 minutes), and as many reminders per task as you like: at a time (once or repeating until it's done), some time before it's due, or on arriving at or leaving a place (Android). See [Reminders](#reminders).
 - A penalty per task, charged once when it goes overdue. It defaults to half the points.
 - Repeat rules: `daily`, `every:N`, `weekly:MO,WE` and `monthly:D`. The next one is created when an occurrence is done or missed.
-- Undo a check-off while it awaits review.
-- Comments and files on a task: a thread between you and your reviewer, with attachments (photos, receipts, PDFs) up to 100 MB each. An activity log records who created, changed, finished, reviewed, commented on or deleted each task.
-- Streaks for repeating tasks, visible to you and your reviewer: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
+- Undo a check-off any time.
+- Comments and files on a task: your own notes, with attachments (photos, receipts, PDFs) up to 100 MB each. An activity log records who created, changed, finished, commented on or deleted each task.
+- Streaks for repeating tasks: the current and best streak, "9 of the last 10", and a dot per occurrence (on time, late, missed, rejected).
 - Insights: tasks completed per day and week, points earned and spent, on time vs late vs missed, and per project (open, completed, overdue, progress, a 28-day burn-down, recent activity). Charts are plain SVG with a table view. `bounty insights [--project X] [--days N]`.
 - Daily and weekly goals (tasks completed) with goal streaks, shown on Today, in Habits and in Insights; optionally a notification when you reach the daily goal. Days off (weekdays) and vacations pause goal and habit streaks without breaking them; penalties still apply. `bounty goals`, `bounty daysoff`.
 - Capture from anywhere: press `q` or `c` in the web app (Ctrl/Cmd+K opens search and commands), use the installed app's "Capture" shortcut, or on Android share text to Bounty or use the launcher shortcut. Offline captures queue on the device and sync later without duplicates.
@@ -33,19 +34,23 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Search over task titles, notes and comments (SQLite FTS5): `/` in the web app, or `bounty search passport`.
 - Each project and saved filter is a list, a board (columns are sections, or a filter's groups, or priorities) or a calendar (month or week); the choice is kept on the server. Drag tasks to reorder them, onto a column or section, onto a project in the sidebar, or onto a calendar day; drop one across the middle of another to make it a sub-task.
 - Most of a task is set without typing. Drag a task (with a mouse; on a phone hold it a moment, then move, or swipe it left) and it turns into a ball, and a dock of targets opens: finish, open, delete, a priority, a project, the next eight days and an analog clock (the angle is the time; inner ring AM, outer PM). Hover a day for a moment and it sticks, then carry on to the clock to set day and time in one drag; the Deadline / Plan for switch picks which date it sets. On each row the flag and the points are cyclers: click (tap) to raise the priority or step the points up an effort scale (1, 2, 3, 5, 8, 13, 20, 30, 50), right-click (shift-click, or flick down on a phone) to lower; both wrap around. In the task pane, dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for typing. Files dragged from the computer onto a row are attached to it.
-- Select several (shift/cmd-click or `x`; on a phone, hold a task and let go) to complete, reschedule, move, prioritise, label or delete them at once (`bounty bulk`). Edits that ease a penalty still go to your reviewer.
+- Select several (shift/cmd-click or `x`; on a phone, hold a task and let go) to complete, reschedule, move, prioritise, label or delete them at once (`bounty bulk`).
 - One-line capture: `gym mon wed fri 6pm 40p #health` becomes a weekly task worth 40 points. The server reads it, so the web app, the CLI and Android agree. Natural phrasing works too: `call mom tomorrow at 6 pm 10 points project home`. Everything you add lands in the Inbox unless you name a project; a line without points waits there, with a row of points to tap. **All tasks** shows every open task and every line still without points together, grouped by project, date or points. See [Quick capture](#quick-capture).
 
 **Points**
 - An append-only ledger: earn, revoke, penalty, spend and adjust. The balance is the sum, and mistakes are fixed with new entries.
 - Debt is allowed. At a balance of 0 or less, paired apps must stop paid usage.
-- Points under review show separately from the balance.
 
 **People**
 - Members: the first account is the admin, who adds and removes the others. Others can also sign up from the login screen: the admin lets anyone sign up (the default), only people with a join link, or nobody. Each member has their own tasks, inbox, apps and wallet; nobody sees anyone else's.
-- An optional reviewer per member, who approves or rejects finished tasks (a rejection takes the points back) and gives bonuses or fines. A reviewer can switch to the lists of the members they review, and Needs you gathers everything waiting on them.
-- Loophole-proof penalties: with a reviewer, easing a task's penalty (a lower penalty, a later due time, a changed or removed repeat, or deleting it) becomes a change request the reviewer approves. Making a task stricter is free, and so are the first 10 minutes after you create it.
-- Offers: another member (assigning a task), or anyone with an invite link, can propose a task. You accept or decline each one, and only your reviewer can attach a penalty.
+- An optional accountability partner per member (Settings › People, `bounty partner set NAME`). When you miss a task (the penalty is charged, or you delete it while overdue) they get a notification and see it on their Partner page, with the misses on tasks they gave you first. Label a task `#private` to keep it to yourself. That's all they get: no approvals, no edits, no access to your lists or points.
+- Contacts: the members you add (Settings › People, `bounty contacts add NAME`) can offer you tasks. It's one-way, and your partner always can.
+- Offers: a contact, your partner (assigning a task), or anyone with an invite link can propose a task. You accept or decline each one, and can change the points, the penalty or the due time when you accept. A link can't suggest a penalty. When a task someone gave you is finished, they hear about it (never about a miss; that's your partner's).
+- Shared projects: share a project with other members (its **Share** button, `bounty share add House sam`). Everyone in it adds their own tasks and sees everyone's (not `#private` ones), gives each other tasks in it as offers, and takes what's up for grabs. Each task stays its member's, with their own points; nobody can change anyone else's.
+- The bounty board: post a task for anyone who added you (or for a shared project's members); the first to claim it gets it on their list (`bounty board post "Wash the car" -p 30`, `bounty board claim 4`).
+- Focus together: start a session that people you know can see and join, each on their own task, never seeing what the others work on (**Focus together**, `bounty start 12 --together --invite sam`, `bounty focus join`).
+- Share a template: give a member their own copy of one of yours (`bounty templates share "Weekly reset" --to sam`).
+- Your partner also sees tasks you keep postponing (moved later twice in two weeks; a note on the third time), not `#private` ones (`bounty postponed`).
 
 **Apps**
 - Pair an app with a 6-digit code you approve, and revoke it any time. It spends your points only.
@@ -53,8 +58,8 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - JavaScript and Python SDKs, a Claude Code skill that wires Bounty into an app, and an OpenAPI contract.
 
 **Everywhere**
-- A web app (installable PWA), an Android app, and a `bounty` CLI with `--json` output for every feature.
-- Notifications by web push, Android and ntfy.
+- A web app (installable PWA), an Android app, a Mac app (menu bar wallet, ⌃⌥B capture), and a `bounty` CLI with `--json` output for every feature.
+- Notifications by web push, Android, Mac and ntfy.
 - Optional AI with your own Claude API key: free text or voice into proposed tasks, and lists asked for in plain English. Off until you add a key, and you see exactly what's sent first.
 
 **Your data**
@@ -64,9 +69,24 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - A database backup every day, the newest 14 kept.
 - A calendar feed (ICS URL) of your open tasks for Proton, Google or Apple Calendar, on its own port so it can be public while the rest stays private.
 
+## Pressure and recovery
+
+Built to help you get going again rather than to punish slipping. Everything here is per member and in Settings › Pressure and recovery (`bounty recovery show | set KEY VALUE`).
+
+- **Overdue, calmly.** When a task with a penalty goes overdue you get one quiet notice: "It happens. Re-plan it within 2 hours and there's no penalty." **Re-plan** offers a fresh-start time (this evening, tomorrow morning, the weekend, Monday, the 1st), the smallest next step and a cue. The rescue window is `rescueHours` (default 2); after it, the penalty is charged and your partner hears about the miss. `bounty replan 12 --to tomorrow --first-step "open the doc"`.
+- **Effort, dread, first step, cue.** `write report ~2h d4 > open the outline` in quick add. The first step shows on the row and in reminders; AI can suggest one.
+- **Five-minute start.** Start 5, 15 or 25 minutes on a task; stopping early is fine. A bar under the header keeps time. `bounty start 12`, `bounty stop`.
+- **Welcome back.** After two days away (`comebackDays`), the app opens with "Welcome back." and two choices: start five minutes on one thing, or a fresh start that moves everything overdue to tomorrow morning. After three days, one gentle note ("Nothing is on fire"), at most three in a row.
+- **Plan the week.** Sunday evening (and the 1st), pick up to three things and say when you'll do each. `bounty week plan 12 15 --cue 12="Tue after lunch"`.
+- **Slipping tasks.** A task snoozed or postponed three times, dreaded and untouched for a week, or a habit missed twice gets a card on Today: make it smaller, split it, start five minutes, or tell your partner. **I'm stuck** tells your partner without any penalty.
+- **The allowance** (off by default; `bounty recovery set allowanceMode on`). Your apps get minutes a day instead of only points: 120 when things are calm, down to a floor of 20 as deadlines close in, from how much work is due by each deadline against your focus time (`focusMinPerDay`, `workWindow`, days off). It never falls within a day and falls at most a quarter from one day to the next. Work sessions give up to 30 minutes back. Past the allowance, points buy more time at a price that rises with pressure (`pointsExtend`), and debt no longer locks apps (`gateOnDebt` off). Apps see only the minutes and a short note, never your tasks. `bounty allowance explain`, `bounty pause --days 7` (a hard week: the full allowance, up to 14 days in any 30).
+- **Temptation bundles.** Tie an app's treat to a task ("podcasts while I clean the kitchen"): it's free, outside the allowance, only while a work session on that task runs. In the task pane, or `bounty bundle add 12 --app Narrate --item podcasts`.
+
+`scripts/pressure_sim.py --member NAME` replays your own history through the model (a table, the largest one-day drops, and an SVG) to tune the constants before you turn the allowance on.
+
 ## Quick capture
 
-Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase counts only when it matches exactly, so everything else stays in the title. Chips under the line show how it will be read; tap one to adjust it in the full form, and `bounty parse ...` does the same from the CLI. A row of points (1 to 50) under the line writes the points for you.
+Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase counts only when it matches exactly, so everything else stays in the title. Pills under the line show how it will be read (`bounty parse ...` does the same from the CLI); × removes one. Or skip the syntax: the buttons below (Due, Plan, Points, Project, Priority, Labels, Repeat, More) set the same things with a tap and win over the line. Enter adds and the sheet stays open for the next task; Shift+Enter starts a new line, and long text goes to Assist.
 
 | Write | Meaning |
 |---|---|
@@ -79,6 +99,7 @@ Press + (or `q`) and type a line (or `bounty inbox add ...`). A word or phrase c
 | `tonight`, `tomorrow morning` (`afternoon`, `evening`, `night`), `next week`, `this weekend` | 8pm today; 9am, 3pm, 6pm, 8pm on that day; the coming Monday; the coming Saturday |
 | `daily`, `everyday`, `every weekday`, `every 2 days`, `every tue`, `weekly`, `monthly`, `weekly:MO,WE`, `monthly:15` | repeat |
 | `mon wed fri` | two or more weekdays repeat weekly on those days |
+| `plan:sat`, `plan:tomorrow@2pm`, `plan:2027-01-05@18:30` | planned for: when you mean to do it (9am without a time). Unlike the due time it costs nothing if it slips. |
 
 Times are read in your timezone setting. To keep a line exactly as typed, use `bounty inbox add --literal`.
 
@@ -89,14 +110,16 @@ Times are read in your timezone setting. To keep a line exactly as typed, use `b
 | Web app (desktop) | `q` or `c` opens quick add, `/` or Ctrl/Cmd+K searches, `g t` / `g u` / `g n` go to Today, Upcoming, Needs you. `?` lists them all. |
 | Installed web app | The "Capture" app shortcut opens `/#capture`, and Share > Bounty hands over text where the browser supports share targets. |
 | Android | Share text to **Bounty** from any app, or use the **Capture** launcher shortcut (long-press the icon; drag it out to pin it). No need to open Bounty first. |
+| Mac | Press **⌃⌥B** anywhere for a capture line over whatever app is in front (Enter adds, Esc closes; it shows how the line will be read as you type), or type into the line in the menu bar. |
 | Terminal | `bounty inbox add ...` |
 
 **Offline:** every capture is saved on the device first, with an `idem_key` and the time you typed it, then sent when Bounty is reachable. Retries count once, and "tomorrow" means the day after you typed it, not the day it synced.
 - Web: a queue in the browser, sent on reconnect or every 30 seconds. The page itself loads offline only over https or localhost, because browsers allow service workers only there.
 - Android: a background job that waits for a connection, so it works with the app closed and over plain http. If you're logged out it tells you.
+- Mac: lines wait in `~/Library/Application Support/Bounty/capture-queue.json` and go out on the next check (every minute, on waking from sleep), also over plain http. The menu bar says how many are waiting, and if you need to sign in.
 - CLI: unsent lines wait in `~/.config/bounty/queue.json`. They go out before your next `inbox add`, or with `bounty inbox sync`.
 
-A global shortcut that works outside the browser isn't something a web page can register. Bind `bounty inbox add` in your launcher instead (Raycast, Alfred, a macOS Shortcut).
+A global shortcut that works outside the browser isn't something a web page can register: use the Mac app's ⌃⌥B, or bind `bounty inbox add` in your launcher (Raycast, Alfred, a macOS Shortcut).
 
 ## Your data
 
@@ -159,7 +182,7 @@ bounty settings set calendarUrl https://<machine>.<tailnet>.ts.net:8443
 
 Off until you add a Claude API key (from the Anthropic Console) in Settings › AI, or with `bounty ai key set`. The model runs at Anthropic, not on your server. While AI is off, Bounty never contacts Anthropic and no AI buttons appear.
 
-- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep. Lines with points become tasks; the rest wait in your inbox. Claude never adds points you didn't say.
+- **Assist:** type or say something like "renew my passport before March, call mom on Sunday, gym three times a week" and press **Assist** in quick add. There is no length limit: dump everything on your mind and Claude picks out the tasks. Claude proposes one quick-add line per task, Bounty reads each line with its own parser, and you tick the ones to keep and adjust their points. Claude sets each task's due date (only for a real deadline), a planned date (spread over your lighter days, never a day off) and points on your own scale: it sees your recent tasks' titles and points, how many tasks are due or planned on each of the next three weeks' days, your days off and goal, and your points earned and spent per day. Lines with points become tasks; the rest wait in your inbox.
 - **Voice:** where the browser can transcribe speech, quick add shows a microphone. The browser does the transcription (Chrome uses Google's servers for it), then the text goes to Assist.
 - **Ask AI:** in search (Cmd/Ctrl+K), type "overdue work tasks" or "everything tagged errand this week" and choose **Ask AI**. Claude turns it into a task query and you see the matches.
 
@@ -183,9 +206,9 @@ bounty ai key clear
 
 The web app works with a keyboard alone and with a screen reader.
 
-- **Keyboard:** Tab reaches every control, and the focused one always has a visible ring (light and dark). Press `?` for the shortcuts: `q` adds a task, `/` or Cmd/Ctrl+K searches, `g` then a letter goes to a screen, `j`/`k` move between tasks, `e` or Enter opens one, `x` selects it, `m` moves it, `d` reschedules it, `1`–`4` set its priority, Alt+↑/↓ reorder it, `z` undoes the last finish. `m` and `d` are also how you move a card on a board or a task on the calendar without dragging. Escape closes whatever is open (search, a dialog, the task pane, a menu) and puts focus back where you were.
+- **Keyboard:** Tab reaches every control, and the focused one always has a visible ring (light and dark). Press `?` for the shortcuts: `q` adds a task, `/` or Cmd/Ctrl+K searches, `g` then a letter goes to a screen, `j`/`k` move between tasks, `e` or Enter opens one, `x` selects it, `m` moves it, `d` reschedules it, `1`–`4` set its priority, Alt+↑/↓ reorder it, `z` undoes the last finish, and `g` then `1`, `2` or `3` focuses the sidebar, the list or the open task (each pane's title shows its number). `m` and `d` are also how you move a card on a board or a task on the calendar without dragging. Escape closes whatever is open (search, a dialog, the task pane, a menu) and puts focus back where you were. The `?` dialog also turns single-key shortcuts off (for voice control); Escape, Enter, Delete and Cmd/Ctrl+K keep working.
 - **Screen readers:** buttons and links have names (a task's circle says "Finish *task title*"), the current screen is marked in the tab bar and the sidebar, and messages ("+40 points", "3 selected") are read out without moving focus. On a phone, the task pane is a dialog: the page behind it is out of reach until it closes.
-- **Display:** text meets WCAG AA contrast in both themes; Settings › Appearance picks light, dark or the system's choice. Animations stop when the system asks for reduced motion. On a touch screen every control is at least 44px tall, and the layout keeps clear of notches and the home indicator.
+- **Display:** a terminal look (tiled panes, monospace JetBrains Mono, served from the app itself) in Catppuccin Mocha (dark) or Latte (light), with text that meets WCAG AA contrast in both; Settings › Appearance picks light, dark or the system's choice. Status is never colour alone: overdue rows say `[late]`, a wallet at 0 or below says `[locked]` (`[debt]` below 0). Animations stop when the system asks for reduced motion. On a touch screen every control is at least 44px tall, and the layout keeps clear of notches and the home indicator.
 
 `tests/test_a11y.py` checks the parts that can be checked without a browser (names, landmarks, focus rings, reduced motion, touch sizes, theme contrast). Headings inside some cards still skip a level (h1, then h3).
 
@@ -199,6 +222,7 @@ The web app works with a keyboard alone and with a screen reader.
 | `sdk/python/` | Python SDK (`bounty-sdk`, needs httpx) |
 | `skills/bounty-integrate/` | Claude Code skill that adds Bounty to any app's source code |
 | `android/` | Android app: the web app, notifications with the app closed, and place reminders |
+| `macos/` | Mac app: the web app in a window, notifications, the wallet in the menu bar, and ⌃⌥B capture |
 | `deploy/` | Dockerfile and docker-compose for a NAS |
 
 ## Run it
@@ -210,17 +234,27 @@ uv run bounty serve --host 0.0.0.0        # http://<this machine>:8777; data in 
 
 Open it in a browser and create the first account (the admin), or run `uv run bounty setup NAME`. On a NAS, use `deploy/docker-compose.yml`. GitHub Actions builds the image to `ghcr.io/<owner>/bounty`.
 
-**Members and reviewers.** Invite people to your tailnet; they open `http://<machine>:8777` and pick "New here? Create an account" (or run `bounty signup NAME`). Settings › Members › Joining (or `bounty settings set signup open|invite|closed`) decides who may sign up: anyone who reaches the server (the default), only people with a join link, or nobody. Any member can make a single-use join link, good for 7 days (`bounty join add sam`); the admin sees and revokes all of them. The admin can still add members by hand (`bounty members add NAME`). Each member picks their reviewer in Settings › Members (or `bounty reviewer set NAME`). Upgrading a one-owner Bounty keeps everything: the owner becomes the admin and the partner becomes their reviewer. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
+**Members and partners.** Invite people to your tailnet; they open `http://<machine>:8777` and pick "New here? Create an account" (or run `bounty signup NAME`). Settings › People › Joining (or `bounty settings set signup open|invite|closed`) decides who may sign up: anyone who reaches the server (the default), only people with a join link, or nobody. Any member can make a single-use join link, good for 7 days (`bounty join add sam`); the admin sees and revokes all of them. The admin can still add members by hand in Settings › People (or `bounty members add NAME`). Each member picks their accountability partner and the contacts who may offer them tasks in Settings › People (or `bounty partner set NAME`, `bounty contacts add NAME`). Upgrading keeps everything: a one-owner Bounty's owner becomes the admin, a reviewer becomes the accountability partner, tasks awaiting review count as approved, and pending change requests are cancelled. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
 
 **Notifications.**
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
 - **Web push:** Settings › "Enable notifications on this device". Browsers allow it only over HTTPS or on localhost. `tailscale serve --bg 8777` gives you HTTPS on your tailnet.
 - **Android app:** checks every 15 minutes, using your login. Reminders have Complete and Snooze buttons. It also fires place reminders (see [Reminders](#reminders)).
+- **Mac app:** checks every minute while it runs (closing the window leaves it in the menu bar), using your login. Reminders have Complete and Snooze buttons.
 - **From the CLI:** `bounty notify ls` shows your latest notifications; `bounty notify test` sends one.
 
 **Android.** Install `bounty.apk` from the [latest release](https://github.com/Ovation-SWE/bounty/releases/latest) (allow your browser or file manager to install apps when Android asks). It asks for your server's address once. After that it **updates itself**: every push to `main` that changes `android/` builds a new release (`.github/workflows/android.yml`), and the app checks for one every 6 hours and when you open it. It offers the update in a notification and a dialog; **Settings › This device › Check for updates** checks now. The first update asks you to allow installs from Bounty, then shows Android's confirm screen (and maybe a Play Protect prompt: "Install without scanning" is under "More details"). On Android 12 and later, updates after that install without a tap. Bounty restarts after an update; your data lives on your server.
 
 Updates only install over an app signed with the same key. CI signs with the release key in the repository secrets `ANDROID_KEYSTORE_B64` (the keystore, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. To build the same app locally, put that key's details in `android/keystore.properties` (gitignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and run `cd android && ./gradlew assembleRelease` (it needs a JDK: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`). Without it, local builds are signed with your debug key and can't update a release build, or be updated by one. Back the keystore up: lose it and every phone has to uninstall and reinstall once.
+
+**Mac.** Download `Bounty-mac.zip` from the newest `mac-…` [release](https://github.com/Ovation-SWE/bounty/releases), unzip it and move Bounty to Applications (the first time, right-click › Open), or build it with `macos/scripts/build.sh --install` (needs Xcode or its command line tools; macOS 14 or later), which copies it to /Applications and opens it. Either way it **updates itself when it starts**: every push to `main` that changes `macos/` publishes a release (`.github/workflows/mac.yml`, never marked "latest", which is Android's), and each launch looks for a newer one, checks its checksum and signature, swaps it in and restarts, with "Updating to Bounty 1.N…" at the bottom of the window. While running it checks every 6 hours and gets the next one ready for when you quit. **Bounty › Check for Updates…** (or Settings › Notifications) checks now. To update from somewhere else, `defaults write app.bounty.mac updateManifest https://…/mac-version.json`. On first launch it asks for your server's address (the same one you'd open in a browser, e.g. `http://nas.tailnet.ts.net:8777`), checks that a Bounty answers there, then shows the sign-in page. **Bounty › Change Server…** (or Settings › Notifications › Change server) links it to another one. What it adds to the web app:
+- **Notifications** while the app runs, even with the window closed: the same ones as ntfy and web push, with **Complete**, **Snooze 10 min** and **Snooze 1 h** on reminders. macOS asks once for permission.
+- **The menu bar:** your balance, overdue / today / needs-you counts, the daily goal, and a capture line.
+- **⌃⌥B** opens quick capture from any app, and **⌘1** to **⌘5** go to Today, Upcoming, Inbox, Needs you and Points.
+- **Speech to text** with Apple's recognizer, on the Mac where macOS supports the language: the microphone in quick add (shown with AI on, as in a browser) and in the ⌃⌥B line (**⌘D**, always; it stops after a pause and leaves the line for you to check). macOS asks once for the microphone and speech recognition.
+- Exports and attachments download to ~/Downloads; links to other sites open in your browser.
+
+Like the Android app it stores no token: native calls use the window's session cookie, so signing out in the window signs out everything. Builds are signed ad hoc unless you give a signing identity: `BOUNTY_SIGN_IDENTITY` for `build.sh`, or the secrets `MAC_CERT_P12_B64`, `MAC_CERT_PASSWORD` and `MAC_SIGN_IDENTITY` for CI (a Developer ID, or a self-signed code-signing certificate). With one signer, macOS keeps the microphone permission across updates (ad hoc, it asks again after each), and an installed copy accepts only updates signed the same way.
 
 ## The CLI
 
@@ -228,7 +262,7 @@ Updates only install over an app signed with the same key. CI signs with the rel
 bounty login me --url http://nas:8777
 bounty add "Clean the kitchen" -p 30 --due "today 20:00" --project Home -t chore
 bounty add "Gym" -p 40 --due "tomorrow 18:00" --repeat weekly:MO,WE,FR --penalty 20
-bounty ls                       # open and awaiting-review tasks (--all, --project, --inbox, --label, --priority, --sort, --search)
+bounty ls                       # open tasks (--all, --project, --inbox, --label, --priority, --sort, --search)
 bounty add "Weed" -p 5 --project Home --section Garden --label outside --priority 2 --scheduled "tomorrow 9:00" --duration 45
 bounty add "Pull roots" -p 1 --parent 12   # a sub-task of #12
 bounty move 12 --project Work --index 0      # sub-tasks follow; --inbox, --section, --parent, --top
@@ -236,36 +270,47 @@ bounty projects ls | add NAME [--parent P] | edit NAME [--name --color --favorit
 bounty sections ls [--project P] | add PROJECT NAME | edit ID [--name --position] | rm ID
 bounty labels ls | add NAME | edit NAME [--name --color --favorite] | rm NAME
 bounty done 12                  # check it off: +30 points
-bounty undo 12                  # while it's awaiting review
-bounty balance                  # Balance: 30 pts (30 awaiting review)
+bounty undo 12                  # take a check-off back
+bounty balance                  # Balance: 30 pts
 bounty history
-bounty review ls | approve 12 | reject 12 --note "kitchen still a mess"   # a reviewer: all your members' check-offs
-bounty edit 7 --penalty 0 | rm 7      # with a reviewer these become requests; the task stays as it was
+bounty edit 7 --penalty 0 | rm 7      # applies at once; deleting an overdue task still counts as missed
 bounty streaks                                                                # how each repeating task is going
-bounty changes ls | approve 3 | deny 3 --note "no" | cancel 3                # the reviewer decides
 bounty inbox add gym mon wed fri 6pm 40p #health                              # one line: a repeating task
 bounty inbox sync                                                             # send captures saved while offline
 bounty inbox add call the dentist                                             # capture now, no points yet
 bounty inbox ls | file 4 -p 10 --due "tomorrow 9:00" | rm 4                  # decide later
-bounty offers send "Walk the dog" -p 20 --to sam --penalty 8                # offer a member a task (penalty: their reviewer only)
-bounty offers ls | accept 3 -p 25 | decline 3 --note "not this week"          # you answer
+bounty offers send "Walk the dog" -p 20 --to sam --penalty 8                # sam must have added you (or chosen you as partner)
+bounty offers ls | accept 3 -p 25 --penalty 5 | decline 3 --note "not this week"          # you answer
 bounty invites add Sam                                                        # a link anyone can use to offer you tasks
-bounty --member sam adjust -- -10 "skipped the gym"                     # a reviewer: a fine or a bonus
-bounty --member sam ls                                                        # a reviewer: a member's lists
+bounty adjust -- -10 "skipped the gym"                                        # correct your own points
 bounty members ls | add sam | rm sam                                          # the admin adds and removes members
 bounty signup sam [--join LINK]                                               # create your own account
 bounty join add sam | ls | revoke 3                                           # join links: let someone sign up
-bounty reviewer show | set pat | clear                                        # who reviews you
+bounty partner show | set pat | clear | failures                              # your accountability partner; what your members missed
+bounty contacts ls | add sam | rm sam                                         # who may offer you tasks
+bounty share ls | show House | add House sam | rm House sam | rm House | people House   # shared projects (rm with no name: leave)
+bounty board ls [--project House] [--mine] | post "Wash the car" -p 30 [--project House] | claim 4 [-p 25] | withdraw 4
+bounty offers send "Fix the tap" -p 20 --to pat --shared House                  # in a shared project: no contact needed
+bounty focus ls | join 7 12                                                   # join a focus group with your task #12
+bounty postponed                                                              # what keeps moving later (your partner sees it)
+bounty failures                                                               # what you missed (and whether your partner sees it)
 bounty apps ls | approve 123456 | revoke 2
 bounty settings set ntfyTopic my-long-random-topic
 bounty export -o bounty.json | export --format csv -o tasks.csv                # your data
 bounty import Home.csv --points 5 --dry-run                                   # a Todoist project; drop --dry-run to import
-bounty templates save "Weekly reset" --project Home | apply "Weekly reset" | ls | rm "Weekly reset"
+bounty templates save "Weekly reset" --project Home | apply "Weekly reset" | ls | rm "Weekly reset" | share "Weekly reset" --to sam
 bounty backup now | ls
 bounty calendar add --privacy title | ls | set 1 --privacy busy | regenerate 1 | revoke 1
-bounty comment add 12 "oven too, please" | list 12 | edit 3 "oven too" | rm 3            # yours, or a member's you review
+bounty comment add 12 "oven too, please" | list 12 | edit 3 "oven too" | rm 3            # your notes on a task
 bounty attach add 12 receipt.pdf | list 12 | get 5 -o receipt.pdf | rm 5 | limit 200      # limit: the admin's, in MB
 bounty activity [--task 12] [--limit 30] [--before ID]                                      # who did what, newest first
+bounty replan 12 [--to tomorrow | --due "+2h"] [--first-step "open the doc"] [--cue "after lunch"]
+bounty start 12 [--minutes 15] [--together] [--invite sam] | stop | work [--history]     # five-minute starts
+bounty comeback show | fresh-start         bounty week show | plan 12 15 --cue 12="Tue after lunch"
+bounty avoidance ls | hide 12              bounty stuck on 12 --note "no idea where to begin" | ls | resolve 3
+bounty allowance show | explain | usage     bounty pause --days 7 | --end
+bounty recovery show | set allowanceMode on
+bounty bundle add 12 --app Narrate --item podcasts | ls 12 | rm 3              # free while you work on #12
 ```
 
 `--json` prints one JSON document for scripts and agents. `BOUNTY_URL`, `BOUNTY_TOKEN` and `BOUNTY_PASSWORD` override the saved login.
@@ -311,9 +356,18 @@ if not bounty.can_spend():
 bounty.spend(5, "export: report.pdf")
 ```
 
+**Allowance first.** When the member has turned the allowance on, gate on it and report usage; points become the price of time past it:
+
+```js
+const g = await bounty.gate();                  // {allow, reason, paid}; without the allowance: the points rule
+if (!g.allow) return showMessage((await bounty.cachedAllowance())?.message ?? "Out of time for today.");
+await bounty.reportUsage(60, "listening");      // every minute of real use; always accepted
+if (g.paid) await bounty.spend(price * (bounty.cachedAllowance()?.priceFactor ?? 1), "listening");
+```
+
 **How the SDK behaves:**
 - **Batched spends.** Spends go out about once a minute, each with an idempotency key, so a retry never double-charges.
-- **Offline.** Spends queue, and the gate uses the last balance minus what's queued. They're sent when the app reconnects.
+- **Offline.** Spends and usage queue, and the gate uses the last allowance (until its `validUntil`) minus queued usage, or the last balance minus queued spends. They're sent when the app reconnects.
 - **Proxy mode.** An app with its own server can keep the token there: `prefix: "/api/yourapp/bounty", auth: false` (see `skills/bounty-integrate/references/api.md`).
 
 ## Develop
@@ -322,5 +376,6 @@ bounty.spend(5, "export: report.pdf")
 cd server && uv run pytest                  # server, ledger, scheduler, CLI
 cd sdk/python && uv run pytest              # SDK against a real in-process server
 cd sdk/js && npm test
+cd macos && swift test                      # Mac app (BOUNTY_TEST_SERVER + BOUNTY_TEST_TOKEN also run it against a server)
 scripts/sync-skill-assets.sh                # after changing an SDK (CI checks with --check)
 ```

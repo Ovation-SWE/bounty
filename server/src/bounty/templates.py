@@ -6,6 +6,10 @@ was already overdue when saved keeps its time of day and lands within the next 2
 template never creates a task that is overdue (and charged) straight away.
 
 Templates never touch the ledger. Applying is retry-safe with an `idem_key`.
+
+Sharing (`share`) gives another member their own copy, named "<name> (from <you>)": to someone who lets you offer
+them tasks (members.may_offer) or shares a project with you. Nothing is created on their list until they apply it,
+and later changes to either copy stay apart.
 """
 
 import json
@@ -16,7 +20,8 @@ from .access import owner_id
 from .db import Store, iso, now as utcnow, parse_time
 from .tasks import TaskError
 
-FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "repeat", "priority", "durationMin")
+FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "repeat", "priority", "durationMin", "effort", "dread",
+          "cue", "firstStep")
 MAX_TASKS = 200
 
 
@@ -98,6 +103,29 @@ def delete(store: Store, user: dict, ref: str | int) -> dict:
     r = _row(store, user, ref)
     store.run("DELETE FROM templates WHERE id = ?", r["id"])
     return {"ok": True, "id": r["id"], "name": r["name"]}
+
+
+def share(store: Store, user: dict, ref: str | int, to) -> dict:
+    from . import members, notify, sharing
+    r = _row(store, user, ref)
+    try:
+        m = members.find(store, to)
+    except members.AccessError as e:
+        raise TaskError(str(e), 404) from None
+    if m["id"] == owner_id(user):
+        raise TaskError("It's your template already.")
+    if not (members.may_offer(store, user["id"], m["id"]) or sharing.co_members(store, user["id"], m["id"])):
+        raise TaskError(f"{m['name']} hasn't added you (and you share no project), so you can't send them templates.", 403)
+    base = f"{r['name']} (from {user['name']})"[:76]
+    name, n = base, 1
+    while store.one("SELECT 1 FROM templates WHERE user_id = ? AND name = ? COLLATE NOCASE", m["id"], name):
+        n += 1
+        name = f"{base} {n}"
+    tid = store.run("INSERT INTO templates (user_id, name, tasks, created) VALUES (?, ?, ?, ?)",
+                    m["id"], name, r["tasks"], iso()).lastrowid
+    notify.send(store, m["id"], f"{user['name']} shared a template: {r['name']}",
+                f"{len(json.loads(r['tasks']))} tasks, saved as “{name}”. Nothing is added until you apply it.", "/#browse")
+    return {"ok": True, "to": {"id": m["id"], "name": m["name"]}, "name": name, "id": tid}
 
 
 def apply(store: Store, user: dict, ref: str | int, project: str | None = None, idem_key: str | None = None,

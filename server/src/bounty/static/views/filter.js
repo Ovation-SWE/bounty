@@ -4,7 +4,7 @@
 
 import { board, calendar, layoutSwitch } from "../components/layouts.js";
 import { taskRow } from "../components/taskRow.js";
-import { del, get, patch, post, scoped } from "../lib/api.js";
+import { del, get, patch, post } from "../lib/api.js";
 import { go, link } from "../lib/router.js";
 import { changed, state } from "../lib/store.js";
 import { ask, fill, h, icon, run, toast } from "../lib/ui.js";
@@ -28,7 +28,7 @@ function queryBox(value, onRun) {
     timer = setTimeout(async () => {
       const mine = ++seq;
       const v = input.value.trim();
-      const r = v ? await get("/api/filter/check", { query: v, member: null }).catch(() => null) : null;
+      const r = v ? await get("/api/filter/check", { query: v }).catch(() => null) : null;
       if (mine !== seq) return;
       hint.textContent = !r ? "" : r.ok ? (r.groups.length > 1 ? `${r.groups.length} groups` : "") : r.error;
       hint.classList.toggle("err", Boolean(r && !r.ok));
@@ -66,7 +66,7 @@ function filterView({ saved }) {
     title: (arg) => (saved ? filterById(arg)?.name || "Filter" : "Filter"),
     back: () => "#browse",
     async render(main, arg) {
-      const f = saved ? filterById(arg) || await get(`/api/filters/${Number(arg)}`, { member: null }).catch(() => null) : null;
+      const f = saved ? filterById(arg) || await get(`/api/filters/${Number(arg)}`).catch(() => null) : null;
       if (saved && !f) { fill(main, empty("This filter is gone.")); return; }
       const query = saved ? f.query : arg || "";
       const layout = saved ? f.layout : localLayout();
@@ -81,7 +81,7 @@ function filterView({ saved }) {
         h("span", { class: "spacer" }),
         saved ? h("button", { type: "button", class: "ghost small", "aria-pressed": String(f.favorite),
           onclick: run(async () => { await patch(`/api/filters/${f.id}`, { favorite: !f.favorite }); await changed(); }) },
-        f.favorite ? "★ Favorite" : "☆ Favorite") : null,
+        f.favorite ? "[*] Favorite" : "[ ] Favorite") : null,
         saved ? h("select", { class: "small-select", "aria-label": "Colour", onchange: run(async (e) => {
           await patch(`/api/filters/${f.id}`, { color: e.target.value }); await changed(); }) },
         COLORS.map((c) => h("option", { value: c, selected: c === f.color }, c || "no colour"))) : null,
@@ -95,7 +95,7 @@ function filterView({ saved }) {
         }) }, "Edit") : query ? h("button", { type: "button", class: "ghost small", onclick: run(async () => {
           const name = await editFilter(null);
           if (!name) return;
-          const nf = await post(scoped("/api/filters"), { name, query, layout });
+          const nf = await post("/api/filters", { name, query, layout });
           await changed();
           go("filter", String(nf.id), { replace: true });
         }) }, icon("plus", "ico sm"), " Save") : null);
@@ -141,7 +141,7 @@ export function filterLinks() {
   return [
     h("div", { class: "group-head" }, h("h2", { class: "label" }, "Filters"), h("span", { class: "spacer" }),
       h("a", { class: "ghost small button-link", href: link("query", "") }, icon("plus", "ico sm"), " Filter")),
-    fs.length ? h("nav", { class: "browse", "aria-label": "Filters" }, fs.map((f) => linkRow(link("filter", String(f.id)), f.favorite ? `${f.name} ★` : f.name,
+    fs.length ? h("nav", { class: "browse", "aria-label": "Filters" }, fs.map((f) => linkRow(link("filter", String(f.id)), f.favorite ? `${f.name} *` : f.name,
       { lead: f.color ? colorDot(f.color) : icon("filter") })))
       : h("p", { class: "muted small" }, "Save a query, like “today | overdue”, to come back to it."),
   ];

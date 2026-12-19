@@ -2,7 +2,6 @@
 
 Talks to a Bounty server over HTTP. The server URL and your login live in ~/.config/bounty/cli.json
 (override with BOUNTY_URL and BOUNTY_TOKEN). With --json, stdout holds exactly one JSON document.
-A reviewer adds `--member NAME` to read (and review, adjust, add tasks to) the lists of a member they review.
 """
 
 import argparse
@@ -47,11 +46,7 @@ class Api:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.http = httpx.Client(base_url=self.url, headers=headers, timeout=30)
 
-    member: int | None = None  # with --member: whose lists to read (a member you review); the server checks
-
     def __call__(self, method: str, path: str, raw: bool = False, **kw):
-        if self.member is not None:
-            kw["params"] = {**(kw.get("params") or {}), "member": self.member}
         try:
             r = self.http.request(method, path, **kw)
         except httpx.HTTPError as e:
@@ -71,11 +66,7 @@ def api(args) -> Api:
     cfg = load_config()
     url = args.url or os.environ.get("BOUNTY_URL") or cfg.get("url") or DEFAULT_URL
     token = os.environ.get("BOUNTY_TOKEN") or cfg.get("token")
-    a = Api(url, token)
-    a.member = None
-    if getattr(args, "member", None):
-        a.member = find_member(a, args.member)["id"]
-    return a
+    return Api(url, token)
 
 
 def find_member(a: Api, who: str) -> dict:
@@ -128,7 +119,16 @@ def fmt_task(t: dict) -> str:
         bits.append(f"under #{t['parentId']}")
     if t["tags"]:
         bits.append(" ".join("#" + x for x in t["tags"]))
-    return "  ".join(bits)
+    if t.get("effort"):
+        bits.append(f"~{t['effort']} min")
+    if t.get("dread"):
+        bits.append(f"dread {t['dread']}")
+    text = "  ".join(bits)
+    if t.get("firstStep"):
+        text += f"\n       first step: {t['firstStep']}"
+    if t.get("cue"):
+        text += f"\n       when: {t['cue']}"
+    return text
 
 
 def parse_due(s: str | None) -> str | None:
@@ -177,6 +177,14 @@ def task_fields(args) -> dict:
         d["scheduledAt"] = parse_due(args.scheduled) or None
     if getattr(args, "duration", None) is not None:
         d["durationMin"] = args.duration or None
+    if getattr(args, "effort", None) is not None:
+        d["effort"] = args.effort or None
+    if getattr(args, "dread", None) is not None:
+        d["dread"] = args.dread or None
+    if getattr(args, "cue", None) is not None:
+        d["cue"] = args.cue
+    if getattr(args, "first_step", None) is not None:
+        d["firstStep"] = args.first_step
     return d
 
 
@@ -261,23 +269,14 @@ def cmd_add(args):
     out(args, t, fmt_task(t))
 
 
-def fmt_change(c: dict) -> str:
-    mark = {"pending": "[?]", "approved": "[x]", "denied": "[!]", "cancelled": "[-]", "expired": "[-]"}[c["status"]]
-    return f"#{c['id']:<4} {mark} {c['title']}: {c['summary']}" + (f"  ({c['status']})" if c["status"] != "pending" else "")
-
-
 def cmd_edit(args):
     t = api(args)("PATCH", f"/api/tasks/{args.id}", json=task_fields(args))
-    text = fmt_task(t)
-    if t["change"]:
-        text += f"\nWaiting for your reviewer: {t['change']['summary']}  (change request #{t['change']['id']})"
-    out(args, t, text)
+    out(args, t, fmt_task(t))
 
 
 def cmd_rm(args):
     r = api(args)("DELETE", f"/api/tasks/{args.id}")
-    out(args, r, f"Removed #{args.id}." if r["deleted"]
-        else f"Asked your reviewer to delete #{args.id} (change request #{r['change']['id']}). It stays until they approve.")
+    out(args, r, f"Removed #{args.id}.")
 
 
 def cmd_move(args):
@@ -449,26 +448,6 @@ def cmd_streaks(args):
         or "No repeating tasks yet.")
 
 
-def cmd_changes_ls(args):
-    cs = api(args)("GET", "/api/changes", params={"status": "" if args.all else "pending"})
-    out(args, cs, "\n".join(fmt_change(c) for c in cs) or "No change requests.")
-
-
-def cmd_changes_approve(args):
-    c = api(args)("POST", f"/api/changes/{args.id}/approve", json={"note": args.note or ""})
-    out(args, c, f"Approved: {c['title']}: {c['summary']}")
-
-
-def cmd_changes_deny(args):
-    c = api(args)("POST", f"/api/changes/{args.id}/deny", json={"note": args.note or ""})
-    out(args, c, f"Denied: {c['title']}: {c['summary']}")
-
-
-def cmd_changes_cancel(args):
-    c = api(args)("POST", f"/api/changes/{args.id}/cancel")
-    out(args, c, f"Cancelled request #{c['id']}.")
-
-
 def cmd_ls(args):
     params = {k: v for k, v in {"status": None if args.all else (args.status or "active"),
                                 "project": args.project, "tag": args.tag, "q": args.search,
@@ -489,8 +468,6 @@ def cmd_show(args):
 
 def _wallet_line(w: dict) -> str:
     line = f"Balance: {fmt_pts(w['balance'])} pts"
-    if w["pending"]:
-        line += f" ({fmt_pts(w['pending'])} awaiting review)"
     if not w["canSpend"]:
         line += "  -- apps are locked until you earn more"
     return line
@@ -504,25 +481,6 @@ def cmd_done(args):
 def cmd_undo(args):
     r = api(args)("POST", f"/api/tasks/{args.id}/undo")
     out(args, r, f"{fmt_task(r['task'])}\n{_wallet_line(r['wallet'])}")
-
-
-def cmd_review_ls(args):
-    a = api(args)
-    if a.member is not None:  # one member's checked-off tasks
-        ts = a("GET", "/api/tasks", params={"status": "done"})
-    else:  # everything waiting for you, across the members you review
-        ts = a("GET", "/api/review")["tasks"]
-    out(args, ts, "\n".join(fmt_task(t) for t in ts) or "Nothing to review.")
-
-
-def cmd_review_approve(args):
-    r = api(args)("POST", f"/api/tasks/{args.id}/approve", json={"note": args.note or ""})
-    out(args, r, f"Approved: {r['task']['title']}")
-
-
-def cmd_review_reject(args):
-    r = api(args)("POST", f"/api/tasks/{args.id}/reject", json={"note": args.note or ""})
-    out(args, r, f"Rejected: {r['task']['title']} ({fmt_pts(r['task']['points'])} pts taken back)")
 
 
 def fmt_offer(o: dict) -> str:
@@ -549,7 +507,12 @@ def cmd_offers_send(args):
         d["idem_key"] = args.idem_key
     if args.to:
         d["to"] = args.to
-    o = api(args)("POST", "/api/offers", json=d)
+    a = api(args)
+    if args.shared:
+        from .together_cli import find_shared
+        d.pop("project", None)
+        d["projectId"] = find_shared(a, args.shared)["id"]
+    o = a("POST", "/api/offers", json=d)
     out(args, o, f"Offered: {fmt_offer(o)}")
 
 
@@ -557,6 +520,8 @@ def cmd_offers_accept(args):
     changes = {}
     if args.points is not None:
         changes["points"] = args.points
+    if args.penalty is not None:
+        changes["penalty"] = args.penalty
     if args.due is not None:
         changes["due"] = parse_due(args.due) or None
     r = api(args)("POST", f"/api/offers/{args.id}/accept", json=changes)
@@ -673,7 +638,7 @@ def cmd_inbox_add(args):  # a line like: gym mon wed fri 6pm 40p #health
             raise
         save_queue([*load_queue(), item])
         out(args, {"queued": True, "text": item["text"], "key": item["key"], "waiting": len(load_queue())},
-            f"Can't reach Bounty. Saved; it will be sent next time (or run `bounty inbox sync`).")
+            "Can't reach Bounty. Saved; it will be sent next time (or run `bounty inbox sync`).")
         return
     out(args, i, f"Added: {fmt_task(i['task'])}" if i["task"] else f"Captured #{i['id']}: {i['text']}")
 
@@ -764,12 +729,12 @@ def cmd_apps_revoke(args):
 
 def cmd_partner_add(args):
     u = api(args)("POST", "/api/users", json={"name": args.name, "password": _password(f"Password for {args.name}: ")})
-    out(args, u, f"{u['name']} is a member now, and your reviewer.")
+    out(args, u, f"{u['name']} is a member now, and your accountability partner.")
 
 
 def fmt_member(m: dict) -> str:
-    return (f"#{m['id']:<3} {m['name']:<16} {m['role']:<7}"
-            + (f"  reviewed by {m['reviewer']['name']}" if m["reviewer"] else ""))
+    marks = [x for x, on in (("you added them", m.get("isContact")), ("can offer them tasks", m.get("canOffer"))) if on]
+    return f"#{m['id']:<3} {m['name']:<16} {m['role']:<7}" + (f"  ({', '.join(marks)})" if marks else "")
 
 
 def cmd_members_ls(args):
@@ -791,25 +756,74 @@ def cmd_members_rm(args):
 
 def fmt_me(me: dict) -> str:
     lines = [f"You are {me['user']['name']}" + (" (admin)." if me["isAdmin"] else "."),
-             f"Your reviewer: {me['reviewer']['name']}" if me["reviewer"] else "You have no reviewer."]
-    if me["reviewees"]:
-        lines.append("You review: " + ", ".join(m["name"] for m in me["reviewees"]))
+             f"Your accountability partner: {me['partner']['name']} (hears when you miss a task, except #private ones)"
+             if me["partner"] else "You have no accountability partner."]
+    if me["partnerOf"]:
+        lines.append("You're the partner of: " + ", ".join(m["name"] for m in me["partnerOf"]))
     return "\n".join(lines)
 
 
-def cmd_reviewer_show(args):
+def cmd_partner_show(args):
     me = api(args)("GET", "/api/me")
     out(args, me, fmt_me(me))
 
 
-def cmd_reviewer_set(args):
-    me = api(args)("PUT", "/api/reviewer", json={"reviewer": args.name})
+def cmd_partner_set(args):
+    me = api(args)("PUT", "/api/partner", json={"partner": args.name})
     out(args, me, fmt_me(me))
 
 
-def cmd_reviewer_clear(args):
-    me = api(args)("DELETE", "/api/reviewer")
+def cmd_partner_clear(args):
+    me = api(args)("DELETE", "/api/partner")
     out(args, me, fmt_me(me))
+
+
+def fmt_failure(f: dict, partner_id: int | None = None) -> str:
+    outcome = {"open": "still open", "doneLate": "done late", "gone": "deleted"}[f["outcome"]]
+    bits = [f"{fmt_due(f['due']):<17} {f['title']}", outcome]
+    if f["penalty"]:
+        bits.append(f"-{fmt_pts(f['penalty'])} pts")
+    if partner_id is not None and f["givenBy"] == partner_id:
+        bits.append("you gave it")
+    elif f["givenName"]:
+        bits.append(f"from {f['givenName']}")
+    if f["private"]:
+        bits.append("private")
+    return "  ".join(bits)
+
+
+def cmd_partner_failures(args):
+    a = api(args)
+    r = a("GET", "/api/partner/failures", params={"limit": args.limit})
+    me = a("GET", "/api/me")["user"]["id"]
+    blocks = []
+    for m in r["members"]:
+        rows = [fmt_failure(f, me) for f in m["failures"]]
+        blocks.append(f"{m['name']}:\n" + ("\n".join("  " + x for x in rows) if rows else "  nothing missed"))
+    if not args.keep_new:
+        a("POST", "/api/partner/failures/seen")
+    out(args, r, "\n\n".join(blocks) or "Nobody has chosen you as their accountability partner.")
+
+
+def cmd_failures(args):
+    fs = api(args)("GET", "/api/failures", params={"limit": args.limit})
+    out(args, fs, "\n".join(fmt_failure(f) for f in fs) or "Nothing missed. (Your partner sees this list, minus private tasks.)")
+
+
+def cmd_contacts_ls(args):
+    cs = api(args)("GET", "/api/contacts")
+    out(args, cs, "\n".join(f"#{c['id']:<3} {c['name']}" for c in cs)
+        or "You haven't added anyone. Only your partner can offer you tasks.")
+
+
+def cmd_contacts_add(args):
+    cs = api(args)("POST", "/api/contacts", json={"member": args.name})
+    out(args, cs, f"Added {args.name}: they can offer you tasks now.")
+
+
+def cmd_contacts_rm(args):
+    cs = api(args)("DELETE", f"/api/contacts/{args.name}")
+    out(args, cs, f"Removed {args.name}: they can't offer you tasks any more.")
 
 
 def cmd_settings_get(args):
@@ -892,6 +906,11 @@ def cmd_templates_apply(args):
     r = api(args)("POST", f"/api/templates/{args.ref}/apply",
                   json={"project": args.project, "idem_key": args.idem_key or str(uuid.uuid4())})
     out(args, r, f"Applied {r['template']['name']}:\n" + "\n".join(fmt_task(t) for t in r["tasks"]))
+
+
+def cmd_templates_share(args):
+    r = api(args)("POST", f"/api/templates/{args.ref}/share", json={"to": args.to})
+    out(args, r, f"Sent {r['to']['name']} a copy: “{r['name']}”.")
 
 
 def cmd_templates_rm(args):
@@ -1028,6 +1047,17 @@ def cmd_ai_filter(args):
     out(args, r, f"{r['explanation']}  ({q or 'everything'})\n" + ("\n".join(fmt_task(t) for t in r["tasks"]) or "No tasks."))
 
 
+def cmd_ai_first_step(args):
+    a = api(args)
+    r = a("POST", "/api/ai/first-step", json={"taskId": args.id, "preview": args.preview})
+    if r.get("preview"):
+        out(args, r, json.dumps(r["request"], indent=2))
+        return
+    if args.save:
+        r["task"] = a("PATCH", f"/api/tasks/{args.id}", json={"firstStep": r["firstStep"]})
+    out(args, r, f"First step: {r['firstStep']}" + ("  (saved)" if args.save else ""))
+
+
 def add_ai_commands(cmd, actions) -> None:
     act = actions(cmd("ai", None, "optional Claude features: turn free text into tasks, ask for a list in English"),
                   "action")
@@ -1044,6 +1074,10 @@ def add_ai_commands(cmd, actions) -> None:
     a.add_argument("text", nargs="+")
     a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
     a.add_argument("--add", action="store_true", help="capture every proposal (with points: a task; without: the inbox)")
+    a = act("first-step", cmd_ai_first_step, "suggest one first step (under five minutes) for a task; --save keeps it")
+    a.add_argument("id", type=int)
+    a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
+    a.add_argument("--save", action="store_true", help="make it the task's first step")
     a = act("filter", cmd_ai_filter, "list tasks described in English, e.g. 'overdue work tasks'")
     a.add_argument("text", nargs="+")
     a.add_argument("--preview", action="store_true", help="show what would be sent, send nothing")
@@ -1072,13 +1106,16 @@ def add_task_args(p, new: bool, full: bool = True):
         p.add_argument("--priority", type=int, choices=[1, 2, 3, 4], help="1 highest, 4 none (the default)")
         p.add_argument("--scheduled", help="when you plan to do it (same forms as --due; 'none' clears)")
         p.add_argument("--duration", type=int, help="how long it takes, in minutes (0 clears)")
+        p.add_argument("--effort", type=int, help="minutes of work it needs, your estimate (0 clears)")
+        p.add_argument("--dread", type=int, choices=[0, 1, 2, 3, 4, 5], help="1 fine .. 5 dreading it (0 clears)")
+        p.add_argument("--cue", help="when and where you'll do it ('' clears)")
+        p.add_argument("--first-step", dest="first_step", help="the smallest next step ('' clears)")
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bounty", description="Finish tasks to earn points; spend them in your apps.")
     p.add_argument("--json", action="store_true", help="print one JSON document")
     p.add_argument("--url", help=f"Bounty server (default: saved, $BOUNTY_URL or {DEFAULT_URL})")
-    p.add_argument("--member", metavar="NAME", help="reviewers: act on the lists of a member you review")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
 
     def cmd(name, fn, help_):
@@ -1110,7 +1147,7 @@ def parser() -> argparse.ArgumentParser:
     add_task_args(cmd("add", cmd_add, "add a task"), new=True)
     add_task_args(cmd("edit", cmd_edit, "change an open task"), new=False)
     cmd("rm", cmd_rm, "delete a task (archived if it has history)").add_argument("id", type=int)
-    c = cmd("ls", cmd_ls, "list open and awaiting-review tasks")
+    c = cmd("ls", cmd_ls, "list open tasks")
     c.add_argument("--all", action="store_true", help="every status")
     c.add_argument("--status", choices=["open", "done", "approved", "rejected", "archived"])
     c.add_argument("--project", help="by name")
@@ -1165,24 +1202,19 @@ def parser() -> argparse.ArgumentParser:
     act("rm", cmd_labels_rm, "delete a label (taken off every task)").add_argument("label", help="name or id")
     cmd("show", cmd_show, "show one task").add_argument("id", type=int)
     cmd("done", cmd_done, "check a task off and get its points").add_argument("id", type=int)
-    cmd("undo", cmd_undo, "undo a check-off awaiting review").add_argument("id", type=int)
-    act = actions(cmd("review", None, "reviewer: review checked-off tasks of the members you review"), "action")
-    act("ls", cmd_review_ls, "tasks waiting for your review (all your members, or --member's)")
-    for n, fn, h in (("approve", cmd_review_approve, "approve a task"),
-                     ("reject", cmd_review_reject, "reject a task and take its points back")):
-        a = act(n, fn, h)
-        a.add_argument("id", type=int)
-        a.add_argument("--note")
+    cmd("undo", cmd_undo, "undo a check-off (its points are taken back)").add_argument("id", type=int)
     act = actions(cmd("offers", None, "tasks other people offer you; you accept or decline"), "action")
     act("ls", cmd_offers_ls, "offers to you, and the ones you sent")\
         .add_argument("--all", action="store_true", help="every status")
-    a = act("send", cmd_offers_send, "offer another member a task (their reviewer may attach a penalty)")
+    a = act("send", cmd_offers_send, "offer a task to a member who added you (they see any penalty before accepting)")
     add_task_args(a, new=True, full=False)
-    a.add_argument("--to", help="who it's for (default: the one member you review)")
+    a.add_argument("--to", required=True, help="who it's for")
+    a.add_argument("--shared", help="a shared project you're both in: give it to them there (no contact needed)")
     a.add_argument("--idem-key", help="makes a retried send count once")
     a = act("accept", cmd_offers_accept, "accept an offer: it becomes a task")
     a.add_argument("id", type=int)
     a.add_argument("-p", "--points", type=float, help="change the points")
+    a.add_argument("--penalty", type=float, help="change the penalty")
     a.add_argument("--due", help="change the due time")
     a = act("decline", cmd_offers_decline, "decline an offer")
     a.add_argument("id", type=int)
@@ -1208,7 +1240,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("balance", cmd_balance, "show your points")
     cmd("summary", cmd_summary, "points, what's due today and what needs you, in one line")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
-    c = cmd("adjust", cmd_adjust, "reviewer (with --member): give a bonus (+) or a fine (-)")
+    c = cmd("adjust", cmd_adjust, "correct your own points (+ or -), with a note")
     c.add_argument("points", type=float)
     c.add_argument("note")
     act = actions(cmd("apps", None, "paired apps that spend your points"), "action")
@@ -1218,24 +1250,25 @@ def parser() -> argparse.ArgumentParser:
     act("revoke", cmd_apps_revoke, "stop an app from spending").add_argument("id", type=int)
     cmd("streaks", cmd_streaks, "how well each repeating task is going")\
         .add_argument("--all", action="store_true", help="include repeats that have ended")
-    act = actions(cmd("changes", None, "edits to a penalised task that your reviewer has to approve"), "action")
-    act("ls", cmd_changes_ls, "requests waiting for a decision").add_argument("--all", action="store_true")
-    for n, fn, h in (("approve", cmd_changes_approve, "reviewer: allow the change"),
-                     ("deny", cmd_changes_deny, "reviewer: refuse the change")):
-        a = act(n, fn, h)
-        a.add_argument("id", type=int)
-        a.add_argument("--note")
-    act("cancel", cmd_changes_cancel, "withdraw your own request").add_argument("id", type=int)
     act = actions(cmd("members", None, "the people on this Bounty, each with their own wallet"), "action")
-    act("ls", cmd_members_ls, "list members and who reviews whom")
+    act("ls", cmd_members_ls, "list members, who you added and who you can offer tasks to")
     act("add", cmd_members_add, "admin: create a member's account").add_argument("name")
     act("rm", cmd_members_rm, "admin: remove a member who has no data of their own").add_argument("name")
-    act = actions(cmd("reviewer", None, "who reviews what you check off"), "action")
-    act("show", cmd_reviewer_show, "your reviewer, and the members you review")
-    act("set", cmd_reviewer_set, "make another member your reviewer").add_argument("name")
-    act("clear", cmd_reviewer_clear, "have no reviewer (not while they still have something of yours to decide)")
-    act = actions(cmd("partner", None, "older name for a reviewer"), "action")
-    act("add", cmd_partner_add, "admin: create a member's account and make them your reviewer").add_argument("name")
+    act = actions(cmd("partner", None, "your accountability partner: hears when you miss a task (not #private ones)"),
+                  "action")
+    act("show", cmd_partner_show, "your partner, and whose partner you are")
+    act("set", cmd_partner_set, "make another member your partner (your old one is told)").add_argument("name")
+    act("clear", cmd_partner_clear, "have no partner (they're told)")
+    act("add", cmd_partner_add, "admin: create a member's account and make them your partner").add_argument("name")
+    a = act("failures", cmd_partner_failures, "as someone's partner: the tasks they missed, the ones you gave first")
+    a.add_argument("--limit", type=int, default=50)
+    a.add_argument("--keep-new", action="store_true", help="don't mark them seen")
+    cmd("failures", cmd_failures, "the tasks you missed: what your partner sees (minus private ones)")\
+        .add_argument("--limit", type=int, default=50)
+    act = actions(cmd("contacts", None, "members you added: they (and your partner) can offer you tasks"), "action")
+    act("ls", cmd_contacts_ls, "who can offer you tasks")
+    act("add", cmd_contacts_add, "let a member offer you tasks").add_argument("name")
+    act("rm", cmd_contacts_rm, "stop a member offering you tasks").add_argument("name")
     act = actions(cmd("join", None, "join links: let someone create their own account"), "action")
     act("ls", cmd_join_ls, "list your join links (the admin: everyone's)")
     act("add", cmd_join_add, "make a single-use link, good for 7 days").add_argument("label", nargs="?",
@@ -1245,7 +1278,7 @@ def parser() -> argparse.ArgumentParser:
     act("get", cmd_settings_get, "show settings")
     a = act("set", cmd_settings_set, "change a setting ('' clears it); server-wide ones are the admin's")
     a.add_argument("key", choices=["timezone", "reminderMinutes", "ntfyTopic", "ntfyServer", "ntfyToken", "publicUrl",
-                                   "vapidSubject", "calendarUrl", "signup", "ntfyOwnerTopic", "ntfyPartnerTopic"])
+                                   "vapidSubject", "calendarUrl", "signup", "ntfyOwnerTopic"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
     act("ls", cmd_notify_ls, "your latest notifications, newest first").add_argument(
@@ -1274,6 +1307,9 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--project", help="put the tasks in this project instead")
     a.add_argument("--idem-key", help="makes a retried apply count once")
     act("rm", cmd_templates_rm, "delete a template").add_argument("ref", help="template name or id")
+    a = act("share", cmd_templates_share, "give a member a copy (someone who added you, or shares a project with you)")
+    a.add_argument("ref", help="template name or id")
+    a.add_argument("--to", required=True, help="the member")
     act = actions(cmd("backup", None, "database backups (one a day, the newest 14 kept)"), "action")
     act("now", cmd_backup_now, "make a backup now")
     act("ls", cmd_backup_ls, "list backups")
@@ -1295,6 +1331,10 @@ def parser() -> argparse.ArgumentParser:
     add_insights_commands(cmd, actions)
     from .filter_cli import add_filter_commands  # filter, search, bulk, layout
     add_filter_commands(cmd, actions)
+    from .together_cli import add_together_commands  # share, board, focus, postponed
+    add_together_commands(cmd, actions)
+    from .recovery_cli import add_recovery_commands  # replan, recovery settings, and the rest of pressure and recovery
+    add_recovery_commands(cmd, actions)
     return p
 
 

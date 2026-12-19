@@ -11,7 +11,7 @@
 // A mouse picks a task up by dragging it. A finger picks it up by holding it still for a moment, then moving
 // (holding and letting go selects it instead), or by swiping it left (components/taskRow.js). A label beside the
 // ball always says what letting go will do. Dragging a selected row carries the whole selection. Each drop goes
-// through the normal paths, so edits that ease a penalty wait for the reviewer. Files dragged from the computer
+// through the normal paths. Files dragged from the computer
 // onto a row are attached to that task. The keyboard does the same with m, d, 1-4 and Alt+Up/Down (app.js).
 
 import { closeDock, dayFor, dockState, flipProjects, openDock, setField, stickDay, targetAt as dockTarget, whenFor } from "../components/dock.js";
@@ -298,16 +298,14 @@ async function drop(d, field) {
 
 /** Set the deadline or the planned time of each task. A deadline is never moved into the past. */
 async function setDates(tasks, field, at) {
-  let waiting = 0;
   for (const t of tasks) {
     let d = at(t);
     if (d && field === "due" && d < new Date()) d = new Date(Date.now() + 3600000);
-    const r = await save(t, { [field]: d ? d.toISOString() : null }, { quiet: true });
-    if (r?.change) waiting++;
+    await save(t, { [field]: d ? d.toISOString() : null }, { quiet: true });
   }
   const what = field === "due" ? "Deadline" : "Planned";
   const first = tasks.length === 1 ? at(tasks[0]) : null;
-  if (!waiting) toast(tasks.length > 1 ? `${tasks.length} tasks changed` : first ? `${what}: ${first.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : `${what} cleared`);
+  toast(tasks.length > 1 ? `${tasks.length} tasks changed` : first ? `${what}: ${first.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : `${what} cleared`);
   if (tasks.length > 1) clearSelection();
 }
 

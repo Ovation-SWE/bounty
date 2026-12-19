@@ -1,6 +1,6 @@
-"""Members with separate wallets, and reviewers who see only the members they review.
+"""Members with separate wallets: nobody sees anyone else's data. (Partners and contacts: test_partners.py.)
 
-Cast: "me" (the admin), "pal" (reviews me: the `partner` fixture), "bob" (a member) and "carol" (reviews bob).
+Cast: "me" (the admin), "pal" (my partner: the `partner` fixture), "bob" (a member) and "carol" (bob's partner).
 """
 
 from datetime import timedelta
@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from bounty import scheduler
 from bounty.db import iso, now
-from conftest import login, member, pair_app, topic, uid
+from conftest import member, pair_app, topic, uid
 
 
 def balance(c, **params):
@@ -31,7 +31,7 @@ def bob(app, owner):
 @pytest.fixture
 def carol(app, owner, bob):
     c = member(app, owner, "carol")
-    assert bob.put("/api/reviewer", json={"reviewer": "carol"}).json()["reviewer"]["name"] == "carol"
+    assert bob.put("/api/partner", json={"partner": "carol"}).json()["partner"]["name"] == "carol"
     return c
 
 
@@ -67,12 +67,12 @@ def test_wallets_and_lists_are_separate(owner, bob):
     assert bob.delete(f"/api/tasks/{mine['id']}").status_code == 404
     assert bob.post(f"/api/tasks/{mine['id']}/done").status_code == 404
     for path in ("/api/tasks", "/api/wallet", "/api/ledger", "/api/summary", "/api/streaks", "/api/facets",
-                 "/api/changes", "/api/offers", "/api/capture", "/api/apps"):
+                 "/api/offers", "/api/capture", "/api/apps"):
         assert bob.get(path, params={"member": me}).status_code == 403, path
     assert bob.post("/api/tasks", params={"member": me}, json={"title": "x", "points": 1}).status_code == 403
     assert bob.post("/api/ledger/adjust", params={"member": me}, json={"points": 99, "note": "gift"}).status_code == 403
     assert owner.post(f"/api/tasks/{t['id']}/undo").status_code == 404  # nor I bob's
-    # without a reviewer, a member adjusts their own points
+    # a member corrects their own points
     assert bob.post("/api/ledger/adjust", json={"points": -2, "note": "oops"}).json()["balance"] == 5
     assert balance(owner) == 30
 
@@ -112,118 +112,27 @@ def test_token_lanes_still_hold(owner, bob, client):
     for path in ("/api/v1/wallet", "/api/v1/me"):
         assert fresh.get(path, headers={"Authorization": f"Bearer {usr}"}).status_code == 401
         assert fresh.get(path, headers={"Authorization": f"Bearer {inv}"}).status_code == 401
-    for path in ("/api/members", "/api/me", "/api/review", "/api/tasks"):
+    for path in ("/api/members", "/api/me", "/api/partner/failures", "/api/tasks"):
         assert fresh.get(path, headers={"Authorization": f"Bearer {app_token}"}).status_code == 403
         assert fresh.get(path, headers={"Authorization": f"Bearer {inv}"}).status_code == 401
-    assert fresh.put("/api/reviewer", json={"reviewer": "me"}, headers={"Authorization": f"Bearer {inv}"}).status_code == 401
+    assert fresh.put("/api/partner", json={"partner": "me"}, headers={"Authorization": f"Bearer {inv}"}).status_code == 401
     assert fresh.get(f"/api/inbox/{inv}").json() == {"label": "Sam", "owner": "bob"}
 
 
-def test_a_reviewer_reviews_only_their_members(owner, partner, bob, carol, ntfy_log):
-    topic(carol, "carol-topic")
-    topic(partner, "pal-topic")
+def test_a_partner_sees_none_of_the_members_data(owner, partner, bob, carol):
     me, b = uid(owner), uid(bob)
-    assert carol.get("/api/me").json()["reviewees"] == [{"id": b, "name": "bob"}]
-    assert partner.get("/api/me").json()["reviewees"] == [{"id": me, "name": "me"}]
-    assert bob.get("/api/me").json()["hasPartner"] is True and bob.get("/api/me").json()["reviewer"]["name"] == "carol"
-
     bt = earn(bob, "bob's chore", 12)
-    mt = earn(owner, "my chore", 20)
-    assert [n["url"].rsplit("/", 1)[1] for n in ntfy_log if n["title"].startswith("Review:")] == ["carol-topic", "pal-topic"]
-    assert [t["id"] for t in carol.get("/api/review").json()["tasks"]] == [bt["id"]]
-    assert [t["id"] for t in partner.get("/api/review").json()["tasks"]] == [mt["id"]]
-    assert carol.get("/api/summary").json()["counts"]["toReview"] == 1
-
-    # carol reads bob's lists and wallet, but nobody else's
-    assert [t["title"] for t in carol.get("/api/tasks", params={"member": b}).json()] == ["bob's chore"]
-    assert balance(carol, member=b) == 12 and balance(carol) == 0
-    assert carol.get("/api/tasks", params={"member": me}).status_code == 403
-    assert carol.get(f"/api/tasks/{mt['id']}").status_code == 404
-    assert carol.post(f"/api/tasks/{mt['id']}/approve").status_code == 404
-    assert partner.post(f"/api/tasks/{bt['id']}/reject").status_code == 404
-    # ...and acts on bob's wallet only
-    r = carol.post(f"/api/tasks/{bt['id']}/reject", json={"note": "not done"}).json()
-    assert r["task"]["status"] == "rejected" and r["wallet"]["balance"] == 0 and balance(owner) == 20
-    assert bob.post(f"/api/tasks/{bt['id']}/approve").status_code == 403  # nobody reviews their own
-    assert carol.post("/api/ledger/adjust", params={"member": b}, json={"points": 3, "note": "bonus"}).json()["balance"] == 3
-    assert bob.post("/api/ledger/adjust", json={"points": 50, "note": "me"}).status_code == 403  # carol does that
-    assert balance(owner) == 20
-
-
-def test_change_requests_go_to_the_members_reviewer(owner, partner, bob, carol, store):
-    t = bob.post("/api/tasks", json={"title": "Gym", "points": 20, "penalty": 10,
-                                     "due": iso(now() + timedelta(days=1))}).json()
-    store.run("UPDATE tasks SET created = ? WHERE id = ?", iso(now() - timedelta(hours=1)), t["id"])
-    c = bob.patch(f"/api/tasks/{t['id']}", json={"penalty": 0}).json()["change"]
-    assert c["userId"] == uid(bob)
-    assert [x["id"] for x in carol.get("/api/review").json()["changes"]] == [c["id"]]
-    assert partner.get("/api/review").json()["changes"] == []
-    assert partner.post(f"/api/changes/{c['id']}/approve").status_code == 404
-    assert owner.post(f"/api/changes/{c['id']}/cancel").status_code == 404
-    # carol can't be dropped while it waits, then can
-    assert bob.delete("/api/reviewer").status_code == 409
-    assert carol.post(f"/api/changes/{c['id']}/approve").json()["status"] == "approved"
-    assert bob.get(f"/api/tasks/{t['id']}").json()["penalty"] == 0
-    assert bob.delete("/api/reviewer").json()["reviewer"] is None
-    # no reviewer: bob's edits apply at once, and his check-offs are approved straight away
-    assert bob.patch(f"/api/tasks/{t['id']}", json={"due": None}).json()["change"] is None
-    assert bob.post(f"/api/tasks/{t['id']}/done").json()["task"]["status"] == "approved"
-
-
-def test_offers_between_members(owner, partner, bob, carol):
-    b = uid(bob)
-    # anyone can offer bob a task; only carol, his reviewer, can attach a penalty
-    assert owner.post("/api/offers", json={"title": "Dishes", "points": 5, "to": "bob", "penalty": 2}).status_code == 403
-    assert partner.post("/api/offers", json={"title": "Dishes", "points": 5, "to": b, "penalty": 2}).status_code == 403
-    mine = owner.post("/api/offers", json={"title": "Dishes", "points": 5, "to": "bob"}).json()
-    hers = carol.post("/api/offers", json={"title": "Laundry", "points": 8, "penalty": 4}).json()  # `to` her one reviewee
-    assert (hers["toUserId"], hers["penalty"]) == (b, 4)
-    assert {o["title"] for o in bob.get("/api/offers").json()} == {"Dishes", "Laundry"}
-    assert [o["title"] for o in owner.get("/api/offers").json()] == ["Dishes"]  # the one I sent
-    assert partner.get("/api/offers").json() == []
-    assert carol.get("/api/offers", params={"member": b}).status_code == 200
-    assert owner.post(f"/api/offers/{hers['id']}/accept").status_code == 404
-    assert carol.post(f"/api/offers/{hers['id']}/accept").status_code == 403  # only bob decides
-    t = bob.post(f"/api/offers/{hers['id']}/accept").json()["task"]
-    assert (t["userId"], t["penalty"], t["offeredBy"]) == (b, 4, "carol")
-    assert bob.post(f"/api/offers/{mine['id']}/decline").json()["status"] == "declined"
-    assert owner.get("/api/tasks").json() == []
-
-    # an invite link offers to the member who made it
-    inv = bob.post("/api/invites", json={"label": "Sam"}).json()["token"]
-    o = TestClient(owner.app).post(f"/api/inbox/{inv}", json={"name": "Sam", "title": "Mow", "points": 3}).json()
-    assert o["toUserId"] == b and owner.get(f"/api/offers?status=pending").json() == []
-
-
-def test_a_reviewer_can_add_to_their_members_list(owner, bob, carol, partner):
-    b = uid(bob)
-    t = carol.post("/api/tasks", params={"member": b}, json={"title": "Bins", "points": 4}).json()
-    assert t["userId"] == b and [x["title"] for x in bob.get("/api/tasks").json()] == ["Bins"]
-    assert partner.post("/api/tasks", params={"member": b}, json={"title": "x", "points": 1}).status_code == 403
-
-
-def test_reviewer_links(owner, bob, app):
-    assert bob.put("/api/reviewer", json={"reviewer": "bob"}).status_code == 400
-    assert bob.put("/api/reviewer", json={"reviewer": "nobody"}).status_code == 404
-    assert bob.put("/api/reviewer", json={"reviewer": uid(owner)}).json()["reviewer"]["name"] == "me"
-    t = earn(bob)
-    assert bob.delete("/api/reviewer").status_code == 409  # a check-off still waits for me
-    owner.post(f"/api/tasks/{t['id']}/approve")
-    assert bob.delete("/api/reviewer").json()["hasPartner"] is False
-    # one person can review several members
-    eve = member(app, owner, "eve", reviewer="me")
-    bob.put("/api/reviewer", json={"reviewer": "me"})
-    assert [m["name"] for m in owner.get("/api/me").json()["reviewees"]] == ["bob", "eve"]
-    assert [m["reviewer"]["name"] for m in owner.get("/api/members").json() if m["reviewer"]] == ["me", "me"]
-    assert eve.get("/api/me").json()["reviewer"]["name"] == "me"
-
-
-def test_the_old_add_partner_call_names_a_reviewer(owner, app):
-    r = owner.post("/api/users", json={"name": "pal", "password": "partner-pass"}).json()
-    assert r["role"] == "member"
-    assert owner.get("/api/me").json()["reviewer"] == {"id": r["id"], "name": "pal"}
-    assert owner.post("/api/users", json={"name": "pal2", "password": "partner-pass"}).status_code == 409
-    login(app, "pal", "partner-pass")
+    assert carol.get("/api/tasks", params={"member": b}).status_code == 403
+    assert carol.get("/api/wallet", params={"member": b}).status_code == 403
+    assert carol.get(f"/api/tasks/{bt['id']}").status_code == 404
+    assert carol.post("/api/tasks", params={"member": b}, json={"title": "x", "points": 1}).status_code == 403
+    assert carol.post("/api/ledger/adjust", params={"member": b}, json={"points": 3, "note": "bonus"}).status_code == 403
+    for gone in ("/api/review", "/api/changes"):
+        assert carol.get(gone).status_code == 404
+    assert carol.post(f"/api/tasks/{bt['id']}/approve").status_code in (404, 405)
+    # a check-off is final at once; the member undoes it if they like
+    assert bt["id"] and bob.get(f"/api/tasks/{bt['id']}").json()["status"] == "approved"
+    assert balance(bob) == 12 and balance(owner) == 0 and me
 
 
 def test_the_scheduler_works_per_member(owner, bob, store, ntfy_log):
@@ -234,7 +143,7 @@ def test_the_scheduler_works_per_member(owner, bob, store, ntfy_log):
     soon = iso(now() + timedelta(minutes=90))
     owner.post("/api/tasks", json={"title": "mine soon", "points": 5, "due": soon})
     bob.post("/api/tasks", json={"title": "bobs soon", "points": 5, "due": soon})
-    owner.post("/api/tasks", json={"title": "mine late", "points": 10, "due": iso(now() - timedelta(minutes=5))})
+    owner.post("/api/tasks", json={"title": "mine late", "points": 10, "due": iso(now() - timedelta(hours=3))})
     assert {k: v for k, v in scheduler.tick(store).items() if k != "backup"} == {"penalized": 1, "reminded": 1}
     assert balance(owner) == -5 and balance(bob) == 0
     sent = {(n["url"].rsplit("/", 1)[1], n["title"]) for n in ntfy_log}

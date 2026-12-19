@@ -169,15 +169,15 @@ def test_members_cannot_see_or_use_each_others_projects_and_labels(app, owner):
     assert [x["name"] for x in owner.get("/api/projects").json()] == ["Secret"]
 
 
-def test_a_reviewer_reads_and_files_into_the_members_projects(app, owner):
-    bob = member(app, owner, "bob", reviewer="me")
+def test_a_partner_neither_reads_nor_files_into_the_members_projects(app, owner):
+    bob = member(app, owner, "bob", partner="me")
     bobs = bob.post("/api/projects", json={"name": "Bob's"}).json()
     me = owner.post("/api/projects", json={"name": "Mine"}).json()
-    assert [p["name"] for p in owner.get("/api/projects", params={"member": uid(bob)}).json()] == ["Bob's"]
-    t = owner.post(f"/api/tasks?member={uid(bob)}", json={"title": "x", "points": 1, "projectId": bobs["id"]}).json()
-    assert t["projectId"] == bobs["id"]
-    # but never into the reviewer's own project
-    assert owner.post(f"/api/tasks/{t['id']}/move", json={"projectId": me["id"]}).status_code == 404
+    assert owner.get("/api/projects", params={"member": uid(bob)}).status_code == 403
+    assert owner.post(f"/api/tasks?member={uid(bob)}", json={"title": "x", "points": 1, "projectId": bobs["id"]}).status_code == 403
+    # nor can bob file into my project
+    t = bob.post("/api/tasks", json={"title": "x", "points": 1, "projectId": bobs["id"]}).json()
+    assert bob.post(f"/api/tasks/{t['id']}/move", json={"projectId": me["id"]}).status_code == 404
 
 
 # --- sub-tasks ----------------------------------------------------------------------------------------------

@@ -1,6 +1,5 @@
 // The /api client. GETs revalidate with the ETag the server sends, so an unchanged list costs a 304.
-// While a reviewer looks at a member's lists (setMember), every GET carries ?member=<id>; pass
-// {member: null} in a GET's params for the reviewer's own view (Needs you). The server checks access.
+// Every call is about the logged-in member's own data: nobody reads anyone else's.
 
 let onLoggedOut = () => {};
 export const setLoggedOutHandler = (fn) => { onLoggedOut = fn; };
@@ -25,16 +24,11 @@ export async function api(method, path, body) {
   return data;
 }
 
-let member = null;
-export const setMember = (id) => { member = id ?? null; };
-
 const query = (params) => new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ""));
 export const get = (path, params) => {
-  const p = { ...(member != null && !(params && "member" in params) ? { member } : {}), ...(params || {}) };
-  return api("GET", Object.keys(p).length ? `${path}?${query(p)}` : path);
+  const q = params ? query(params).toString() : "";
+  return api("GET", q ? `${path}?${q}` : path);
 };
-/** A write about the member being viewed (add a task to their list, a bonus or fine). */
-export const scoped = (path) => (member == null ? path : `${path}?member=${member}`);
 export const post = (path, body) => api("POST", path, body ?? {});
 export const patch = (path, body) => api("PATCH", path, body);
 export const del = (path) => api("DELETE", path);

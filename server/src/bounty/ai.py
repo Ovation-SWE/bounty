@@ -1,4 +1,5 @@
-"""Optional Claude API features: Assist (free text -> proposed tasks) and Filter Assist (English -> a task query).
+"""Optional Claude API features: Assist (free text -> proposed tasks), Filter Assist (English -> a task query) and
+First step (a task -> one physical action under five minutes).
 
 Off until the owner adds a Claude API key (Settings > AI, or `bounty ai key set`). The key lives in the settings
 table under `aiKey`, is never returned by any endpoint, and is never logged. Task text leaves the server only
@@ -6,7 +7,9 @@ when someone uses an AI feature, and every call takes `preview: true`, which ret
 would go to Anthropic (minus the key) and sends nothing.
 
 What goes to Anthropic: the text typed or spoken, the current date and time, the owner's timezone, and the
-names of existing projects and tags. Never task titles, notes, points or history.
+names of existing projects and tags. Never task titles, notes, points or history, except First step: asked for one
+task, it sends that task's title, notes and the titles of its open sub-tasks (never points, dates or other tasks).
+First step saves nothing: the member accepts or edits the answer.
 
 Assist never creates anything. The model answers in Bounty's one-line syntax and each line is read back by
 `quick.py` (through `inbox.read_line`), so the server's own parser stays the single source of truth. The client
@@ -18,11 +21,11 @@ here; anything malformed is refused with a clear error rather than half-used.
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 
-from . import inbox, recur, tasks
+from . import goals, inbox, ledger, recur, tasks
 from .db import Store, iso, now, parse_time
 from .tasks import TaskError
 
@@ -30,7 +33,7 @@ API_URL = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 transport: httpx.BaseTransport | None = None  # tests swap in httpx.MockTransport; nothing here calls out in tests
-TIMEOUT = httpx.Timeout(30.0, connect=5.0)
+TIMEOUT = httpx.Timeout(180.0, connect=5.0)  # a long Assist text takes a while to answer
 
 KEY_SETTING, MODEL_SETTING = "aiKey", "aiModel"
 SECRET_SETTINGS = frozenset({KEY_SETTING})  # never returned, exported or logged
@@ -46,12 +49,17 @@ MODELS = [
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
 MODEL_ID = re.compile(r"^claude-[a-z0-9.-]{1,60}$")
 
-MAX_ASSIST_TEXT = 4000
 MAX_FILTER_TEXT = 300
-MAX_PROPOSALS = 20
+# Assist takes text of any length (a long rant, a dictated brain dump); only the model's context window bounds it.
+MAX_PROPOSALS = 200
+ASSIST_MAX_TOKENS = 32000  # room for many task lines from a long text
 
 SENDS = ("When you use an AI feature, Bounty sends Anthropic what you typed or said, today's date and time, your "
-         "timezone, and the names of your projects and tags. It never sends your tasks, notes, points or history. "
+         "timezone, and the names of your projects and tags. It never sends your notes. "
+         "Assist also sends, so it can set dates and points the way you do: your recent tasks' titles with their "
+         "points and effort, how many tasks are due or planned on each of the next three weeks' days, your days "
+         "off, your daily goal, and your average points earned and spent per day. "
+         "First step sends the one task you ask about: its title, notes and sub-task titles. "
          "Test key sends only the model name.")
 
 
@@ -193,6 +201,8 @@ def _api_error(store: Store, r: httpx.Response) -> AiError:
         return AiError("Anthropic is rate-limiting this key. Try again in a minute.", 429)
     if s in (500, 502, 503, 504, 529):
         return AiError("Anthropic is busy or having trouble. Try again in a minute.", 503)
+    if s == 400 and "too long" in msg.lower():
+        return AiError("That's more text than the model can read at once. Split it into a few parts.", 413)
     return AiError("Anthropic refused the request" + (f": {msg}" if msg else "."), 502)
 
 
@@ -231,33 +241,110 @@ def _context(store: Store, user_id: int | None) -> str:
 
 # --- Assist ------------------------------------------------------------------------------------------
 
-ASSIST_SYSTEM = """You turn what someone wrote or said into tasks for Bounty, a todo app.
+CALENDAR_DAYS = 21  # how far ahead Assist sees the member's load, day by day
+EXAMPLES = 40       # recent tasks sent as the member's points scale
+STATS_DAYS = 90     # the window for the points stats
+
+
+def _pts(cents: int | float | None) -> str:
+    return f"{(cents or 0) / 100:g}"
+
+
+def _assist_context(store: Store, user_id: int | None) -> str:
+    """What Assist needs to set due dates, planned dates and points like the member would: a day-by-day
+    calendar (load and days off) and their points scale. No notes; task titles only as points examples."""
+    base = _context(store, user_id)
+    if user_id is None:
+        return base
+    tz = tasks.zone(store, user_id)
+    t = now()
+    today = t.astimezone(tz).date()
+    start, end = goals.day_start(today, tz), goals.day_start(today + timedelta(days=CALENDAR_DAYS), tz)
+    load: dict[str, dict[str, int]] = {}
+    for col, key in (("due", "due"), ("scheduled_at", "planned")):
+        expr, args = goals.day_sql(col, tz, start, end)
+        for r in store.all(f"SELECT {expr} AS d, COUNT(*) AS n FROM tasks WHERE user_id = ? AND status = 'open'"
+                           f" AND {col} >= ? AND {col} < ? GROUP BY d", *args, user_id, iso(start), iso(end)):
+            load.setdefault(r["d"], {})[key] = r["n"]
+    off = goals.days_off(store, user_id)
+    overdue = store.one("SELECT COUNT(*) AS n FROM tasks WHERE user_id = ? AND status = 'open' AND due < ?",
+                        user_id, iso(t))["n"]
+    cal = []
+    for i in range(CALENDAR_DAYS):
+        d = today + timedelta(days=i)
+        n = load.get(d.isoformat(), {})
+        name = " (today)" if i == 0 else " (tomorrow)" if i == 1 else ""
+        cal.append(f"{d.isoformat()} {d.strftime('%a')}{name}: {n.get('due', 0)} due, {n.get('planned', 0)} planned"
+                   + (", DAY OFF" if off(d) else ""))
+
+    since = iso(t - timedelta(days=STATS_DAYS))
+    vals = sorted(r["points"] for r in store.all(
+        "SELECT points FROM tasks WHERE user_id = ? AND points > 0 AND created >= ?", user_id, since))
+    q = lambda f: _pts(vals[min(len(vals) - 1, int(f * len(vals)))])  # noqa: E731
+    stats = (f"{len(vals)} tasks in the last {STATS_DAYS} days: lowest {_pts(vals[0])}, 25% {q(.25)}, median {q(.5)},"
+             f" 75% {q(.75)}, highest {_pts(vals[-1])}" if vals else "no tasks with points yet")
+    month = iso(t - timedelta(days=30))
+    flow = {r["kind"]: r["p"] for r in store.all(
+        "SELECT kind, COALESCE(SUM(points), 0) AS p FROM entries WHERE user_id = ? AND at >= ? AND kind IN"
+        " ('earn', 'spend') GROUP BY kind", user_id, month)}
+    examples = []
+    for r in store.all("SELECT title, points, effort_min, rrule FROM tasks WHERE user_id = ? AND points > 0"
+                       " AND status != 'archived' ORDER BY created DESC, id DESC LIMIT ?", user_id, EXAMPLES):
+        bits = [f"{_pts(r['points'])}p"] + ([f"~{r['effort_min']}m"] if r["effort_min"] else []) \
+            + (["repeats"] if r["rrule"] else [])
+        examples.append(f"- {' '.join(r['title'].split())[:120]}: {', '.join(bits)}")
+    return (f"{base}\n"
+            f"Days off (weekdays): {', '.join(store.user_setting(user_id, 'daysOff', [])) or '(none)'}\n"
+            f"Daily goal: {store.user_setting(user_id, 'goalDaily', goals.DEFAULT_DAILY)} tasks done a day\n"
+            f"Overdue open tasks: {overdue}\n\n"
+            f"Calendar, the next {CALENDAR_DAYS} days (open tasks due and planned on each day):\n" + "\n".join(cal) +
+            f"\n\nPoints: {stats}.\n"
+            f"Last 30 days: earned {_pts(flow.get('earn', 0) / 30)} a day on average, spent"
+            f" {_pts(-flow.get('spend', 0) / 30)} a day; balance now {ledger.balance(store, user_id):g}.\n"
+            "Recent tasks and their points (the member's own scale):\n" + ("\n".join(examples) or "(none yet)"))
+
+
+ASSIST_SYSTEM = """You turn what someone wrote or said (often a long, rambling brain dump) into tasks for Bounty, a
+todo app where finishing a task earns its points, and points pay for time in other apps.
 Each task is ONE line in Bounty's quick-add syntax. Bounty's own parser reads each line, so follow the syntax exactly.
 
+Three different things, don't mix them up:
+- DUE (the deadline): missing it can cost a penalty. Only when the person says or clearly implies a deadline
+  ("by friday", "before March", "rent is due on the 1st", "dentist at 3pm tomorrow").
+- PLANNED (plan:): when the person means to do it. It costs nothing if it slips. Use it when they say when they'll
+  do it ("I'll do the taxes saturday morning"), and to spread work out: a task with a deadline more than a day
+  away, or a vague "this week" / "soon" task, gets a planned day before its due day, on a light day (few tasks due
+  or planned in the calendar below), never on a DAY OFF unless they said so. Don't plan repeating tasks.
+- POINTS: what finishing it earns. Give EVERY task points, on the member's own scale (the recent tasks below):
+  match similar tasks there; more for longer, harder or more dreaded work. Stay inside their usual range and keep
+  a quick chore well below a big job. With no history: 5 for a few minutes, 10 to 20 for about an hour, 30 to 60
+  for half a day or more. Points the person states win.
+
 Syntax (a word is recognised only when it matches exactly; everything else is the title):
-- Due day: today, tomorrow, a weekday (mon..sun or monday..sunday: the next one), or a date 2027-02-28.
-- Time of day: 6pm, 6:30pm, 18:00, noon. Without a time a due day means 23:59.
-- From now: +30m, +2h, +3d.
+- Due day: today, tomorrow, or a date 2027-02-28 (prefer the date form, read from the calendar below).
+- Due time of day: 6pm, 6:30pm, 18:00, noon. Without a time a due day means 23:59.
+- From now: +30m, +2h, +3d (a due time).
+- Planned: plan:2027-02-20 or plan:2027-02-20@2pm (one token, no spaces; without @time it means 9am).
 - Repeats: daily, every 2 days, weekly, monthly, every mon, weekly:MO,WE,FR, monthly:15.
   TWO OR MORE weekday words in one line make a weekly repeat on those days ("gym mon wed fri").
-  So a one-off task gets at most one weekday word, or a date.
+  So a one-off task never has a weekday word: use the date.
+- Points: 40p (always). Penalty if missed: !8, only when the person names one.
+- Effort: ~30m, ~2h, when the person says how long it takes or it's obvious.
 - Project: @Name (one, no spaces). Tags: #name (any number, no spaces).
-- Points: 40p. Penalty if missed: !8.
 - Priority: p1 (highest), p2, p3; only when the person says it's urgent or important. No word means none.
 
 Rules:
 - One line per separate task. Keep the person's own words for the title, short and in sentence case.
 - Put the title first and the syntax after it. Never let title words look like syntax: no weekday names, no
-  today/tomorrow/daily/weekly/monthly/every/noon, no times or dates, nothing starting with #, @, ! or +, and no
-  number followed by p in the title.
-- Work dates out from "Now" below. "before March" means a due date on the last day of February; "this weekend"
-  means the coming sat. If no day is implied, give no due day.
+  today/tomorrow/daily/weekly/monthly/every/noon/due/plan, no times or dates, nothing starting with #, @, !, ~ or +,
+  and no number followed by p in the title.
+- Work dates out from "Now" and the calendar below. "before March" means due on the last day of February; "this
+  weekend" means the coming Saturday. Never put a planned day after the due day.
 - "three times a week" means a repeat on three spread-out weekdays, e.g. mon wed fri.
 - Use @project and #tags only from the existing names listed below (same spelling), and only when they clearly
   fit. Never invent new ones.
-- Never add points or a penalty unless the person stated them: without points the line waits in their inbox
-  and they set the points themselves.
-- If part of the text isn't a task, leave it out and say so briefly in "note". Otherwise "note" is "".
+- If part of the text isn't a task (venting, background), leave it out. "note" is one or two short sentences:
+  what you left out, and anything the person should check (e.g. a guessed deadline). Otherwise "".
 """
 
 ASSIST_SCHEMA = {
@@ -277,10 +364,8 @@ def assist_body(store: Store, text: str, user_id: int | None = None) -> dict:
     text = str(text or "").strip()
     if not text:
         raise AiError("Type or say what you need to do.")
-    if len(text) > MAX_ASSIST_TEXT:
-        raise AiError(f"That's too long for one go (at most {MAX_ASSIST_TEXT} characters).")
-    user_text = f"{_context(store, user_id)}\n\n<text>\n{text}\n</text>"
-    return _messages_body(store, ASSIST_SYSTEM, user_text, ASSIST_SCHEMA, 4096)
+    user_text = f"{_assist_context(store, user_id)}\n\n<text>\n{text}\n</text>"
+    return _messages_body(store, ASSIST_SYSTEM, user_text, ASSIST_SCHEMA, ASSIST_MAX_TOKENS)
 
 
 def read_proposals(store: Store, user: dict, answer: dict) -> dict:
@@ -321,8 +406,8 @@ STATUSES = ["active", "open", "done", "approved", "rejected", "archived"]
 
 FILTER_SYSTEM = """You turn a request for a list of tasks into a query for Bounty, a todo app.
 Fields (null when the request doesn't say):
-- status: "active" (open or awaiting review; the default for "my tasks"), "open", "done" (checked off, awaiting
-  review), "approved" (finished), "rejected", "archived". "overdue" means status "open" with dueBefore = now.
+- status: "active" (open; the default for "my tasks"), "open", "approved" (checked off, finished), "done" (old:
+  awaiting review), "rejected" (old), "archived". "overdue" means status "open" with dueBefore = now.
   Use null only for "everything, finished or not".
 - project: one existing project name, exactly as listed below.
 - tag: one existing tag name, exactly as listed below, without #.
@@ -426,6 +511,49 @@ def ai_filter(store: Store, user: dict, text: str, preview: bool = False) -> dic
     return {"preview": False, **got, "tasks": run_filter(store, user["id"], got["params"])}
 
 
+# --- First step -------------------------------------------------------------------------------------
+
+FIRST_STEP_SYSTEM = """You help someone start a task they may be avoiding. Give ONE first step:
+- a single physical action that takes under five minutes, a verb and an object ("Open the thesis document and
+  write one heading", "Put the gym bag by the door");
+- concrete, small enough to feel easy, and directly useful for the task;
+- at most 100 characters, no preamble, no advice, no judgement.
+"""
+
+FIRST_STEP_SCHEMA = {
+    "type": "object",
+    "properties": {"step": {"type": "string"}},
+    "required": ["step"],
+    "additionalProperties": False,
+}
+
+
+def first_step_body(store: Store, user: dict, task_id: int) -> dict:
+    r = tasks.visible(store, user, task_id)
+    if r["user_id"] != user["id"]:
+        raise AiError("Only the member whose task it is asks for its first step.", 403)
+    kids = [k["title"] for k in store.all("SELECT title FROM tasks WHERE parent_id = ? AND status = 'open' ORDER BY"
+                                          " position, id LIMIT 20", task_id)]
+    text = f"<task>\n{r['title']}\n</task>"
+    if r["notes"].strip():
+        text += f"\n<notes>\n{r['notes'][:2000]}\n</notes>"
+    if kids:
+        text += "\n<subtasks>\n" + "\n".join(kids) + "\n</subtasks>"
+    return _messages_body(store, FIRST_STEP_SYSTEM, text, FIRST_STEP_SCHEMA, 512)
+
+
+def first_step(store: Store, user: dict, task_id: int, preview: bool = False) -> dict:
+    """Suggest one first step for a task. Nothing is saved: the member accepts or edits it."""
+    _require(may_use(user), "use AI")
+    body = first_step_body(store, user, task_id)
+    if preview:
+        return _preview(store, "POST", "/v1/messages", body)
+    step = _json_answer(_send(store, "POST", "/v1/messages", body)).get("step")
+    if not isinstance(step, str) or not step.strip():
+        raise _bad("step")
+    return {"preview": False, "taskId": task_id, "firstStep": " ".join(step.split())[:100]}
+
+
 # --- Test key ------------------------------------------------------------------------------------------
 
 def test_key(store: Store, user: dict, preview: bool = False) -> dict:
@@ -460,6 +588,11 @@ def mount(app, store: Store, current_user) -> None:
     @app.post("/api/ai/assist")
     def ai_assist(user: dict = Depends(current_user), text: str = Body(...), preview: bool = Body(False)):
         return assist(store, user, text, preview)
+
+    @app.post("/api/ai/first-step")
+    def ai_first_step(user: dict = Depends(current_user), taskId: int = Body(...), preview: bool = Body(False)):
+        """One physical first step under five minutes for a task of yours. Saves nothing."""
+        return first_step(store, user, taskId, preview)
 
     @app.post("/api/ai/filter")
     def ai_filter_route(user: dict = Depends(current_user), text: str = Body(...), preview: bool = Body(False)):

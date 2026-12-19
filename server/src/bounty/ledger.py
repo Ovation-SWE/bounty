@@ -45,7 +45,8 @@ def balance(store: Store, user_id: int) -> float:
 
 
 def pending(store: Store, user_id: int) -> float:
-    """Points paid for tasks the reviewer hasn't reviewed yet (they can still be taken back)."""
+    """Points paid for tasks awaiting review. Always 0 now that partners replaced reviewers (`done` rows were made
+    `approved`); kept in the wallet because /api/v1 stays additive."""
     return points(store.one("SELECT COALESCE(SUM(points), 0) AS p FROM tasks WHERE user_id = ? AND status = 'done'",
                             user_id)["p"])
 

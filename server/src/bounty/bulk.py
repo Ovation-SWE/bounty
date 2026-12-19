@@ -1,15 +1,14 @@
 """Bulk actions: one action on many tasks, each through its normal path, with a result per task.
 
     complete                 tasks.complete (only the member checks off their own tasks)
-    reschedule   date|due    changes.edit; `date` (YYYY-MM-DD) keeps each task's clock time (6pm if it had none),
+    reschedule   date|due    edits.edit; `date` (YYYY-MM-DD) keeps each task's clock time (6pm if it had none),
                              `due` sets one exact time, null clears it
-    move         projectId, sectionId, parentId, index      changes.edit, like POST /api/tasks/{id}/move
-    priority     priority    changes.edit
-    label / unlabel  label   changes.edit of the task's labels
-    edit         fields      changes.edit with any task fields
-    delete                   changes.delete
+    move         projectId, sectionId, parentId, index      edits.edit, like POST /api/tasks/{id}/move
+    priority     priority    edits.edit
+    label / unlabel  label   edits.edit of the task's labels
+    edit         fields      edits.edit with any task fields
+    delete                   edits.delete
 
-Edits that ease a penalty wait for the reviewer as usual: that task's result carries the `change` request.
 A failed task doesn't stop the others. With an `idem_key`, a retry returns the first answer and does nothing again.
 """
 
@@ -20,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends
 
-from . import changes, tasks
+from . import edits, tasks
 from .db import Store, iso, now, parse_time
 from .tasks import TaskError
 
@@ -48,8 +47,8 @@ def _one(store: Store, user: dict, action: str, task_id: int, data: dict) -> dic
         t = tasks.complete(store, user, task_id)
         return {"task": t}
     if action == "delete":
-        change = changes.delete(store, user, task_id)
-        return {"deleted": change is None, "change": change}
+        edits.delete(store, user, task_id)
+        return {"deleted": True}
     r = tasks.visible(store, user, task_id)
     if action == "reschedule":
         # `field`: due (the deadline, by default) or scheduledAt (the calendar moves what placed the task there)
@@ -80,14 +79,14 @@ def _one(store: Store, user: dict, action: str, task_id: int, data: dict) -> dic
     out: dict = {}
     if fields:
         with store.tx():
-            task, change = changes.edit(store, user, task_id, fields)
+            task = edits.edit(store, user, task_id, fields)
             if action == "move" and data.get("index") is not None:
                 tasks.reorder(store, task_id, data["index"])
                 task = tasks.get(store, task_id)
-        out = {"task": task, "change": change}
+        out = {"task": task}
     elif action == "move" and data.get("index") is not None:
         tasks.reorder(store, task_id, data["index"])
-        out = {"task": tasks.get(store, task_id), "change": None}
+        out = {"task": tasks.get(store, task_id)}
     return out
 
 
@@ -113,8 +112,7 @@ def apply(store: Store, user: dict, data: dict) -> dict:
         except (TaskError, BulkError, ValueError) as e:
             results.append({"id": task_id, "ok": False, "error": str(e), "status": getattr(e, "status", 400)})
     ok = sum(r["ok"] for r in results)
-    out = {"action": action, "ok": ok, "failed": len(results) - ok,
-           "changes": sum(1 for r in results if r.get("change")), "results": results}
+    out = {"action": action, "ok": ok, "failed": len(results) - ok, "results": results}
     if key is not None:
         store.run("INSERT OR IGNORE INTO bulk_ops (user_id, idem_key, result, created) VALUES (?, ?, ?, ?)",
                   user["id"], key, json.dumps(out), iso())
@@ -128,7 +126,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
 
     @r.post("/api/tasks/bulk")
     def bulk(data: dict[str, Any] = Body(...), user: dict = Depends(current_user)):
-        """{action, ids, ...}: see bulk.py. Returns {action, ok, failed, changes, results: [{id, ok, ...}]}."""
+        """{action, ids, ...}: see bulk.py. Returns {action, ok, failed, results: [{id, ok, ...}]}."""
         return apply(store, user, data)
 
     return r

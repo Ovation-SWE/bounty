@@ -5,7 +5,7 @@
 
 Targets (see the plan): API p95 under 50 ms, idle memory under 200 MB, first load under 150 KB gzipped.
 In-process mode seeds ~20k tasks and ~10k ledger entries for the member it times, plus another member with a
-quarter as much (who reviews them), so every query has someone else's rows to skip. Against a live server nothing is written.
+quarter as much (their accountability partner), so every query has someone else's rows to skip. Against a live server nothing is written.
 Run it on the NAS itself for numbers that mean anything.
 """
 
@@ -37,9 +37,8 @@ CALLS = [
     "/api/tasks?status=active&projectId=0",
     "/api/ledger?limit=50",
     "/api/streaks",
-    "/api/changes",
     "/api/offers?status=pending",
-    "/api/review",
+    "/api/partner/failures",
     "/api/insights?days=7",
     "/api/insights?days=30",
     "/api/insights/projects/3",
@@ -50,12 +49,16 @@ CALLS = [
     "/api/filter?query=%40%40p3%20%26%20points%20%3E%2020",
     "/api/search?q=task%201234",
     "/api/search?q=task&limit=50",
+    # pressure and recovery: the allowance runs the pressure model over every open task
+    "/api/allowance",
+    "/api/avoidance",
+    "/api/comeback",
 ]
 TARGET_P95_MS, TARGET_RSS_MB, TARGET_SHELL_KB = 50, 200, 150
 
 
 def seed(store, n_tasks: int) -> None:
-    """Member 1 (timed) gets `n_tasks`; member 2, who reviews member 1, gets a quarter as many."""
+    """Member 1 (timed) gets `n_tasks`; member 2, member 1's partner, gets a quarter as many."""
     rnd = random.Random(7)
     now = datetime.now(UTC)
     statuses = ["open"] * 2 + ["approved"] * 7 + ["rejected"]
@@ -64,7 +67,7 @@ def seed(store, n_tasks: int) -> None:
                   now.isoformat())
         store.run("INSERT INTO users (id, name, role, pw_hash, created) VALUES (2, 'other', 'member', 'x', ?)",
                   now.isoformat())
-        store.run("INSERT INTO reviewers (user_id, reviewer_id, created) VALUES (1, 2, ?)", now.isoformat())
+        store.run("INSERT INTO partners (user_id, partner_id, created) VALUES (1, 2, ?)", now.isoformat())
         tasks, entries = [], []
         for user, n in ((1, n_tasks), (2, n_tasks // 4)):
             for i in range(n):
@@ -89,6 +92,8 @@ def seed(store, n_tasks: int) -> None:
         link_projects_and_labels(store.conn)
         store.run("UPDATE tasks SET parent_id = id - 1 WHERE id % 10 = 0 AND user_id = 1")  # some sub-tasks
         store.set_user_setting(1, "timezone", "America/Denver")  # as the web app sets it; days follow DST
+        store.set_user_setting(1, "allowanceMode", True)  # so /api/summary computes the allowance too
+        store.run("UPDATE tasks SET effort_min = 15 + (id % 8) * 15 WHERE id % 3 = 0 AND user_id = 1")
     print(f"seeded {len(tasks)} tasks, {len(entries)} ledger entries for 2 members")
 
 

@@ -1,14 +1,14 @@
-"""Tasks: create, edit, check off, review.
+"""Tasks: create, edit, check off.
 
 Every task belongs to one member (`user_id`) and pays into that member's wallet.
 
 Lifecycle:
-    open --(its member checks it off: points paid now)--> done --(their reviewer approves)--> approved
-                                                            \\--(reviewer rejects: points taken back)--> rejected
-Without a reviewer, checking a task off goes straight to approved.
-The member can undo a check-off while it awaits review (or any time, without a reviewer).
-An open task past its due time is overdue; the scheduler charges its penalty once.
-A task is visible to its member and their reviewer, and to nobody else (`visible`).
+    open --(its member checks it off: points paid now)--> approved (finished; the member can undo it)
+An open task past its due time is overdue; the scheduler charges its penalty once and records a failure, which the
+member's accountability partner hears about (failures.py). `done` (awaiting review) and `rejected` are from before
+partners replaced reviewers: old rows keep them, nothing new gets them.
+A task is visible to its member and to nobody else (`visible`), except that the members of a shared project see the
+tasks in it, read-only (sharing.py).
 
 Where a task sits: a project (or none) and a section of it, and maybe a parent task (sub-tasks, up to
 MAX_DEPTH levels; a sub-task always sits in its parent's project and section, and moves with it). Giving a
@@ -20,11 +20,11 @@ names too. `due` is the deadline that can cost a penalty; `scheduled_at` is only
 
 import json
 
-from . import activity, labels, ledger, members, notify, projects, recur
+from . import activity, labels, ledger, members, projects, recur
 from .db import Store, cents, iso, now, parse_time, points
 
 EDITABLE = ("title", "notes", "points", "penalty", "project", "projectId", "section", "sectionId", "parentId", "tags",
-            "labels", "priority", "scheduledAt", "durationMin", "due", "repeat")
+            "labels", "priority", "scheduledAt", "durationMin", "due", "repeat", "effort", "dread", "cue", "firstStep")
 PLACEMENT = ("project", "projectId", "section", "sectionId", "parentId")  # what POST /api/tasks/{id}/move takes
 _PLACE_COLS = ("project", "project_id", "section", "section_id", "parent_id")
 MAX_DEPTH = 4
@@ -49,6 +49,8 @@ def to_dict(r) -> dict:
         "userId": r["user_id"], "projectId": r["project_id"], "sectionId": r["section_id"], "parentId": r["parent_id"],
         "labels": list(tags), "priority": r["priority"], "scheduledAt": r["scheduled_at"],
         "durationMin": r["duration_min"], "position": r["position"],
+        "effort": r["effort_min"], "dread": r["dread"], "cue": r["cue"], "firstStep": r["first_step"],
+        "workedMin": r["worked_min"],
     }
 
 
@@ -64,8 +66,7 @@ def _row(store: Store, task_id: int):
 
 
 def visible(store: Store, viewer: dict, task_id: int):
-    """The task's row, if `viewer` is its member or their reviewer. Anyone else gets the same 404 as for a task
-    that doesn't exist."""
+    """The task's row, if `viewer` is its member. Anyone else gets the same 404 as for a task that doesn't exist."""
     r = store.one("SELECT * FROM tasks WHERE id = ?", task_id)
     if not r or not members.can_view(store, viewer, r["user_id"]):
         raise TaskError(f"No task #{task_id}.", 404)
@@ -196,6 +197,24 @@ def _clean(data: dict, partial: bool) -> dict:
             if not isinstance(v, (list, tuple)) and v is not None:
                 raise TaskError(f"{k} is a list of names.")
             out["tags"] = json.dumps(sorted({labels.clean_name(t) for t in (v or []) if labels.clean_name(t)}))
+        elif k == "effort":
+            if v in (None, "", 0):
+                out["effort_min"] = None
+            elif isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 10080:
+                raise TaskError("effort is minutes of work, from 1 to 10080 (a week).")
+            else:
+                out["effort_min"] = int(round(v))
+        elif k == "dread":
+            if v in (None, "", 0):
+                out["dread"] = None
+            elif isinstance(v, bool) or v not in (1, 2, 3, 4, 5):
+                raise TaskError("dread is 1 (fine) to 5 (dreading it), or null.")
+            else:
+                out["dread"] = int(v)
+        elif k == "cue":
+            out["cue"] = " ".join(str(v or "").split())[:500]
+        elif k == "firstStep":
+            out["first_step"] = " ".join(str(v or "").split())[:200]
         elif k == "due":
             out[k] = _when(v, "due time")
         elif k == "repeat":
@@ -212,7 +231,7 @@ def _clean(data: dict, partial: bool) -> dict:
 
 
 def create(store: Store, user: dict, data: dict, member: int | None = None) -> dict:
-    """Add a task to the user's own list, or, as their reviewer, to `member`'s."""
+    """Add a task to the user's own list. (Someone else's list takes an offer.)"""
     owner = members.target(store, user, member)
     d = _clean(data, partial=False)
     if d.get("rrule") and not d.get("due"):
@@ -221,9 +240,6 @@ def create(store: Store, user: dict, data: dict, member: int | None = None) -> d
     if penalty is None:
         penalty = d["points"] // 2
     task_id = insert(store, owner, d, penalty, user["id"])
-    if owner != user["id"]:
-        notify.send(store, owner, f"New bounty: {d['title']}", f"{points(d['points']):g} points, from {user['name']}",
-                    "/")
     return get(store, task_id)
 
 
@@ -235,12 +251,14 @@ def insert(store: Store, user_id: int, d: dict, penalty: int, created_by: int | 
         p = _place(store, user_id, d, None)
         cur = store.run(
             "INSERT INTO tasks (user_id, title, notes, points, penalty, project, tags, due, rrule, created, created_by,"
-            " offered_by, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " offered_by, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position,"
+            " effort_min, dread, cue, first_step)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             user_id, d["title"], d.get("notes", ""), d["points"], penalty, p["project"], "[]",
             d.get("due"), d.get("rrule"), iso(), created_by, offered_by, p["project_id"], p["section_id"],
             p["parent_id"], d.get("priority") or 4, d.get("scheduled_at"), d.get("duration_min"),
-            _next_position(store, user_id, p["project_id"]))
+            _next_position(store, user_id, p["project_id"]), d.get("effort_min"), d.get("dread"), d.get("cue", ""),
+            d.get("first_step", ""))
         if d.get("tags", "[]") != "[]":
             labels.set_for_task(store, cur.lastrowid, user_id, json.loads(d["tags"]))
         activity.record(store, user_id, created_by, "created", cur.lastrowid, title=d["title"], offeredBy=offered_by)
@@ -286,7 +304,9 @@ def _height(store: Store, task_id: int | None) -> int:
 
 def _place(store: Store, user_id: int, d: dict, r) -> dict:
     """Where a task goes, from the cleaned fields `d` and its current row `r` (None for a new task): the
-    project, section and parent columns. Everything named must be `user_id`'s own."""
+    project, section and parent columns. Everything named must be `user_id`'s own, or a project shared with them
+    (sharing.py); a section is named by name only if it exists there already, and a parent is always their own task."""
+    from . import sharing
     cur_pid = r["project_id"] if r else None
     cur_sid = r["section_id"] if r else None
     pid, sid = cur_pid, cur_sid
@@ -294,21 +314,24 @@ def _place(store: Store, user_id: int, d: dict, r) -> dict:
         if "project_id" in d:
             pid = d["project_id"]
             if pid is not None:
-                projects.owned(store, user_id, pid)
+                sharing.usable(store, user_id, pid)
         elif "project" in d:
-            pid = projects.by_name(store, user_id, d["project"])["id"] if d["project"] else None
+            pid = _project_by_name(store, user_id, d["project"]) if d["project"] else None
         if pid != cur_pid:
             sid = None
         if "section_id" in d:
             sid = d["section_id"]
             if sid is not None:
-                s = projects.section_owned(store, user_id, sid)
+                s = sharing.section_usable(store, user_id, sid)
                 if "project_id" not in d and "project" not in d:
                     pid = s["project_id"]
                 elif s["project_id"] != pid:
                     raise TaskError(f"Section #{sid} isn't in that project.")
         elif d.get("section"):
-            s = projects.section_by_name(store, user_id, pid, d["section"])
+            shared = pid is not None and not store.one("SELECT 1 FROM projects WHERE id = ? AND user_id = ?", pid, user_id)
+            s = projects.section_by_name(store, user_id, pid, d["section"], create=not shared)
+            if s is None:
+                raise TaskError(f"No section called {d['section']!r} in that project.")
             pid, sid = s["project_id"], s["id"]
         elif "section" in d:
             sid = None
@@ -332,6 +355,16 @@ def _place(store: Store, user_id: int, d: dict, r) -> dict:
     return {"project_id": pid, "project": name, "section_id": sid, "parent_id": parent}
 
 
+def _project_by_name(store: Store, user_id: int, name: str) -> int:
+    """A project by name: the member's own, else one shared with them, else a new one of their own."""
+    own = projects.by_name(store, user_id, name, create=False)
+    if own:
+        return own["id"]
+    shared = store.one("SELECT p.id FROM project_members m JOIN projects p ON p.id = m.project_id WHERE m.user_id = ?"
+                       " AND p.archived = 0 AND p.name = ? COLLATE NOCASE ORDER BY p.id LIMIT 1", user_id, name)
+    return shared["id"] if shared else projects.by_name(store, user_id, name)["id"]
+
+
 def update(store: Store, task_id: int, data: dict) -> dict:
     r = _row(store, task_id)
     if r["status"] != "open":
@@ -346,6 +379,7 @@ def update(store: Store, task_id: int, data: dict) -> dict:
     cols = {k: v for k, v in d.items() if k not in _PLACE_COLS and k != "tags"}
     if "due" in cols and cols["due"] != r["due"]:
         cols["reminded"] = 0
+        cols["overdue_noticed"] = 0
         if not r["penalized"] or cols["due"] is None:
             cols["penalized"] = 0
     with store.tx():
@@ -367,6 +401,8 @@ def update(store: Store, task_id: int, data: dict) -> dict:
                           *kids)
         if "tags" in d:
             labels.set_for_task(store, task_id, r["user_id"], json.loads(d["tags"]))
+        if cols.get("due") and r["due"] and parse_time(cols["due"]) > parse_time(r["due"]):
+            activity.record(store, r["user_id"], None, "postponed", task_id, **{"from": r["due"], "to": cols["due"]})
         if {"due", "scheduled_at"} & cols.keys():
             from . import reminders
             reminders.retime_task(store, task_id)  # relative reminders follow the task's time
@@ -386,8 +422,6 @@ def reorder(store: Store, task_id: int, index: int) -> None:
 def delete(store: Store, task_id: int) -> None:
     """Delete a task (archive it, if it has ledger history). Its sub-tasks move up a level and stay."""
     r = _row(store, task_id)
-    if r["status"] == "done":
-        raise TaskError("This task is waiting for review; undo it first.", 409)
     with store.tx():
         store.run("UPDATE tasks SET parent_id = ? WHERE parent_id = ?", r["parent_id"], task_id)
         used = store.one("SELECT 1 FROM entries WHERE task_id = ?", task_id)
@@ -400,65 +434,40 @@ def delete(store: Store, task_id: int) -> None:
 def complete(store: Store, user: dict, task_id: int) -> dict:
     with store.tx():
         r = visible(store, user, task_id)
-        if r["user_id"] != user["id"]:
-            raise TaskError("Only the member whose task it is checks it off; you review it.", 403)
-        reviewer = members.reviewer_of(store, r["user_id"])
         if r["status"] != "open":
             raise TaskError("This task isn't open.", 409)
-        status = "done" if reviewer else "approved"
-        store.run("UPDATE tasks SET status = ?, done_at = ?, reviewed_at = ? WHERE id = ?",
-                  status, iso(), None if reviewer else iso(), task_id)
+        store.run("UPDATE tasks SET status = 'approved', done_at = ?, reviewed_at = ? WHERE id = ?", iso(), iso(), task_id)
         ledger.record(store, r["user_id"], "earn", r["points"], raw=True, task_id=task_id, item=r["title"])
         activity.record(store, r["user_id"], user["id"], "completed", task_id, points=points(r["points"]))
         spawn_next(store, r)
-    if reviewer:
-        notify.send(store, reviewer, f"Review: {r['title']}",
-                    f"{user['name']} checked it off for {points(r['points']):g} points. Approve or reject it.",
-                    f"/#review-{task_id}")
+    receipt(store, r)
     return get(store, task_id)
+
+
+def receipt(store: Store, r) -> None:
+    """Tell whoever gave a task (an offer, a board post) that it's finished. Good news only: a miss goes to the
+    member's partner and nobody else (failures.py). Not for a task labelled `private`."""
+    giver = r["created_by"]
+    if giver in (None, r["user_id"]) or not members.get_user(store, giver):
+        return
+    from . import failures, notify
+    if failures.is_private(store, r["id"]):
+        return
+    late = " (late)" if r["due"] and parse_time(r["due"]) < now() else ""
+    notify.send(store, giver, f"{members.name_of(store, r['user_id'])} finished: {r['title']}",
+                f"A task you gave them is done{late}.", "/#needs")
 
 
 def undo(store: Store, user: dict, task_id: int) -> dict:
     with store.tx():
         r = visible(store, user, task_id)
-        if r["user_id"] != user["id"]:
-            raise TaskError("Only the member whose task it is can undo a check-off.", 403)
-        reviewed = members.has_reviewer(store, r["user_id"])
-        if not (r["status"] == "done" or (r["status"] == "approved" and not reviewed)):
-            raise TaskError("Only a task that is checked off and not yet reviewed can be undone.", 409)
+        if r["status"] not in ("done", "approved"):
+            raise TaskError("Only a task that is checked off can be undone.", 409)
         store.run("UPDATE tasks SET status = 'open', done_at = NULL, reviewed_at = NULL WHERE id = ?", task_id)
         ledger.record(store, r["user_id"], "revoke", r["points"], raw=True, task_id=task_id, item=r["title"],
                       note="undone")
         activity.record(store, r["user_id"], user["id"], "reopened", task_id)
     return get(store, task_id)
-
-
-def review(store: Store, user: dict, task_id: int, approve: bool, note: str = "") -> dict:
-    with store.tx():
-        r = visible(store, user, task_id)
-        if not members.reviews(store, user["id"], r["user_id"]):
-            raise TaskError("Only the member's reviewer reviews their tasks.", 403)
-        if r["status"] != "done":
-            raise TaskError("This task isn't waiting for review.", 409)
-        store.run("UPDATE tasks SET status = ?, reviewed_at = ?, review_note = ? WHERE id = ?",
-                  "approved" if approve else "rejected", iso(), note[:1000], task_id)
-        activity.record(store, r["user_id"], user["id"], "approved" if approve else "rejected", task_id, note=note[:1000])
-        if not approve:
-            ledger.record(store, r["user_id"], "revoke", r["points"], raw=True, task_id=task_id, item=r["title"],
-                          note=note or f"rejected by {user['name']}")
-    pts = f"{points(r['points']):g}"
-    if approve:
-        notify.send(store, r["user_id"], f"Approved: {r['title']}", note or f"Your {pts} points are locked in.", "/")
-    else:
-        notify.send(store, r["user_id"], f"Rejected: {r['title']}", note or f"{pts} points were taken back.", "/")
-    return get(store, task_id)
-
-
-def review_queue(store: Store, reviewer: dict) -> list[dict]:
-    """Every task waiting for this reviewer, across the members they review, oldest check-off first."""
-    return [to_dict(r) for r in store.all(
-        "SELECT t.* FROM tasks t JOIN reviewers v ON v.user_id = t.user_id"
-        " WHERE v.reviewer_id = ? AND t.status = 'done' ORDER BY t.done_at, t.id LIMIT 500", reviewer["id"])]
 
 
 def spawn_next(store: Store, r) -> int | None:
@@ -470,11 +479,13 @@ def spawn_next(store: Store, r) -> int | None:
     scheduled = iso(parse_time(r["scheduled_at"]) + (due - old_due)) if r["scheduled_at"] else None
     cur = store.run(
         "INSERT INTO tasks (user_id, title, notes, points, penalty, project, tags, due, rrule, created, created_by,"
-        " series, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " series, project_id, section_id, parent_id, priority, scheduled_at, duration_min, position,"
+        " effort_min, dread, cue, first_step)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         r["user_id"], r["title"], r["notes"], r["points"], r["penalty"], r["project"], r["tags"], iso(due),
         r["rrule"], iso(), r["created_by"], r["series"] or r["id"], r["project_id"], r["section_id"], r["parent_id"],
-        r["priority"], scheduled, r["duration_min"], r["position"])
+        r["priority"], scheduled, r["duration_min"], r["position"], r["effort_min"], r["dread"], r["cue"],
+        r["first_step"])
     labels.copy(store, r["id"], cur.lastrowid)
     store.run("UPDATE tasks SET spawned = 1 WHERE id = ?", r["id"])
     # The sub-tasks still open belong to the next round now.

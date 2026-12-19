@@ -51,7 +51,7 @@ def link_dict(r) -> dict:
 
 def create_link(store: Store, user: dict, label: str = "") -> dict:
     if mode(store) == "closed":
-        raise AccessError("Sign-up is closed on this server. The admin can open it in Settings › Members.", 409)
+        raise AccessError("Sign-up is closed on this server. The admin can open it in Settings › People.", 409)
     token = JOIN_PREFIX + secrets.token_urlsafe(24)
     cur = store.run("INSERT INTO join_links (user_id, label, token_hash, created, expires) VALUES (?, ?, ?, ?, ?)",
                     user["id"], label.strip()[:60], _hash(token), iso(), iso(now() + timedelta(days=JOIN_DAYS)))

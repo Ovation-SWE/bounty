@@ -15,8 +15,8 @@ A task without time reminders of its own still gets the member's default "due so
 `reminderMinutes` setting, 60 by default), exactly as before reminders existed. Adding an absolute or relative
 reminder replaces that default for the task; a location reminder doesn't.
 
-A reminder belongs to its task's member (`user_id`). They add, change, snooze and delete it; their reviewer can
-read it. Nobody else sees it.
+A reminder belongs to its task's member (`user_id`). They add, change, snooze and delete it. Nobody
+else sees it.
 """
 
 import math
@@ -190,7 +190,7 @@ def _clean(data: dict, kind: str, task) -> dict:
 
 
 def _own_task(store: Store, user: dict, task_id: int):
-    """The task, if it is the user's own. Their reviewer may read its reminders but not change them."""
+    """The task, if it is the user's own."""
     t = tasks.visible(store, user, task_id)
     if t["user_id"] != user["id"]:
         raise ReminderError("Only the member whose task it is sets its reminders.", 403)
@@ -288,6 +288,8 @@ def snooze(store: Store, user: dict, reminder_id: int, minutes: int) -> dict:
             raise ReminderError("Location reminders can't be snoozed; they fire when you get there.")
         until = iso(utcnow() + timedelta(minutes=minutes))
         store.run("UPDATE reminders SET snoozed_until = ?, next_fire_at = ? WHERE id = ?", until, until, reminder_id)
+        from . import activity
+        activity.record(store, r["user_id"], user["id"], "snoozed", r["task_id"], minutes=minutes)
         return to_dict(store.one("SELECT * FROM reminders WHERE id = ?", reminder_id))
 
 
@@ -307,7 +309,21 @@ def fired(store: Store, user: dict, reminder_id: int, at: str | None = None) -> 
 
 # --- firing (the scheduler) -----------------------------------------------------------------------
 
+def cue_line(task) -> str:
+    """" When: after lunch at the desk. Smallest next step: open the doc." for a reminder body (or "")."""
+    bits = []
+    if task["cue"]:
+        bits.append(f"When: {task['cue'].rstrip('.')}.")
+    if task["first_step"]:
+        bits.append(f"Smallest next step: {task['first_step'].rstrip('.')}.")
+    return (" " + " ".join(bits)) if bits else ""
+
+
 def _body(task, now: datetime) -> str:
+    return _plain_body(task, now) + cue_line(task)
+
+
+def _plain_body(task, now: datetime) -> str:
     worth = f"Worth {points(task['points']):g} points" + (f", -{points(task['penalty']):g} if missed." if task["penalty"]
                                                          else ".")
     if not task["due"]:
@@ -359,7 +375,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     @rt.get("/api/reminders")
     def list_(kind: str | None = None, all: bool = False, member: int | None = None,
               user: dict = Depends(current_user)):
-        """Your reminders (or, with `member`, those of a member you review), soonest first, with each task's title.
+        """Your reminders, soonest first, with each task's title.
         Only those of open tasks unless `all`. The Android app reads `kind=location` to set its geofences."""
         return list_reminders(store, members.target(store, user, member), kind, all)
 

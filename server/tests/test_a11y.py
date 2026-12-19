@@ -119,7 +119,7 @@ def test_no_aria_selected_outside_options_and_tabs():
 
 
 def test_focus_is_always_visible():
-    assert re.search(r":focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus\)", CSS)
+    assert re.search(r":focus-visible\s*\{[^}]*outline:\s*2px solid var\(--tui-tertiary\)", CSS)
     # anything that removes the outline must give focus another way (its wrapper's :focus-within)
     for m in re.finditer(r"([^{}]+)\{[^}]*outline:\s*(none|0)\b", CSS):
         sel = m.group(1).strip().split("\n")[-1]
@@ -137,13 +137,18 @@ def test_reduced_motion_turns_off_animation_and_transitions():
 def test_touch_targets_are_44px():
     assert re.search(r"--tap:\s*44px", CSS)
     coarse = CSS.split("@media (pointer: coarse)")[1].split("}\n}")[0]
-    for sel in ("button.small", ".chip", ".seg button", ".later-menu button", ".bulk-bar button"):
+    for sel in ("button.small", ".chip", ".seg button", ".later-menu button", ".bulk-bar button", ".button-link",
+                ".small-select", ".query-form input", ".cal-num"):
         assert sel in coarse, f"{sel} isn't 44px on touch screens"
+    # Rules of equal weight that come later win, so the touch sizes must be the last thing in the file: a compact
+    # min-height written after them would shrink the control again on a phone.
+    assert CSS.count("@media (pointer: coarse)") == 1, "keep every touch size in the one block at the end"
+    assert CSS.rstrip().endswith(CSS.split("@media (pointer: coarse)")[1].rstrip()), "the touch block isn't last"
 
 
 def tokens(selector_start):
     block = CSS.split(selector_start, 1)[1].split("}", 1)[0]
-    return dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", block))
+    return dict(re.findall(r"--tui-([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", block))
 
 
 def contrast(a, b):
@@ -157,14 +162,17 @@ def contrast(a, b):
 
 
 def test_text_colours_meet_aa_in_both_themes():
-    light = tokens(":root {")
-    dark = tokens(':root[data-theme="dark"] {')
-    assert dark == tokens(':root:not([data-theme="light"]) {'), "auto-dark and chosen-dark tokens differ"
-    for name, t in (("light", light), ("dark", dark)):
-        for text in ("fg", "muted", "accent", "bad", "good", "warn"):
-            for bg in ("bg", "bg2", "card"):
+    """Catppuccin Mocha (default) and Latte (light, by the device or the theme setting), as the --tui-* tokens."""
+    dark = tokens(":root {")
+    light = tokens(':root[data-theme="light"] {')
+    assert light == tokens(':root:not([data-theme="dark"]) {'), "auto-light and chosen-light tokens differ"
+    for name, t in (("mocha", dark), ("latte", light)):
+        for text in ("on-surface", "on-surface-variant", "primary", "error", "success", "warning", "info", "tertiary"):
+            for bg in ("background", "surface-container-low", "surface-container", "surface-hover"):
                 c = contrast(t[text], t[bg])
-                assert c >= 4.5, f"{name}: --{text} on --{bg} is {c:.2f}:1"
-        assert contrast(t["accent-fg"], t["accent-bg"]) >= 4.5, f"{name}: primary button text"
-        assert contrast(t["bad-fg"], t["bad"]) >= 4.5, f"{name}: count badges"
-        assert contrast(t["focus"], t["bg"]) >= 3, f"{name}: the focus ring"
+                assert c >= 4.5, f"{name}: --tui-{text} on --tui-{bg} is {c:.2f}:1"
+        assert contrast(t["on-primary"], t["primary"]) >= 4.5, f"{name}: primary button text"
+        assert contrast(t["on-error"], t["error"]) >= 4.5, f"{name}: count badges"
+        assert contrast(t["on-secondary-container"], t["secondary-container"]) >= 4.5, f"{name}: selected rows"
+        assert contrast(t["tertiary"], t["background"]) >= 3, f"{name}: the focus ring"
+        assert contrast(t["outline"], t["surface-container-lowest"]) >= 3, f"{name}: field borders"

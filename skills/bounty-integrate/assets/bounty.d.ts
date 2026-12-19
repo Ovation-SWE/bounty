@@ -12,11 +12,43 @@ export interface Wallet {
   available: number;
   /** available > 0: when false, paid usage must stop. */
   canSpend: boolean;
-  /** Points from tasks still awaiting review by the member's reviewer. */
+  /** Always 0 (there is no review step any more); kept for older readers. */
   pending: number;
   asOf: string;
   /** True when this is the cached wallet because Bounty couldn't be reached. */
   offline: boolean;
+}
+
+export interface Gate {
+  allow: boolean;
+  /** allowance | points | noPoints | allowanceUsed | debt */
+  reason: string;
+  /** true: this usage is bought with points (charge your price times priceFactor with spend()). */
+  paid: boolean;
+}
+
+export interface Allowance {
+  /** false: the member hasn't turned the allowance on; the gate is the wallet's. */
+  enabled: boolean;
+  day: string;
+  budgetMin: number;
+  usedMin: number;
+  remainingMin: number;
+  band: "open" | "tight" | "floor";
+  /** Short and generic; never names the member's tasks. */
+  message: string;
+  /** Cache until then (the member's next midnight). */
+  validUntil: string;
+  gate: Gate;
+  /** Present when points may buy time past the allowance: multiply your own price by it. */
+  priceFactor?: number;
+  /** Free windows open now (temptation bundles): usage reported with that session doesn't count. */
+  bundles: { item: string; session: string; until: string }[];
+  /** Minutes reported but not yet sent. */
+  queuedMin: number;
+  offline: boolean;
+  /** Past validUntil: no minutes are assumed until Bounty answers again. */
+  expired: boolean;
 }
 
 export class BountyError extends Error {
@@ -59,6 +91,11 @@ export class Bounty {
   spend(points: number, item?: string, opts?: { key?: string; at?: string; send?: boolean }): Promise<Wallet | null>;
   flush(): Promise<Wallet | null>;
   pair(appName: string): Promise<Pairing>;
+  cachedAllowance(): Allowance | null;
+  allowance(): Promise<Allowance | null>;
+  gate(opts?: { refresh?: boolean }): Promise<Gate>;
+  reportUsage(seconds: number, item?: string, opts?: { key?: string; at?: string; session?: string; send?: boolean }): Promise<Allowance | null>;
+  flushUsage(): Promise<Allowance | null>;
 }
 
 export class Pairing {

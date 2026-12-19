@@ -1,14 +1,12 @@
-// Needs you: one list of what is waiting on this person, whichever member's lists they're viewing.
-// Decisions happen in the detail pane.
-//   your own   offers to accept, captures to file, and where your change requests and check-offs stand
-//   reviewer   finished tasks to review and change requests to decide, for every member you review,
-//              and the offers you sent
+// Needs you: one list of what is waiting on this person. Decisions happen in the detail pane.
+//   offers to accept, captures to file, what you're stuck on, the offers you sent, and, as someone's
+//   accountability partner, the tasks they missed that you haven't seen yet (the full list is #partner)
 
 import { openDetail } from "../components/detail.js";
 import { get } from "../lib/api.js";
 import { state } from "../lib/store.js";
 import { fill, fmtPts, fmtWhen, h } from "../lib/ui.js";
-import { empty, linkRow, section } from "./common.js";
+import { empty, linkRow } from "./common.js";
 
 function itemRow(title, sub, pts, onclick, cls = "") {
   return h("li", { class: `task ${cls}` },
@@ -29,37 +27,27 @@ export default {
   title: () => "Needs you",
   async render(main) {
     const me = state.me.id;
-    const self = { member: null }; // always this person's own view, even while looking at someone else's lists
-    const reviewees = state.account.reviewees;
-    const [mine, changes, offers, inbox, queue, members] = await Promise.all([
-      state.account.hasPartner ? get("/api/tasks", { ...self, status: "done" }) : [],
-      get("/api/changes", self), get("/api/offers", self), get("/api/capture", self),
-      reviewees.length ? get("/api/review", self) : { tasks: [], changes: [] }, get("/api/members", self)]);
+    const [offers, inbox, members, stuck] = await Promise.all([
+      get("/api/offers"), get("/api/capture"), get("/api/members"), get("/api/stuck")]);
     const nameOf = (id) => members.find((m) => m.id === id)?.name || "";
     const offerRow = (o, sub) => itemRow(o.title, sub, o.points, () => openDetail({ offer: o }), "offer");
-    const changeRow = (c, sub) => itemRow(c.title, sub, null, () => openDetail({ change: c }), "change");
-
     const toMe = offers.filter((o) => o.toUserId === me && o.status === "pending");
     const sent = offers.filter((o) => o.fromUserId === me && o.toUserId !== me);
-    const myChanges = changes.filter((c) => c.userId === me);
-    const toReview = queue.tasks.map((t) => itemRow(t.title,
-      [reviewees.length > 1 && nameOf(t.userId), t.doneAt && `finished ${fmtWhen(t.doneAt)}`].filter(Boolean).join(" · "),
-      t.points, () => openDetail({ task: t })));
+    const fresh = state.summary?.counts.partnerNew || 0;
+    const stuckRows = stuck.map((s) => itemRow(s.title, ["You said you're stuck.", s.note && `“${s.note}”`].filter(Boolean).join(" "),
+      null, () => openDetail({ taskId: s.taskId }), "stuck"));
 
     fill(main,
+      fresh ? linkRow("#partner", fresh === 1 ? "1 missed task from someone you partner" : `${fresh} missed tasks from people you partner`,
+        { ico: "bell" }) : null,
       group("Offers", toMe.map((o) => offerRow(o, [`from ${o.from}`, o.due && `due ${fmtWhen(o.due)}`,
-        o.penalty && `−${fmtPts(o.penalty)} if missed`].filter(Boolean).join(" · "))), "Nothing joins your list until you accept it."),
+        o.penalty && `−${fmtPts(o.penalty)} if missed`].filter(Boolean).join(" · "))),
+        "Nothing joins your list until you accept it. You can change the points, penalty or due time first."),
       inbox.length ? linkRow("#inbox", inbox.length === 1 ? "1 capture to file" : `${inbox.length} captures to file`, { ico: "inbox" }) : null,
-      group("To review", toReview, reviewees.length > 1 ? "Checked off by the members you review." : null),
-      group("Change requests", queue.changes.map((c) => changeRow(c, [nameOf(c.userId), c.summary].filter(Boolean).join(": "))),
-        "They asked to ease these. You decide."),
-      group(`Waiting for ${state.account.reviewer?.name || "your reviewer"}`, myChanges.map((c) => changeRow(c, c.summary)),
-        "Changes that ease a penalty need their approval."),
-      state.account.hasPartner && mine.length ? section("Awaiting review", mine) : null,
+      group("Stuck", stuckRows, "Open one and mark it resolved when you're moving again."),
       group("Offers you sent", sent.filter((o) => o.status === "pending").map((o) => offerRow(o, `to ${nameOf(o.toUserId)} · waiting`))),
       group("Answered offers", sent.filter((o) => o.status !== "pending").slice(0, 10).map((o) =>
         offerRow(o, `${nameOf(o.toUserId)}: ${o.status}` + (o.declineNote ? `, ${o.declineNote}` : "")))),
-      !toMe.length && !inbox.length && !toReview.length && !queue.changes.length && !myChanges.length && !mine.length
-        ? empty("Nothing needs you. Nice.") : null);
+      !fresh && !toMe.length && !inbox.length && !stuckRows.length ? empty("Nothing needs you. Nice.") : null);
   },
 };

@@ -368,6 +368,179 @@ def _notification_extra(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE notifications ADD COLUMN extra TEXT")
 
 
+def _pressure_foundation(conn: sqlite3.Connection) -> None:
+    """Pressure and recovery, P0: how long a task takes (`effort_min`, the member's estimate of the work, unlike
+    `duration_min`, the calendar block), how much the member dreads it (1 to 5), a cue ("when and where I'll do it"),
+    and the smallest first step. `users.last_active` is when the member last used the app (recovery.touch)."""
+    for col in ("effort_min INTEGER", "dread INTEGER", "cue TEXT NOT NULL DEFAULT ''",
+                "first_step TEXT NOT NULL DEFAULT ''"):
+        conn.execute(f"ALTER TABLE tasks ADD COLUMN {col}")
+    conn.execute("ALTER TABLE users ADD COLUMN last_active TEXT")
+
+
+def _rescue(conn: sqlite3.Connection) -> None:
+    """P1: an overdue task in its rescue window gets one soft notice (recovery.py); this marks it sent."""
+    conn.execute("ALTER TABLE tasks ADD COLUMN overdue_noticed INTEGER NOT NULL DEFAULT 0")
+
+
+def _work_sessions(conn: sqlite3.Connection) -> None:
+    """P3: work sessions (work.py), a five-minute start with permission to stop. `tasks.worked_min` is the sum of a
+    task's finished sessions, kept in step by work.py, so a list needs no join to show progress."""
+    conn.execute("""CREATE TABLE work_sessions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+        started TEXT NOT NULL,
+        planned_min INTEGER NOT NULL,
+        ended TEXT,
+        minutes INTEGER,
+        outcome TEXT CHECK (outcome IN ('done', 'stopped', 'expired')))""")
+    conn.execute("CREATE UNIQUE INDEX work_sessions_running ON work_sessions(user_id) WHERE ended IS NULL")
+    conn.execute("CREATE INDEX work_sessions_task ON work_sessions(task_id, ended)")
+    conn.execute("CREATE INDEX work_sessions_user ON work_sessions(user_id, started)")
+    conn.execute("ALTER TABLE tasks ADD COLUMN worked_min INTEGER NOT NULL DEFAULT 0")
+
+
+def _stuck(conn: sqlite3.Connection) -> None:
+    """P7: "I'm stuck" signals to the reviewer (avoidance.py). Resolved when the reviewer answers or marks it."""
+    conn.execute("""CREATE TABLE stuck (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        note TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL,
+        resolved_at TEXT)""")
+    conn.execute("CREATE INDEX stuck_user ON stuck(user_id, resolved_at)")
+    conn.execute("CREATE INDEX stuck_task ON stuck(task_id)")
+    conn.execute("CREATE INDEX activity_user_kind ON activity(user_id, kind, at)")
+
+
+def _allowance(conn: sqlite3.Connection) -> None:
+    """P5: the daily allowance (allowance.py). `allowance_days` holds each local day's budget (it only rises within
+    the day) and the minutes given back; `snapshot` is the pressure computation behind it, kept for calibration.
+    `pauses` are hard weeks. `usage` is what paired apps report (POST /api/v1/usage), local `day` fixed at receipt."""
+    conn.execute("""CREATE TABLE allowance_days (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        budget_min INTEGER NOT NULL,
+        load REAL NOT NULL,
+        bonus_min INTEGER NOT NULL DEFAULT 0,
+        snapshot TEXT NOT NULL DEFAULT '{}',
+        computed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, day))""")
+    conn.execute("""CREATE TABLE pauses (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        first_day TEXT NOT NULL,
+        last_day TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX pauses_user ON pauses(user_id, first_day)")
+    conn.execute("""CREATE TABLE usage (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        app_id INTEGER REFERENCES apps(id) ON DELETE SET NULL,
+        item TEXT NOT NULL DEFAULT '',
+        seconds INTEGER NOT NULL,
+        at TEXT NOT NULL,
+        day TEXT NOT NULL,
+        idem_key TEXT NOT NULL UNIQUE,
+        session TEXT,
+        free INTEGER NOT NULL DEFAULT 0)""")
+    conn.execute("CREATE INDEX usage_user_day ON usage(user_id, day)")
+
+
+def _bundles(conn: sqlite3.Connection) -> None:
+    """P6: temptation bundles (bundles.py): while a work session on the task runs, an app's item is free. `item` is
+    the app's own opaque name ('' for anything in that app); Bounty learns no prices."""
+    conn.execute("""CREATE TABLE bundles (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+        item TEXT NOT NULL DEFAULT '',
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX bundles_task ON bundles(task_id)")
+    conn.execute("CREATE INDEX bundles_user ON bundles(user_id)")
+
+
+def _partners(conn: sqlite3.Connection) -> None:
+    """Reviewers become accountability partners (members.py, failures.py). A partner has no powers: they are told
+    about the member's failures, nothing more. So nothing waits on anyone any more: tasks awaiting review count as
+    finished (their points were paid at check-off) and pending change requests are cancelled. `contacts` are the
+    members someone lets offer them tasks, seeded from who already offered them one. `failures` is append-only."""
+    conn.execute("ALTER TABLE reviewers RENAME TO partners")
+    conn.execute("ALTER TABLE partners RENAME COLUMN reviewer_id TO partner_id")
+    conn.execute("DROP INDEX reviewers_reviewer")
+    conn.execute("CREATE INDEX partners_partner ON partners(partner_id)")
+    stamp = "strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')"
+    conn.execute(f"UPDATE tasks SET status = 'approved', reviewed_at = COALESCE(done_at, {stamp}) WHERE status = 'done'")
+    conn.execute(f"UPDATE changes SET status = 'cancelled', decided_at = {stamp} WHERE status = 'pending'")
+    conn.execute("""CREATE TABLE contacts (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        contact_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created TEXT NOT NULL,
+        PRIMARY KEY (user_id, contact_id),
+        CHECK (user_id != contact_id))""")
+    conn.execute("CREATE INDEX contacts_contact ON contacts(contact_id)")
+    conn.execute(f"INSERT OR IGNORE INTO contacts (user_id, contact_id, created) SELECT DISTINCT user_id, from_user_id,"
+                 f" {stamp} FROM offers WHERE from_user_id IS NOT NULL AND from_user_id != user_id")
+    # task_id and given_by aren't foreign keys: a failure outlives the task and the giver, and rows never change.
+    conn.execute("""CREATE TABLE failures (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        task_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        due TEXT NOT NULL,
+        penalty INTEGER NOT NULL DEFAULT 0,
+        given_by INTEGER,
+        given_name TEXT NOT NULL DEFAULT '',
+        private INTEGER NOT NULL DEFAULT 0,
+        at TEXT NOT NULL,
+        UNIQUE (task_id))""")
+    conn.execute("CREATE INDEX failures_user ON failures(user_id, id)")
+    for op in ("UPDATE", "DELETE"):
+        conn.execute(f"CREATE TRIGGER failures_no_{op.lower()} BEFORE {op} ON failures"
+                     " BEGIN SELECT RAISE(ABORT, 'Failures are append-only.'); END")
+
+
+def _together(conn: sqlite3.Connection) -> None:
+    """Working with other members without power over them (sharing.py, board.py, work.py). `project_members`: who a
+    project is shared with (the owner is `projects.user_id`). `posts`: the bounty board, tasks anyone allowed may
+    claim. Offers may name a shared project (`offers.project_id`). Work sessions may be shared ("focus together"):
+    `together`, and `group_id`, the first session of the group."""
+    conn.execute("""CREATE TABLE project_members (
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created TEXT NOT NULL,
+        PRIMARY KEY (project_id, user_id))""")
+    conn.execute("CREATE INDEX project_members_user ON project_members(user_id)")
+    conn.execute("""CREATE TABLE posts (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        from_name TEXT NOT NULL,
+        project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        points INTEGER NOT NULL,
+        penalty INTEGER NOT NULL DEFAULT 0,
+        tags TEXT NOT NULL DEFAULT '[]',
+        due TEXT,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'claimed', 'withdrawn')),
+        claimed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+        idem_key TEXT UNIQUE,
+        created TEXT NOT NULL,
+        decided_at TEXT)""")
+    conn.execute("CREATE INDEX posts_open ON posts(status, project_id)")
+    conn.execute("CREATE INDEX posts_user ON posts(user_id, id)")
+    conn.execute("ALTER TABLE offers ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
+    conn.execute("ALTER TABLE work_sessions ADD COLUMN together INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE work_sessions ADD COLUMN group_id INTEGER")
+    conn.execute("CREATE INDEX work_sessions_group ON work_sessions(group_id) WHERE group_id IS NOT NULL")
+
+
 def _join_links(conn: sqlite3.Connection) -> None:
     """Join links: a member lets someone sign up (signup.py). Single use; only the token's sha256 is kept."""
     conn.execute("""CREATE TABLE join_links (
@@ -386,7 +559,9 @@ def _join_links(conn: sqlite3.Connection) -> None:
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
-                                                     _filters_search, _notification_extra, _join_links]
+                                                     _filters_search, _notification_extra,
+                                                     _pressure_foundation, _rescue, _work_sessions, _stuck,
+                                                     _allowance, _bundles, _partners, _together, _join_links]
 LATEST = len(STEPS)
 
 

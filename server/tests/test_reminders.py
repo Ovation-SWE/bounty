@@ -170,7 +170,8 @@ def test_location_reminders_are_never_fired_by_the_server(owner, store, ntfy_log
     assert r["nextFireAt"] is None and r["radiusM"] == 150 and r["trigger"] == "leave"
     for d in (0, 1, 60, 60 * 24 * 30):
         assert counts(store, now() + timedelta(minutes=d))["reminded"] == 0
-    assert ntfy_log == []
+    assert [n["title"] for n in ntfy_log] == ["Nothing is on fire"]  # 30 days on: the one gentle nudge, no reminder
+    ntfy_log.clear()
     assert owner.post(f"/api/reminders/{r['id']}/snooze", json={"minutes": 10}).status_code == 400
     listed = owner.get("/api/reminders", params={"kind": "location"}).json()
     assert [x["id"] for x in listed] == [r["id"]] and listed[0]["task"]["title"] == "Buy milk"
@@ -233,17 +234,17 @@ def test_wallets_are_separate(app, owner, bob, store):
     assert bob.get("/api/reminders", params={"member": me}).status_code == 403
 
 
-def test_a_reviewer_reads_but_does_not_change(app, owner, partner, store):
-    """pal reviews me: pal sees my reminders, but only I set them."""
+def test_a_partner_neither_reads_nor_changes(app, owner, partner, store):
+    """pal is my partner: pal doesn't see my reminders, and only I set them."""
     mine = task(owner, "mine", now() + timedelta(days=1))
     r = remind(owner, mine["id"], kind="relative", offsetMin=30)
     me = uid(owner)
-    assert [x["id"] for x in partner.get(f"/api/tasks/{mine['id']}/reminders").json()] == [r["id"]]
-    assert [x["id"] for x in partner.get("/api/reminders", params={"member": me}).json()] == [r["id"]]
+    assert partner.get(f"/api/tasks/{mine['id']}/reminders").status_code == 404
+    assert partner.get("/api/reminders", params={"member": me}).status_code == 403
     assert partner.get("/api/reminders").json() == []  # pal's own
-    assert partner.post(f"/api/tasks/{mine['id']}/reminders", json={"kind": "relative", "offsetMin": 5}).status_code == 403
-    assert partner.post(f"/api/reminders/{r['id']}/snooze", json={"minutes": 5}).status_code == 403
-    assert partner.delete(f"/api/reminders/{r['id']}").status_code == 403
+    assert partner.post(f"/api/tasks/{mine['id']}/reminders", json={"kind": "relative", "offsetMin": 5}).status_code == 404
+    assert partner.post(f"/api/reminders/{r['id']}/snooze", json={"minutes": 5}).status_code in (403, 404)
+    assert partner.delete(f"/api/reminders/{r['id']}").status_code in (403, 404)
     # and I can't read pal's
     theirs = task(partner, "theirs", now() + timedelta(days=1))
     remind(partner, theirs["id"], kind="relative", offsetMin=5)

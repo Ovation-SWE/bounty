@@ -1,12 +1,13 @@
 // Browse and the lists it leads to: inbox (no project), all tasks, no date, a project (by section), a label, finished, habits.
 
-import { del, get, patch, post, scoped } from "../lib/api.js";
+import { del, get, patch, post } from "../lib/api.js";
 import { queued } from "../lib/capture.js";
 import { go, link } from "../lib/router.js";
-import { byDue, byPosition, changed, isMine, openTasks, projectByName, projectTree, sectionsOf, state } from "../lib/store.js";
+import { byDue, byPosition, changed, openTasks, projectArg, projectByName, projectTree, sectionsOf, state } from "../lib/store.js";
 import { ask, fill, h, icon, repeatText, run, toast } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { templateBar } from "../components/templates.js";
+import { shareProject, teamPanel } from "../components/team.js";
 import { goalCard } from "./insights.js";
 import { board, calendar, layoutSwitch } from "../components/layouts.js";
 import { filterLinks } from "./filter.js";
@@ -24,19 +25,21 @@ export const browse = {
     const labels = [...state.structure.labels].sort((a, b) => (b.favorite - a.favorite) || a.position - b.position);
     fill(main,
       h("nav", { class: "browse", "aria-label": "Lists" },
-        linkRow("#inbox", "Inbox", { ico: "inbox", count: ((isMine() ? c.inbox || 0 : 0) + count((t) => !t.projectId)) || null }),
-        linkRow("#all", "All tasks", { ico: "list", count: (open.length + (isMine() ? c.inbox || 0 : 0)) || null }),
+        linkRow("#inbox", "Inbox", { ico: "inbox", count: ((c.inbox || 0) + count((t) => !t.projectId)) || null }),
+        linkRow("#all", "All tasks", { ico: "list", count: (open.length + (c.inbox || 0)) || null }),
         linkRow("#needs", "Needs you", { ico: "bell", count: c.needsYou || null }),
         linkRow("#anytime", "No date", { ico: "browse", count: c.undated || null }),
         linkRow("#habits", "Habits", { ico: "flame" }),
         linkRow("#insights", "Insights", { ico: "chart" }),
+        state.summary?.allowance ? linkRow("#allowance", "Allowance", { ico: "clock", count: `${state.summary.allowance.remainingMin} min` }) : null,
+        linkRow("#plan", "Plan the week", { ico: "upcoming" }),
         linkRow("#finished", "Finished", { ico: "check" })),
       h("div", { class: "group-head" }, h("h2", { class: "label" }, "Projects"), h("span", { class: "spacer" }),
         h("button", { type: "button", class: "ghost small", onclick: run(() => newProject()) }, icon("plus", "ico sm"), " Project")),
       h("nav", { class: "browse", "aria-label": "Projects" }, tree.map(({ project: p, depth }) =>
         h("div", { class: depth ? "tree" : "", style: depth ? `padding-left: ${depth * 1.25}rem` : null },
-          linkRow(link("project", p.name), p.favorite ? `${p.name} ★` : p.name,
-            { lead: colorDot(p.color), count: count((t) => t.projectId === p.id) })))),
+          linkRow(link("project", projectArg(p)), (p.favorite ? `${p.name} *` : p.name) + (p.mine === false ? ` · ${p.people[0]?.name}'s` : ""),
+            { lead: p.shared ? icon("people") : colorDot(p.color), count: count((t) => t.projectId === p.id) })))),
       labels.length ? h("h2", { class: "label" }, "Labels") : null,
       h("nav", { class: "browse", "aria-label": "Labels" }, labels.map((l) =>
         linkRow(link("tag", l.name), `#${l.name}`, { lead: l.color ? colorDot(l.color) : icon("hash"),
@@ -54,7 +57,7 @@ export const browse = {
 async function newProject(parentId = null) {
   const name = await ask({ title: parentId ? "New sub-project" : "New project", input: "Name", ok: "Add" });
   if (!name || !name.trim()) return;
-  const p = await post(scoped("/api/projects"), { name: name.trim(), parentId });
+  const p = await post("/api/projects", { name: name.trim(), parentId });
   await changed();
   go("project", p.name);
 }
@@ -72,7 +75,7 @@ export const anytime = filtered(() => "No date", (t) => !t.due, "Every open task
 // --- a project: its sections in order, tasks by hand-set order, sub-tasks folded under their parent --------
 
 export const project = {
-  title: (name) => name || "No project",
+  title: (name) => (name ? projectByName(name)?.name || name : "No project"),
   render(main, name) {
     const p = name ? projectByName(name) : null;
     const ts = openTasks().filter((t) => (p ? t.projectId === p.id : name ? t.project === name : !t.projectId)).sort(byPosition);
@@ -83,7 +86,11 @@ export const project = {
     const subs = state.structure.projects.filter((x) => x.parentId === p.id && !x.archived).sort(byPosition);
     const secs = sectionsOf(p.id);
     const loose = ts.filter((t) => !t.sectionId || !secs.some((s) => s.id === t.sectionId));
-    const bar = h("div", { class: "project-bar" },
+    const owner = p.mine !== false;
+    const team = p.shared || !owner ? teamPanel(p) : null;
+    const bar = !owner ? h("div", { class: "project-bar" }, icon("people", "ico sm"),
+      h("span", { class: "muted small" }, `${p.people[0]?.name || "Someone"}'s project, shared with you. Your tasks in it are yours.`))
+      : h("div", { class: "project-bar" },
       colorDot(p.color),
       h("button", { type: "button", class: "ghost small", onclick: run(async () => {
         const n = await ask({ title: "New section", input: "Name", ok: "Add" });
@@ -92,12 +99,13 @@ export const project = {
       h("button", { type: "button", class: "ghost small", onclick: run(() => newProject(p.id)) }, icon("plus", "ico sm"), " Sub-project"),
       h("button", { type: "button", class: "ghost small", "aria-pressed": String(p.favorite), onclick: run(async () => {
         await patch(`/api/projects/${p.id}`, { favorite: !p.favorite }); await changed();
-      }) }, p.favorite ? "★ Favorite" : "☆ Favorite"),
+      }) }, p.favorite ? "[*] Favorite" : "[ ] Favorite"),
       h("button", { type: "button", class: "ghost small", onclick: run(() => editProject(p)) }, "Edit"),
+      h("button", { type: "button", class: "ghost small", onclick: run(() => shareProject(p, p.people)) }, icon("people", "ico sm"), " Share"),
       h("button", { type: "button", class: "ghost small", onclick: () => go("insights", p.name) }, icon("chart", "ico sm"), " Insights"),
       h("span", { class: "spacer" }),
       layoutSwitch(p.layout || "list", run(async (v) => { await patch(`/api/projects/${p.id}`, { layout: v }); await changed(); })));
-    const sectionMenu = (s) => h("button", { type: "button", class: "ghost small", "aria-label": `Rename or delete ${s.name}`, onclick: run(async () => {
+    const sectionMenu = (s) => !owner ? null : h("button", { type: "button", class: "ghost small", "aria-label": `Rename or delete ${s.name}`, onclick: run(async () => {
       const n = await ask({ title: `Section “${s.name}”`, body: "Rename it, or clear the name to delete it (its tasks stay in the project).", input: "Name", value: s.name, ok: "Save" });
       if (n === false) return;
       if (n.trim()) await patch(`/api/sections/${s.id}`, { name: n.trim() });
@@ -105,13 +113,13 @@ export const project = {
       await changed();
     }) }, "…");
     if (p.layout === "board") {
-      fill(main, bar, board([{ title: "(No section)", tasks: loose, drop: `section:${p.id}:0`, project: false },
+      fill(main, bar, team, board([{ title: "(No section)", tasks: loose, drop: `section:${p.id}:0`, project: false },
         ...secs.map((s) => ({ title: s.name, tasks: ts.filter((t) => t.sectionId === s.id), drop: `section:${p.id}:${s.id}`,
           actions: sectionMenu(s), project: false }))], { order: byPosition }));
       return;
     }
     if (p.layout === "calendar") {
-      fill(main, bar, calendar(ts, `project:${p.id}`));
+      fill(main, bar, team, calendar(ts, `project:${p.id}`));
       return;
     }
     const sectionBlock = (s) => section(s.name, ts.filter((t) => t.sectionId === s.id), {
@@ -121,8 +129,9 @@ export const project = {
         count: openTasks().filter((t) => t.projectId === x.id).length || null }))) : null,
       section(null, loose, { project: false, order: byPosition, drop: `section:${p.id}:0`, empty: secs.length ? "Drop tasks here to take them out of a section." : null }),
       ...secs.map(sectionBlock),
-      !ts.length && !secs.length ? empty("Nothing open in this project.") : null);
-    const tbar = templateBar(p.name);
+      !ts.length && !secs.length ? empty(team ? "Nothing of yours open in this project." : "Nothing open in this project.") : null,
+      team);
+    const tbar = owner ? templateBar(p.name) : null;
     if (tbar) main.prepend(tbar);
   },
 };
@@ -177,8 +186,8 @@ export const inbox = {
   title: () => "Inbox",
   async render(main) {
     const loose = openTasks().filter((t) => !t.projectId).sort(byPosition);
-    const items = isMine() ? await get("/api/capture") : [];
-    const n = isMine() ? queued() : 0;
+    const items = await get("/api/capture");
+    const n = queued();
     fill(main,
       h("p", { class: "muted subtitle" }, "Everything you add that isn't in a project. Drag a task to move it into one."),
       n ? h("p", { class: "muted", role: "status" }, `${n} waiting to sync`) : null,
@@ -198,7 +207,7 @@ export const all = {
   title: () => "All tasks",
   async render(main) {
     const ts = openTasks();
-    const items = isMine() ? await get("/api/capture") : [];
+    const items = await get("/api/capture");
     const by = allGroup();
     const seg = h("div", { class: "seg", role: "group", "aria-label": "Group by" },
       [["project", "Project"], ["date", "Date"], ["points", "Points"]].map(([v, l]) => h("button", { type: "button",
@@ -278,7 +287,7 @@ export const habits = {
           s.daysOff ? h("span", {}, `${s.daysOff} paused (days off)`) : null)),
       h("div", { class: "dots", role: "img", "aria-label": s.outcomes.slice(-10).map((o) => DOT[o][1]).join(", ") || "no results yet" },
         s.outcomes.slice(-10).map((o) => h("span", { class: `dot ${o}`, title: DOT[o][1] }, DOT[o][0]))),
-      h("span", { class: "reward", title: "Current streak" }, s.current ? `🔥${s.current}` : "0"))))
+      h("span", { class: "reward", title: "Current streak" }, s.current ? `*${s.current}` : "0"))))
       : empty("Repeating tasks show their streaks here."),
     ss.length ? h("p", { class: "muted small" }, "● on time · ◐ late · ○ missed · ✕ rejected") : null);
   },

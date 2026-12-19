@@ -1,9 +1,8 @@
-// Points: the balance, a bonus or fine (the reviewer's, or yours with no reviewer), history, and paired apps.
-// Each member has their own wallet; a reviewer looking at a member's lists sees (and adjusts) that member's.
+// Points: the balance, a correction to your own points, history, and paired apps. Each member has their own wallet.
 
-import { del, get, post, scoped } from "../lib/api.js";
+import { del, get, post } from "../lib/api.js";
 import { go } from "../lib/router.js";
-import { changed, isMine, reviewing, state } from "../lib/store.js";
+import { changed, state } from "../lib/store.js";
 import { ask, fill, fmtPts, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { empty } from "./common.js";
 
@@ -18,9 +17,7 @@ export default {
     fill(main, 
       h("div", { class: "card balance-card" },
         h("div", { class: `big ${w.balance <= 0 ? "neg" : ""}` }, fmtPts(w.balance), h("span", { class: "unit" }, " pts")),
-        h("p", { class: "muted" }, reviewing() ? `${reviewing().name}'s points.` + (w.canSpend ? "" : " Their apps are locked.")
-          : w.canSpend ? "Spendable in your paired apps." : "Your apps are locked until you earn more."),
-        w.pending ? h("p", { class: "pending" }, `${fmtPts(w.pending)} awaiting review`) : null),
+        h("p", { class: "muted" }, w.canSpend ? "Spendable in your paired apps." : "Your apps are locked until you earn more.")),
       adjustForm(),
       h("div", { class: "seg", role: "group", "aria-label": "Show" },
         ...[["history", "History"], ["apps", `Apps${state.summary?.counts.pairs ? ` (${state.summary.counts.pairs})` : ""}`]].map(([k, l]) =>
@@ -32,15 +29,12 @@ export default {
 };
 
 function adjustForm() {
-  const who = reviewing();
-  const allowed = who || !state.account.hasPartner;
-  if (!allowed) return null;
   const pts = h("input", { name: "points", type: "number", step: "any", placeholder: "+10 or −5", required: true, class: "pts", inputmode: "decimal", "aria-label": "Points" });
   const note = h("input", { name: "note", placeholder: "Why", required: true, "aria-label": "Why" });
-  const f = h("form", { class: "card" }, h("h3", {}, who ? `Give ${who.name} a bonus or a fine` : "Adjust your points"),
+  const f = h("form", { class: "card" }, h("h3", {}, "Adjust your points"),
     h("div", { class: "row" }, pts, note, h("button", { class: "primary" }, "Apply")));
   f.addEventListener("submit", run(async () => {
-    await post(scoped("/api/ledger/adjust"), { points: Number(pts.value), note: note.value });
+    await post("/api/ledger/adjust", { points: Number(pts.value), note: note.value });
     f.reset();
     toast("Applied");
     await changed();
@@ -72,7 +66,6 @@ async function history(pane) {
 
 async function apps(pane) {
   const r = await get("/api/apps");
-  const owner = isMine();
   const redraw = async () => { await changed(); await apps(pane); };
   const code = h("input", { name: "code", inputmode: "numeric", pattern: "[0-9 ]{6,7}", placeholder: "123456", required: true, "aria-label": "Pairing code" });
   const pairForm = h("form", { class: "row" }, code, h("button", { class: "primary" }, "Approve"));
@@ -82,16 +75,16 @@ async function apps(pane) {
     await redraw();
   }));
   fill(pane, 
-    owner ? h("div", { class: "card" }, h("h3", {}, "Pair an app"),
+    h("div", { class: "card" }, h("h3", {}, "Pair an app"),
       h("p", { class: "muted" }, "An app shows a 6-digit code. Enter it here to let it spend your points."), pairForm,
       h("ul", { class: "plain" }, r.pending.map((p) => h("li", {},
         h("span", { class: "grow" }, `${p.name} is waiting with code `, h("b", {}, p.code)),
         h("button", { type: "button", class: "primary", onclick: run(async () => { await post("/api/apps/approve", { code: p.code }); toast(`Paired ${p.name}`); await redraw(); }) }, "Approve"),
-        h("button", { type: "button", class: "ghost", onclick: run(async () => { await post("/api/apps/approve", { code: p.code, approve: false }); await redraw(); }) }, "Decline"))))) : null,
+        h("button", { type: "button", class: "ghost", onclick: run(async () => { await post("/api/apps/approve", { code: p.code, approve: false }); await redraw(); }) }, "Decline"))))),
     r.apps.length ? h("ul", { class: "apps" }, r.apps.map((a) => h("li", {},
       h("div", { class: "grow" }, h("b", {}, a.name),
         h("div", { class: "muted small" }, `${fmtPts(a.spent)} pts spent · ` + (a.revoked ? "revoked" : a.lastSeen ? `last seen ${fmtWhen(a.lastSeen)}` : "never used"))),
-      owner && !a.revoked ? h("button", { type: "button", class: "danger", onclick: run(async () => {
+      !a.revoked ? h("button", { type: "button", class: "danger", onclick: run(async () => {
         if (!(await ask({ title: `Stop ${a.name} from spending your points?`, ok: "Revoke", danger: true }))) return;
         await del(`/api/apps/${a.id}`); await redraw();
       }) }, "Revoke") : null)))

@@ -13,6 +13,11 @@ def ntfy_log(monkeypatch):
     sent = []
 
     def handler(request: httpx.Request):
+        # Any scheduler tick at the real time may also send the "plan the week" prompt (comeback.week_prompt: the
+        # review day after 6pm, or the 1st of the month), so tests that compare what was sent would fail on those
+        # days. test_comeback.py tests the prompt directly; it is left out of the log here.
+        if (request.headers.get("title") or "").startswith("A fresh start for the"):
+            return httpx.Response(200)
         sent.append({"url": str(request.url), "body": request.content.decode(), "title": request.headers.get("title")})
         return httpx.Response(200)
 
@@ -52,20 +57,25 @@ def owner(app):
 
 @pytest.fixture
 def partner(app, owner):
-    """A second member, "pal", who reviews the admin ("me"): the old owner and partner."""
+    """A second member, "pal", the admin's ("me") accountability partner: the old owner and partner."""
     r = owner.post("/api/users", json={"name": "pal", "password": "partner-pass"})
     assert r.status_code == 200, r.text
     return login(app, "pal", "partner-pass")
 
 
-def member(app, admin, name, reviewer=None):
-    """Add a member (as the admin) and log in as them; optionally name their reviewer."""
+def member(app, admin, name, partner=None):
+    """Add a member (as the admin) and log in as them; optionally name their accountability partner."""
     r = admin.post("/api/members", json={"name": name, "password": f"{name}-pass-1"})
     assert r.status_code == 200, r.text
     c = login(app, name, f"{name}-pass-1")
-    if reviewer:
-        assert c.put("/api/reviewer", json={"reviewer": reviewer}).status_code == 200
+    if partner:
+        assert c.put("/api/partner", json={"partner": partner}).status_code == 200
     return c
+
+
+def contact(c, name):
+    """Let `name` offer `c` tasks."""
+    assert c.post("/api/contacts", json={"member": name}).status_code == 200
 
 
 def uid(c):

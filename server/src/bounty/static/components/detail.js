@@ -1,13 +1,18 @@
 // The detail pane: a right-hand column on a wide screen, a bottom sheet on a phone.
-// Shows a task (edited in place, saved field by field), an offer, or a change request,
-// with the decision buttons and note for each inside it rather than on every row.
+// Shows a task (edited in place, saved field by field) or an offer, with the decision buttons
+// and note for an offer inside it rather than on every row.
 
 import { get, post } from "../lib/api.js";
 import { canCheck, canUndo, complete, remove, save, undo } from "../lib/actions.js";
-import { byPosition, changed, projectById, projectTree, reviews, sectionsOf, state } from "../lib/store.js";
+import { byPosition, changed, projectById, projectTree, sectionsOf, state } from "../lib/store.js";
 import { $, add, ask, fill, fmtDuration, fmtPts, fmtTime, fmtWhen, fromLocalInput, h, icon, repeatText, run, toast, toLocalInput } from "../lib/ui.js";
 import { DIFFICULTY, DURATIONS, PENALTIES, POINT_STEPS, atTime, chips, clockPicker, dayPicker, numberPicker, onDay, toggles } from "./pickers.js";
 import { remindersEditor } from "./reminders.js";
+import { openReplan } from "./replan.js";
+import { startButton } from "./work.js";
+import { imStuck } from "./avoidance.js";
+import { bundlesEditor } from "./bundles.js";
+import { aiCall, aiOn } from "../lib/ai.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
 
@@ -56,7 +61,6 @@ export async function openDetail(what) {
   let content;
   if (task) { showing = { kind: "task", id: task.id }; content = taskView(task, what.focus); }
   else if (what.offer) { showing = { kind: "offer", id: what.offer.id }; content = offerView(what.offer); }
-  else if (what.change) { showing = { kind: "change", id: what.change.id }; content = changeView(what.change); }
   else return;
   fill(pane, content);
   if (task) add(content, taskExtras(task)); // comments, files, activity
@@ -84,7 +88,7 @@ export function refreshDetail() {
 
 function head(label, extra = null) {
   return h("div", { class: "detail-head" },
-    h("span", { class: "muted" }, label), extra, h("span", { class: "spacer" }),
+    h("span", { class: "pane-key", "aria-hidden": "true" }, "[3]-"), h("span", { class: "muted" }, label), extra, h("span", { class: "spacer" }),
     h("button", { type: "button", class: "icon-btn close", "aria-label": "Close", onclick: closeDetail }, icon("close")));
 }
 
@@ -105,12 +109,12 @@ function taskView(t, focus) {
         ...fact("Penalty if missed", t.penalty ? `−${fmtPts(t.penalty)}${t.penalized ? " (charged)" : ""}` : null),
         ...fact("Priority", t.priority < 4 && `P${t.priority}`), ...fact("Planned", t.scheduledAt && fmtWhen(t.scheduledAt)),
         ...fact("Takes", t.durationMin && fmtDuration(t.durationMin)),
+        ...fact("Effort", t.effort && `${fmtDuration(t.effort)}${t.workedMin ? `, ${fmtDuration(t.workedMin)} done` : ""}`),
+        ...fact("Dread", t.dread && `${t.dread} of 5`), ...fact("First step", t.firstStep), ...fact("When", t.cue),
         ...fact("Project", t.project), ...fact("Section", sectionName(t)), ...fact("Sub-task of", parentTitle(t)),
         ...fact("Labels", t.tags.map((x) => `#${x}`).join(" ")),
-        ...fact("From", t.offeredBy), ...fact("Finished", t.doneAt && fmtWhen(t.doneAt)),
-        ...fact("Review note", t.reviewNote)),
+        ...fact("From", t.offeredBy), ...fact("Finished", t.doneAt && fmtWhen(t.doneAt))),
       t.notes ? h("p", { class: "notes" }, t.notes) : null);
-    add(wrap, reviewActions(t));
     if (canUndo(t)) add(wrap, h("div", { class: "row" }, h("button", { type: "button", class: "ghost", onclick: run(async () => { await undo(t); closeDetail(); }) }, "Undo check-off")));
     return wrap;
   }
@@ -141,7 +145,35 @@ function taskView(t, focus) {
   parent.value = t.parentId ? String(t.parentId) : "";
   parent.addEventListener("change", () => saveField("parentId", parent.value ? Number(parent.value) : null));
 
+  const replanBtn = h("button", { type: "button", class: t.overdue ? "primary" : "ghost", onclick: run(() => openReplan(t)) },
+    icon("repeat"), " Re-plan");
+  // The smallest next step (with an AI suggestion when it's on) and a cue: "when and where will you do it?"
+  const step = h("input", { name: "firstStep", value: t.firstStep || "", maxlength: 200, placeholder: "e.g. open the document",
+    "aria-label": "Smallest next step" });
+  step.addEventListener("change", () => saveField("firstStep", step.value));
+  const suggest = aiOn() ? h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+    const r = await aiCall("/api/ai/first-step", { taskId: t.id });
+    if (!r) return;
+    step.value = r.firstStep;
+    step.focus();
+    toast("Suggested. Edit it if you like; it's saved when you leave the box.");
+  }) }, icon("spark", "ico sm"), " Suggest") : null;
+  const cue = h("input", { name: "cue", value: t.cue || "", maxlength: 500, placeholder: "e.g. after lunch, at the desk. If dread hits, I will…",
+    "aria-label": "When and where" });
+  cue.addEventListener("change", () => saveField("cue", cue.value));
+  const askCue = !t.cue && ((t.dread || 0) >= 3 || (t.effort || 0) >= 60 || t.priority === 1);
+  const dread = chips("Dread", [[null, "—"], [1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]], t.dread || null,
+    (v) => saveField("dread", v));
+  const effort = numberPicker("Effort", t.effort ?? null, DURATIONS, (v) => saveField("effort", v),
+    { allowNone: true, fmt: fmtDuration, unit: "minutes" });
+  const starts = h("div", { class: "row wrap tight" }, startButton(t, { minutes: 5, label: "Start 5 minutes", cls: "primary small" }),
+    startButton(t, { minutes: 15 }), startButton(t, { minutes: 25 }));
   add(wrap, title,
+    h("div", { class: "pfields" },
+      pfield("Smallest next step", h("div", { class: "row" }, step, suggest)),
+      pfield("When and where", cue, askCue ? "· a plan for when and where helps with this one" : null),
+      pfield("Start", starts, "· stopping early is fine")),
+    t.overdue ? h("div", { class: "notice calm" }, h("p", {}, "Overdue. It happens: pick a new time, or make it smaller."), replanBtn) : null,
     h("div", { class: "pfields" },
       pfield("Due (deadline)", whenPicker(t, "due", "Deadline", "No deadline", saveField)),
       pfield("Points", numberPicker("Points", t.points, POINT_STEPS, (v) => v > 0 && saveField("points", v), { min: 0.01 }),
@@ -150,6 +182,8 @@ function taskView(t, focus) {
       pfield("Priority", prio),
       pfield("Repeat", repeat),
       pfield("Planned for", whenPicker(t, "scheduledAt", "Planned", "Not planned", saveField)),
+      pfield("Effort", effort, t.workedMin ? `· ${fmtDuration(t.workedMin)} worked so far` : "· how long the work takes"),
+      pfield("Dread", dread, "· 1 fine, 5 dreading it; it brings help, never pressure"),
       pfield("Takes", numberPicker("Takes", t.durationMin ?? null, DURATIONS, (v) => saveField("durationMin", v),
         { allowNone: true, fmt: fmtDuration, unit: "minutes" })),
       pfield("Project", project),
@@ -159,14 +193,19 @@ function taskView(t, focus) {
     notes,
     moveButtons(t),
     remindersEditor(t),
+    bundlesEditor(t),
     t.offeredBy ? h("p", { class: "muted" }, `Offered by ${t.offeredBy}`) : null,
     t.penalized ? h("p", { class: "muted" }, `The penalty of ${fmtPts(t.penalty)} was charged.`) : null,
     h("div", { class: "row detail-actions" },
       canCheck(t) ? h("button", { type: "button", class: "primary", onclick: run(async () => { await complete(t); closeDetail(); }) },
         icon("check"), " Finish") : null,
+      t.due && !t.overdue ? replanBtn : null,
+      state.account.partner ? h("button", { type: "button", class: "ghost", onclick: run(() => imStuck(t)) }, "I'm stuck") : null,
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "danger", onclick: run(async () => { if (await remove(t)) closeDetail(); }) }, icon("trash"), " Delete")),
-    state.account.hasPartner ? h("p", { class: "muted small" }, `Easing a penalty, moving the due time later or deleting goes to ${state.account.reviewer?.name || "your reviewer"} to approve.`) : null);
+    state.account.partner ? h("p", { class: "muted small" }, t.tags.some((x) => x.toLowerCase() === "private")
+      ? `Labelled #private: ${state.account.partner.name} won't hear if this one is missed.`
+      : `If this one is missed, ${state.account.partner.name} hears about it. Label it #private to keep it to yourself.`) : null);
   if (focus === "title") title.focus();
   return wrap;
 }
@@ -255,21 +294,6 @@ function fact(label, value) {
   return value ? [h("dt", {}, label), h("dd", {}, value)] : [];
 }
 
-function reviewActions(t) {
-  if (!(reviews(t.userId) && t.status === "done")) return "";
-  const note = h("textarea", { rows: 2, placeholder: "Note (optional)", "aria-label": "Note" });
-  return h("div", { class: "decide" }, note, h("div", { class: "row" },
-    h("button", { type: "button", class: "primary", onclick: run(async () => {
-      await post(`/api/tasks/${t.id}/approve`, { note: note.value });
-      toast("Approved"); closeDetail(); await changed();
-    }) }, "Approve"),
-    h("button", { type: "button", class: "danger", onclick: run(async () => {
-      if (!(await ask({ title: `Reject “${t.title}”?`, body: `This takes back ${fmtPts(t.points)} points.`, ok: "Reject", danger: true }))) return;
-      await post(`/api/tasks/${t.id}/reject`, { note: note.value });
-      toast("Rejected: points taken back"); closeDetail(); await changed();
-    }) }, "Reject")));
-}
-
 // --- offer --------------------------------------------------------------------------------------------
 
 function offerView(o) {
@@ -283,10 +307,14 @@ function offerView(o) {
   if (o.status !== "pending") return wrap;
   if (o.toUserId === state.me.id) {
     const pts = h("input", { type: "number", min: "0.01", step: "any", value: o.points, inputmode: "decimal" });
+    const pen = h("input", { type: "number", min: "0", step: "any", value: o.penalty || "", placeholder: "none", inputmode: "decimal" });
     const note = h("textarea", { rows: 2, placeholder: "Note, if you decline", "aria-label": "Note" });
-    add(wrap, h("div", { class: "decide" }, field("Points if you accept", pts),
+    add(wrap, h("div", { class: "decide" }, field("Points if you accept", pts), field("Penalty if missed", pen),
       h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: run(async () => {
-        await post(`/api/offers/${o.id}/accept`, Number(pts.value) !== o.points ? { points: Number(pts.value) } : {});
+        const body = {};
+        if (Number(pts.value) !== o.points) body.points = Number(pts.value);
+        if (Number(pen.value || 0) !== (o.penalty || 0)) body.penalty = Number(pen.value || 0);
+        await post(`/api/offers/${o.id}/accept`, body);
         toast("Accepted: it's on your list"); closeDetail(); await changed();
       }) }, "Accept")),
       note, h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: run(async () => {
@@ -297,30 +325,6 @@ function offerView(o) {
     add(wrap, h("div", { class: "row" }, h("button", { type: "button", class: "ghost", onclick: run(async () => {
       await post(`/api/offers/${o.id}/withdraw`); toast("Withdrawn"); closeDetail(); await changed();
     }) }, "Withdraw offer")));
-  }
-  return wrap;
-}
-
-// --- change request -----------------------------------------------------------------------------------
-
-function changeView(c) {
-  const wrap = h("div", { class: "detail-body" }, head("Change request"),
-    h("h2", { class: "detail-title" }, c.title), h("p", {}, c.summary),
-    c.note ? h("p", { class: "muted" }, `Note: ${c.note}`) : null);
-  if (c.status !== "pending") return wrap;
-  if (reviews(c.userId)) {
-    const note = h("textarea", { rows: 2, placeholder: "Note (optional)", "aria-label": "Note" });
-    const decide = (how, msg) => run(async () => {
-      await post(`/api/changes/${c.id}/${how}`, { note: note.value }); toast(msg); closeDetail(); await changed();
-    });
-    add(wrap, h("div", { class: "decide" }, note, h("div", { class: "row" },
-      h("button", { type: "button", class: "primary", onclick: decide("approve", "Approved") }, "Approve"),
-      h("button", { type: "button", class: "danger", onclick: decide("deny", "Denied") }, "Deny"))));
-  } else if (c.userId === state.me.id) {
-    add(wrap, h("p", { class: "muted" }, `Waiting for ${state.account.reviewer?.name || "your reviewer"}.`), h("div", { class: "row" },
-      h("button", { type: "button", class: "ghost", onclick: run(async () => {
-        await post(`/api/changes/${c.id}/cancel`); toast("Cancelled"); closeDetail(); await changed();
-      }) }, "Cancel request")));
   }
   return wrap;
 }
