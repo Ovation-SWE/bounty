@@ -42,7 +42,7 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 - Debt is allowed. At a balance of 0 or less, paired apps must stop paid usage.
 
 **People**
-- Members: the first account is the admin, who adds and removes the others. Each member has their own tasks, inbox, apps and wallet; nobody sees anyone else's.
+- Members: the first account is the admin, who adds and removes the others. Others can also sign up from the login screen: the admin lets anyone sign up (the default), only people with a join link, or nobody. Each member has their own tasks, inbox, apps and wallet; nobody sees anyone else's.
 - An optional accountability partner per member (Settings › People, `bounty partner set NAME`). When you miss a task (the penalty is charged, or you delete it while overdue) they get a notification and see it on their Partner page, with the misses on tasks they gave you first. Label a task `#private` to keep it to yourself. That's all they get: no approvals, no edits, no access to your lists or points.
 - Contacts: the members you add (Settings › People, `bounty contacts add NAME`) can offer you tasks. It's one-way, and your partner always can.
 - Offers: a contact, your partner (assigning a task), or anyone with an invite link can propose a task. You accept or decline each one, and can change the points, the penalty or the due time when you accept. A link can't suggest a penalty. When a task someone gave you is finished, they hear about it (never about a miss; that's your partner's).
@@ -234,7 +234,7 @@ uv run bounty serve --host 0.0.0.0        # http://<this machine>:8777; data in 
 
 Open it in a browser and create the first account (the admin), or run `uv run bounty setup NAME`. On a NAS, use `deploy/docker-compose.yml`. GitHub Actions builds the image to `ghcr.io/<owner>/bounty`.
 
-**Members and partners.** The admin adds members in Settings › People (or `bounty members add NAME`); invite them to your tailnet. They open `http://<machine>:8777` and log in. Each member picks their accountability partner and the contacts who may offer them tasks in Settings › People (or `bounty partner set NAME`, `bounty contacts add NAME`). Upgrading keeps everything: a one-owner Bounty's owner becomes the admin, a reviewer becomes the accountability partner, tasks awaiting review count as approved, and pending change requests are cancelled. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
+**Members and partners.** Invite people to your tailnet; they open `http://<machine>:8777` and pick "New here? Create an account" (or run `bounty signup NAME`). Settings › People › Joining (or `bounty settings set signup open|invite|closed`) decides who may sign up: anyone who reaches the server (the default), only people with a join link, or nobody. Any member can make a single-use join link, good for 7 days (`bounty join add sam`); the admin sees and revokes all of them. The admin can still add members by hand in Settings › People (or `bounty members add NAME`). Each member picks their accountability partner and the contacts who may offer them tasks in Settings › People (or `bounty partner set NAME`, `bounty contacts add NAME`). Upgrading keeps everything: a one-owner Bounty's owner becomes the admin, a reviewer becomes the accountability partner, tasks awaiting review count as approved, and pending change requests are cancelled. Tailscale and Mullvad can run side by side, and Tailscale also offers Mullvad exit nodes.
 
 **Notifications.**
 - **ntfy:** each member sets their own topic under Settings › Notifications, and subscribes in the ntfy app. Delivery is instant and works anywhere.
@@ -284,6 +284,8 @@ bounty offers ls | accept 3 -p 25 --penalty 5 | decline 3 --note "not this week"
 bounty invites add Sam                                                        # a link anyone can use to offer you tasks
 bounty adjust -- -10 "skipped the gym"                                        # correct your own points
 bounty members ls | add sam | rm sam                                          # the admin adds and removes members
+bounty signup sam [--join LINK]                                               # create your own account
+bounty join add sam | ls | revoke 3                                           # join links: let someone sign up
 bounty partner show | set pat | clear | failures                              # your accountability partner; what your members missed
 bounty contacts ls | add sam | rm sam                                         # who may offer you tasks
 bounty share ls | show House | add House sam | rm House sam | rm House | people House   # shared projects (rm with no name: leave)

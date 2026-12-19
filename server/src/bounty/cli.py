@@ -245,6 +245,17 @@ def cmd_login(args):
     out(args, r["user"], f"Logged in to {a.url} as {r['user']['name']} ({r['user']['role']}).")
 
 
+def cmd_signup(args):
+    a = api(args)
+    join = args.join
+    if join and "#join=" in join:  # the whole link, pasted
+        join = join.split("#join=", 1)[1]
+    r = a("POST", "/api/signup", json={"name": args.name, "password": _password("Choose a password: "),
+                                       "join": join or None, "label": "cli"})
+    save_config({**load_config(), "url": a.url, "token": r["token"]})
+    out(args, r["user"], f"Welcome to Bounty, {r['user']['name']}. You're logged in to {a.url}.")
+
+
 def cmd_logout(args):
     api(args)("POST", "/api/logout")
     cfg = load_config()
@@ -543,6 +554,28 @@ def cmd_invites_add(args):
 def cmd_invites_revoke(args):
     api(args)("DELETE", f"/api/invites/{args.id}")
     out(args, {"ok": True}, f"Revoked invite link #{args.id}.")
+
+
+def fmt_join_link(j: dict) -> str:
+    state = ("active" if j["active"] else "revoked" if j["revoked"] else "used" if j["usedBy"] else "expired")
+    return f"#{j['id']:<3} {j['label'] or '-':<20} {state:<8} until {j['expires'][:10]}"
+
+
+def cmd_join_ls(args):
+    js = api(args)("GET", "/api/join-links")
+    out(args, js, "\n".join(fmt_join_link(j) for j in js) or "No join links.")
+
+
+def cmd_join_add(args):
+    a = api(args)
+    j = a("POST", "/api/join-links", json={"label": args.label or ""})
+    url = a.url + j["path"]
+    out(args, {**j, "url": url}, f"Whoever opens this link can create an account, once, within 7 days:\n{url}")
+
+
+def cmd_join_revoke(args):
+    api(args)("DELETE", f"/api/join-links/{args.id}")
+    out(args, {"ok": True}, f"Revoked join link #{args.id}.")
 
 
 # Captures that couldn't be sent (no connection) wait in a file and go out, in order, next time.
@@ -1107,6 +1140,9 @@ def parser() -> argparse.ArgumentParser:
                    help="also serve the calendar feed, alone, on this port (e.g. 8778; default $BOUNTY_CALENDAR_PORT, else off)")
     cmd("setup", cmd_setup, "create the first account (the admin) on a new server").add_argument("name")
     cmd("login", cmd_login, "log in and save the session").add_argument("name")
+    c = cmd("signup", cmd_signup, "create your own account on a server that allows it, and log in")
+    c.add_argument("name")
+    c.add_argument("--join", help="a join link (or its bty_join_ token), if the server is invite-only")
     cmd("logout", cmd_logout, "end this session")
     add_task_args(cmd("add", cmd_add, "add a task"), new=True)
     add_task_args(cmd("edit", cmd_edit, "change an open task"), new=False)
@@ -1233,11 +1269,16 @@ def parser() -> argparse.ArgumentParser:
     act("ls", cmd_contacts_ls, "who can offer you tasks")
     act("add", cmd_contacts_add, "let a member offer you tasks").add_argument("name")
     act("rm", cmd_contacts_rm, "stop a member offering you tasks").add_argument("name")
+    act = actions(cmd("join", None, "join links: let someone create their own account"), "action")
+    act("ls", cmd_join_ls, "list your join links (the admin: everyone's)")
+    act("add", cmd_join_add, "make a single-use link, good for 7 days").add_argument("label", nargs="?",
+                                                                                    help="who it's for")
+    act("revoke", cmd_join_revoke, "turn a link off").add_argument("id", type=int)
     act = actions(cmd("settings", None, "your settings (timezone, reminders, ntfy topic) and the server's"), "action")
     act("get", cmd_settings_get, "show settings")
     a = act("set", cmd_settings_set, "change a setting ('' clears it); server-wide ones are the admin's")
     a.add_argument("key", choices=["timezone", "reminderMinutes", "ntfyTopic", "ntfyServer", "ntfyToken", "publicUrl",
-                                   "vapidSubject", "calendarUrl", "ntfyOwnerTopic"])
+                                   "vapidSubject", "calendarUrl", "signup", "ntfyOwnerTopic"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
     act("ls", cmd_notify_ls, "your latest notifications, newest first").add_argument(
