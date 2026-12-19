@@ -51,7 +51,8 @@ def summary(store: Store, user: dict, when: datetime | None = None, member: int 
     partner_new = failures.new_count(store, me)
     pairs = store.one("SELECT COUNT(*) AS n FROM pairs WHERE status = 'pending' AND created > ?",
                       iso((when or utcnow()) - timedelta(seconds=apps.PAIR_TTL)))["n"]
-    needs_you = offers + inbox + partner_new
+    asks = store.one("SELECT COUNT(*) AS n FROM partners WHERE partner_id = ? AND accepted IS NULL", me)["n"]
+    needs_you = offers + inbox + partner_new + asks
     return {
         "rev": revision(store),
         "wallet": ledger.wallet(store, uid),
@@ -60,7 +61,7 @@ def summary(store: Store, user: dict, when: datetime | None = None, member: int 
             "open": t["open"], "overdue": t["overdue"], "today": t["today"], "upcoming": t["upcoming"],
             "undated": t["undated"], "doneToday": t["done_today"],
             "inbox": inbox, "offers": offers, "offersSent": sent, "pairs": pairs,
-            "stuck": stuck, "partnerNew": partner_new, "needsYou": needs_you,
+            "stuck": stuck, "partnerNew": partner_new, "partnerRequests": asks, "needsYou": needs_you,
             "board": board.open_count(store, me), "focus": sum(1 for g in work.groups(store, user)["groups"] if not g["joined"]),
         },
         "day": {"start": today, "end": tomorrow},

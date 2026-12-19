@@ -20,13 +20,17 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, apps, auth, bulk, comeback, data_api, edits, extras_api, failures, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, signup, streaks, summary, tasks
+from . import accounts, ai, apps, auth, bulk, comeback, data_api, edits, extras_api, failures, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, signup, streaks, summary, tasks
 from .db import Store
+from .throttle import Limits
 from .version import API_VERSION, build
 
 COOKIE = "bounty_session"
+OTHERS = "bounty_accounts"  # this device's other signed-in accounts (their session tokens, dot-separated)
+MAX_ACCOUNTS = 6
 STATIC = Path(__file__).parent / "static"
-SERVER_SETTINGS = ("ntfyServer", "ntfyToken", "publicUrl", "vapidSubject", "calendarUrl", "signup")  # the admin changes these
+SERVER_SETTINGS = ("ntfyServer", "ntfyToken", "publicUrl", "vapidSubject", "calendarUrl", "signup",
+                   "memberList")  # the admin changes these
 PERSONAL_SETTINGS = ("timezone", "reminderMinutes", "ntfyTopic")  # each member's own
 
 
@@ -57,6 +61,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     app = FastAPI(title="Bounty", version=str(API_VERSION), lifespan=lifespan)
     app.state.store = store
+    limits = app.state.limits = Limits()
     # Paired apps may be web pages on other origins; they authenticate with a header, never a cookie.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
                        allow_credentials=False)
@@ -81,7 +86,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.exception_handler(ValueError)
     async def value_error(_: Request, e: ValueError):
-        return JSONResponse({"detail": str(e)}, status_code=getattr(e, "status", 400))
+        headers = {"retry-after": str(e.retry_after)} if getattr(e, "retry_after", None) else None
+        return JSONResponse({"detail": str(e)}, status_code=getattr(e, "status", 400), headers=headers)
 
     # --- auth dependencies -------------------------------------------------------------------------
 
@@ -115,6 +121,51 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     def set_cookie(resp: Response, token: str) -> None:
         resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=400 * 86400)
 
+    def addr(request: Request) -> str:
+        return request.client.host if request.client else ""
+
+    def agent(request: Request) -> str:
+        return request.headers.get("user-agent", "")
+
+    def session_hash(request: Request) -> str | None:
+        token = bearer(request) or request.cookies.get(COOKIE)
+        return auth.token_hash(token) if token else None
+
+    # --- several accounts on one device -------------------------------------------------------------
+    # The browser (or the Android or Mac app's web view) keeps one current session in COOKIE and the others it signed
+    # in to in OTHERS, both httpOnly. Switching swaps them; logging out of one moves to the next. Bearer tokens (the
+    # CLI) don't take part: the CLI has one login per config.
+
+    def device_tokens(request: Request) -> tuple[str | None, list[str]]:
+        cur = request.cookies.get(COOKIE)
+        others = [t for t in (request.cookies.get(OTHERS) or "").split(".") if t.startswith(auth.USER_PREFIX)]
+        return cur, others
+
+    def set_others(resp: Response, tokens: list[str]) -> None:
+        seen, keep = set(), []
+        for t in tokens:
+            u = auth.user_for(store, t)
+            if u and u["id"] not in seen:
+                seen.add(u["id"])
+                keep.append(t)
+        if keep:
+            resp.set_cookie(OTHERS, ".".join(keep[:MAX_ACCOUNTS]), httponly=True, samesite="strict",
+                            max_age=400 * 86400)
+        else:
+            resp.delete_cookie(OTHERS)
+
+    def signed_in(request: Request, resp: Response, token: str, keep: bool) -> None:
+        """Make `token` this device's current session; with `keep`, the one it replaces stays signed in."""
+        cur, others = device_tokens(request)
+        if keep and cur and cur != token:
+            others = [cur, *others]
+        elif cur and cur != token:
+            auth.logout(store, cur)  # replaced, not kept: that sign-in ends
+        new_user = auth.user_for(store, token)
+        set_others(resp, [t for t in others if t != token and (auth.user_for(store, t) or {}).get("id")
+                          != (new_user or {}).get("id")])
+        set_cookie(resp, token)
+
     # --- public ------------------------------------------------------------------------------------
 
     @app.get("/api/hello")
@@ -123,32 +174,62 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
                 "needsSetup": store.one("SELECT 1 FROM users") is None, "signup": signup.mode(store)}
 
     @app.post("/api/setup")
-    def setup(resp: Response, name: str = Body(...), password: str = Body(...)):
+    def setup(request: Request, resp: Response, name: str = Body(...), password: str = Body(...)):
         if store.one("SELECT 1 FROM users"):
             raise HTTPException(409, "Bounty is already set up. Log in instead.")
         auth.create_user(store, name, "admin", password)
-        token, user = auth.login(store, name, password, "setup")
+        token, user = auth.login(store, name, password, "setup", agent(request))
         comeback.touch(store, user["id"])
         set_cookie(resp, token)
         return {"token": token, "user": user}
 
     @app.post("/api/login")
-    def login(resp: Response, name: str = Body(...), password: str = Body(...), label: str = Body("")):
-        got = auth.login(store, name, password, label)
+    def login(request: Request, resp: Response, name: str = Body(...), password: str = Body(...),
+              label: str = Body(""), keep: bool = Body(False)):
+        """Log in. `keep`: stay signed in to this device's current account too (switch with /api/device/switch).
+        Too many wrong passwords for a name, or from one address, answer 429 for a while."""
+        key = " ".join(name.split()).lower()
+        limits.login_name.check(key)
+        limits.login_addr.check(addr(request))
+        got = auth.login(store, name, password, label, agent(request))
         if not got:
+            limits.login_name.hit(key)
+            limits.login_addr.hit(addr(request))
             raise HTTPException(401, "Wrong name or password.")
+        limits.login_name.clear(key)
         comeback.touch(store, got[1]["id"])
-        set_cookie(resp, got[0])
+        signed_in(request, resp, got[0], keep)
         return {"token": got[0], "user": got[1]}
 
     @app.post("/api/signup")
-    def sign_up(resp: Response, name: str = Body(...), password: str = Body(...), join: str | None = Body(None),
-                label: str = Body("")):
+    def sign_up(request: Request, resp: Response, name: str = Body(...), password: str = Body(...),
+                join: str | None = Body(None), label: str = Body(""), keep: bool = Body(False)):
         """Create your own account (a member), as the server's `signup` mode allows, and log in."""
+        limits.signup_addr.check(addr(request))
+        limits.signup_addr.hit(addr(request))
         signup.sign_up(store, name, password, join)
-        token, user = auth.login(store, name, password, label or "signup")
-        set_cookie(resp, token)
+        token, user = auth.login(store, name, password, label or "signup", agent(request))
+        signed_in(request, resp, token, keep)
         return {"token": token, "user": user}
+
+    @app.get("/api/password/reset/{token}")
+    def check_reset(token: str):
+        """Whether a password reset link still works, and whose it is (the reset page reads this)."""
+        return accounts.check_reset(store, token)
+
+    @app.post("/api/password/reset")
+    def use_reset(request: Request, resp: Response, token: str = Body(...), password: str = Body(...)):
+        """Set a new password with a reset link (bty_reset_, from the admin), and log in. Every other sign-in of
+        that member ends."""
+        limits.reset_addr.check(addr(request))
+        try:
+            user = accounts.use_reset(store, token, password)
+        except members.AccessError:
+            limits.reset_addr.hit(addr(request))
+            raise
+        t = auth.start_session(store, user["id"], "reset", agent(request))
+        signed_in(request, resp, t, False)
+        return {"token": t, "user": user}
 
     @app.get("/api/signup/{token}")
     def check_join_link(token: str):
@@ -157,11 +238,48 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
 
     @app.post("/api/logout")
     def logout(request: Request, resp: Response):
-        token = bearer(request) or request.cookies.get(COOKIE)
+        """End this sign-in. If this device is signed in to other accounts, the next one becomes current
+        (`switchedTo`)."""
+        token = bearer(request)
         if token:
             auth.logout(store, token)
+            return {"ok": True}
+        cur, others = device_tokens(request)
+        if cur:
+            auth.logout(store, cur)
+        for i, t in enumerate(others):
+            u = auth.user_for(store, t)
+            if u:
+                set_cookie(resp, t)
+                set_others(resp, others[i + 1:])
+                return {"ok": True, "switchedTo": u}
         resp.delete_cookie(COOKIE)
-        return {"ok": True}
+        resp.delete_cookie(OTHERS)
+        return {"ok": True, "switchedTo": None}
+
+    @app.get("/api/device/accounts")
+    def device_accounts(request: Request):
+        """The accounts this device is signed in to: the current one first."""
+        cur, others = device_tokens(request)
+        out, seen = [], set()
+        for t in ([cur] if cur else []) + others:
+            u = auth.user_for(store, t)
+            if u and u["id"] not in seen:
+                seen.add(u["id"])
+                out.append({**u, "current": t == cur})
+        return out
+
+    @app.post("/api/device/switch")
+    def device_switch(request: Request, resp: Response, userId: int = Body(..., embed=True)):
+        """Make another account this device is signed in to the current one."""
+        cur, others = device_tokens(request)
+        for t in others:
+            u = auth.user_for(store, t)
+            if u and u["id"] == userId:
+                set_cookie(resp, t)
+                set_others(resp, [x for x in ([cur] if cur else []) + others if x != t])
+                return {"user": u}
+        raise HTTPException(404, "This device isn't signed in to that account. Log in to it first.")
 
     # --- people ------------------------------------------------------------------------------------
     # Reads take an optional `member` (a user id) for older clients: it must be yourself. Nobody reads anyone else's
@@ -175,14 +293,93 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         """`partner` is your accountability partner; `partnerOf` the members who chose you as theirs."""
         return members.me(store, user)
 
+    @app.patch("/api/me")
+    def edit_me(user: dict = Depends(current_user), name: str = Body(..., embed=True)):
+        """Change your name. You log in with it; names are unique, ignoring case."""
+        accounts.rename(store, user, name)
+        return members.me(store, auth.user_dict(members.get_user(store, user["id"])))
+
+    @app.post("/api/password")
+    def change_password(request: Request, user: dict = Depends(current_user), current: str = Body(...),
+                        new: str = Body(...)):
+        """Change your password. Your other sign-ins end; this one stays."""
+        key = f"user:{user['id']}"
+        limits.password_user.check(key)
+        try:
+            return accounts.change_password(store, user, current, new, session_hash(request))
+        except members.AccessError:
+            limits.password_user.hit(key)
+            raise
+
+    @app.post("/api/password/reset-links")
+    def make_reset_link(user: dict = Depends(admin), member: int | str = Body(..., embed=True)):
+        """Admin: a single-use link (24 hours) that lets a member set a new password. Shown only now."""
+        return accounts.create_reset(store, user, member)
+
+    @app.get("/api/sessions")
+    def list_sessions(request: Request, user: dict = Depends(current_user)):
+        """Where you're signed in. `current` is this one."""
+        return accounts.sessions(store, user, session_hash(request))
+
+    @app.delete("/api/sessions/{session_id}")
+    def end_session(session_id: int, user: dict = Depends(current_user)):
+        accounts.end_session(store, user, session_id)
+        return {"ok": True}
+
+    @app.post("/api/sessions/end-others")
+    def end_other_sessions(request: Request, user: dict = Depends(current_user)):
+        """Sign out everywhere but here."""
+        return {"ended": accounts.end_other_sessions(store, user, session_hash(request))}
+
+    @app.post("/api/account/close")
+    def close_own(user: dict = Depends(current_user), password: str = Body(..., embed=True)):
+        """Close your own account (the admin hands over the role first). Your data is kept; the admin can reopen it."""
+        return accounts.close(store, user, user["id"], password)
+
+    @app.delete("/api/account")
+    def delete_own(user: dict = Depends(current_user), password: str = Body(..., embed=True)):
+        """Delete your account, if it has no data of its own (otherwise close it)."""
+        accounts.delete_own(store, user, password)
+        return {"ok": True}
+
+    @app.post("/api/members/{user_id}/close")
+    def close_member(user_id: int, user: dict = Depends(admin)):
+        """Admin: close a member's account. They can't sign in; nothing is charged or sent; their data stays."""
+        return accounts.close(store, user, user_id)
+
+    @app.post("/api/members/{user_id}/reopen")
+    def reopen_member(user_id: int, user: dict = Depends(admin)):
+        return accounts.reopen(store, user, user_id)
+
+    @app.post("/api/admin/hand-over")
+    def hand_over(user: dict = Depends(admin), member: int | str = Body(...), password: str = Body(...)):
+        """Make another member the admin; you become a member."""
+        return accounts.hand_over(store, user, member, password)
+
+    @app.get("/api/backups/mine")
+    def my_backups(_: dict = Depends(current_user)):
+        """The server's backups (names and dates), to get your own data back from one."""
+        return accounts.my_backups(store)
+
+    @app.get("/api/backups/{name}/export")
+    def export_from_backup(name: str, user: dict = Depends(current_user)):
+        """Your data as it was in a backup, as a Bounty JSON export: import it to get open tasks back."""
+        import json as _json
+        doc = accounts.export_from_backup(store, user, name)
+        return Response(_json.dumps(doc, indent=1), media_type="application/json",
+                        headers={"content-disposition": f'attachment; filename="bounty-{name[:-3]}-mine.json"'})
+
     @app.get("/api/users")
-    def users(_: dict = Depends(current_user)):
-        return [auth.user_dict(r) for r in store.all("SELECT * FROM users ORDER BY id")]
+    def users(user: dict = Depends(current_user)):
+        """Older name for the member list."""
+        return [auth.user_dict(m) for m in store.all("SELECT * FROM users ORDER BY id")
+                if m["id"] in {x["id"] for x in members.list_members(store, user)}]
 
     @app.post("/api/users")
     def add_user(user: dict = Depends(admin), name: str = Body(...), password: str = Body(...),
                  role: str = Body("partner")):
-        """Before members: add the partner. Now: add a member and make them your accountability partner."""
+        """Before members: add the partner. Now: add a member and ask them to be your accountability partner (they
+        accept when they log in)."""
         if role != "partner":
             raise HTTPException(400, "You can only add a partner here. Use /api/members to add a member.")
         if members.partner_of(store, user["id"]) is not None:
@@ -237,6 +434,35 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     def clear_partner(user: dict = Depends(current_user)):
         members.set_partner(store, user, None)
         return members.me(store, user)
+
+    @app.post("/api/partner/requests/{member}/accept")
+    def accept_partner(member: str, user: dict = Depends(current_user)):
+        """Agree to be `member`'s accountability partner."""
+        return members.answer_partner(store, user, member, True)
+
+    @app.post("/api/partner/requests/{member}/decline")
+    def decline_partner(member: str, user: dict = Depends(current_user)):
+        return members.answer_partner(store, user, member, False)
+
+    @app.delete("/api/partner/of/{member}")
+    def stop_partnering(member: str, user: dict = Depends(current_user)):
+        """Stop being `member`'s accountability partner. They're told."""
+        return members.stop_partnering(store, user, member)
+
+    @app.get("/api/blocks")
+    def list_blocks(user: dict = Depends(current_user)):
+        """The members you blocked."""
+        return members.blocks(store, user)
+
+    @app.post("/api/blocks")
+    def block(user: dict = Depends(current_user), member: int | str = Body(..., embed=True)):
+        """Block a member: no partnership, contact, offers, shared projects or focus sessions between you. They
+        aren't told."""
+        return members.block(store, user, member)
+
+    @app.delete("/api/blocks/{member}")
+    def unblock(member: str, user: dict = Depends(current_user)):
+        return members.unblock(store, user, member)
 
     @app.get("/api/contacts")
     def list_contacts(user: dict = Depends(current_user)):
@@ -426,6 +652,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         s = store.settings()
         out = {k: s.get(k) for k in SERVER_SETTINGS}
         out["signup"] = signup.mode(store)
+        out["memberList"] = members.list_mode(store)
         if user["role"] != "admin":
             out["ntfyToken"] = None  # a secret; members see only that the server has one
         for k in PERSONAL_SETTINGS:
@@ -448,6 +675,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
                 raise HTTPException(403, f"Only the admin changes {k}.")
             if k == "signup":
                 signup.check_mode(v)
+            if k == "memberList" and v not in (None, "", *members.LIST_MODES):
+                raise HTTPException(400, f"memberList must be one of {', '.join(members.LIST_MODES)}.")
             if k == "reminderMinutes" and v is not None and (not isinstance(v, int) or not 0 <= v <= 10080):
                 raise HTTPException(400, "reminderMinutes must be 0 to 10080.")
             if k == "timezone" and v:

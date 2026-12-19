@@ -18,7 +18,8 @@ export async function aiPage(el) {
 
   if (!s.canConfigure) {
     fill(el, h("div", { class: "card" }, h("h3", {}, "AI"),
-      h("p", { class: "muted" }, s.enabled ? "On. The owner set it up." : "Off. Only the owner can turn it on.")), about);
+      h("p", { class: "muted" }, s.enabled ? "On. The admin set it up." : "Off. Only the admin can turn it on."),
+      s.enabled && s.limited ? h("p", { class: "muted small" }, `You've used ${s.usedToday} of today's ${s.dailyLimit} AI requests (they start again at midnight UTC).`) : null), about);
     return;
   }
 
@@ -26,11 +27,14 @@ export async function aiPage(el) {
     placeholder: s.keySet ? "A key is saved. Type a new one to replace it." : "sk-ant-…" });
   const model = h("select", { name: "model" }, ...s.models.map((m) => h("option", { value: m.id, selected: m.id === s.model }, m.label)));
   if (!s.models.some((m) => m.id === s.model)) model.prepend(h("option", { value: s.model, selected: true }, s.model));
+  const limit = h("input", { name: "dailyLimit", type: "number", min: "1", max: "10000", inputmode: "numeric",
+    value: s.dailyLimit ?? "", placeholder: "no limit" });
   const form = h("form", { class: "card fields" },
     h("h3", { class: "wide" }, "Claude API key"),
     h("p", { class: "muted wide" }, s.enabled ? `AI is on, using ${s.model}.` : "AI is off. Add a key from the Anthropic Console (console.anthropic.com) to turn it on."),
     h("label", { class: "field wide" }, h("span", {}, "API key (write-only)"), key),
     h("label", { class: "field wide" }, h("span", {}, "Model"), model),
+    h("label", { class: "field wide" }, h("span", {}, "AI requests each member may make a day (empty: no limit; you aren't limited)"), limit),
     h("div", { class: "row wrap wide" }, h("button", { class: "primary" }, "Save"),
       s.keySet ? h("button", { type: "button", class: "ghost", onclick: run(async () => {
         const r = await aiCall("/api/ai/test");
@@ -43,7 +47,7 @@ export async function aiPage(el) {
         await aiPage(el);
       }) }, "Remove key") : null));
   form.addEventListener("submit", run(async () => {
-    const body = { model: model.value };
+    const body = { model: model.value, dailyLimit: limit.value === "" ? null : Number(limit.value) };
     if (key.value.trim()) body.key = key.value.trim();
     setAiStatus(await patch("/api/ai", body));
     toast("Saved");

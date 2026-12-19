@@ -31,7 +31,8 @@ def bob(app, owner):
 @pytest.fixture
 def carol(app, owner, bob):
     c = member(app, owner, "carol")
-    assert bob.put("/api/partner", json={"partner": "carol"}).json()["partner"]["name"] == "carol"
+    assert bob.put("/api/partner", json={"partner": "carol"}).json()["partnerPending"]["name"] == "carol"
+    assert c.post("/api/partner/requests/bob/accept").json()["partnerOf"] == [{"id": uid(bob), "name": "bob"}]
     return c
 
 
@@ -42,30 +43,43 @@ def test_choosing_changing_and_dropping_a_partner(owner, bob, app, ntfy_log):
     carol = member(app, owner, "carol")
     topic(carol, "carol-topic")
     me = bob.put("/api/partner", json={"partner": uid(owner)}).json()
+    # a request until they accept: no partner yet, and they hear nothing about bob's tasks
+    assert me["partner"] is None and me["hasPartner"] is False
+    assert me["partnerPending"] == {"id": uid(owner), "name": "me"}
+    assert [r["name"] for r in owner.get("/api/me").json()["partnerRequests"]] == ["bob"]
+    assert owner.get("/api/me").json()["partnerOf"] == []
+    me = owner.post("/api/partner/requests/bob/accept").json()
+    assert me["partnerOf"] == [{"id": uid(bob), "name": "bob"}] and me["partnerRequests"] == []
+    me = bob.get("/api/me").json()
     assert me["partner"] == {"id": uid(owner), "name": "me"} and me["hasPartner"] is True
-    assert owner.get("/api/me").json()["partnerOf"] == [{"id": uid(bob), "name": "bob"}]
+    assert owner.post("/api/partner/requests/bob/accept").status_code == 404  # nothing to answer now
     # changing tells both; nothing has to be settled first
     late(bob, "anything")
     bob.put("/api/partner", json={"partner": "carol"})
     titles = [(n["url"].rsplit("/", 1)[1], n["title"]) for n in ntfy_log]
-    assert ("me-topic", "bob chose you as their accountability partner") in titles
+    assert ("me-topic", "bob asked you to be their accountability partner") in titles
     assert ("me-topic", "bob has a new accountability partner") in titles
-    assert ("carol-topic", "bob chose you as their accountability partner") in titles
+    assert ("carol-topic", "bob asked you to be their accountability partner") in titles
+    assert ("bob-topic" not in [t for t, _ in titles])
+    carol.post("/api/partner/requests/bob/accept")
     assert bob.delete("/api/partner").json()["partner"] is None
     assert ("carol-topic", "bob stopped sharing with you") in [(n["url"].rsplit("/", 1)[1], n["title"]) for n in ntfy_log]
     # one person can be the partner of several members
     eve = member(app, owner, "eve", partner="me")
     bob.put("/api/partner", json={"partner": "me"})
+    owner.post("/api/partner/requests/bob/accept")
     assert [m["name"] for m in owner.get("/api/me").json()["partnerOf"]] == ["bob", "eve"]
     assert eve.get("/api/me").json()["partner"]["name"] == "me"
 
 
-def test_the_old_add_partner_call_names_a_partner(owner, app):
+def test_the_old_add_partner_call_asks_the_new_member(owner, app):
     r = owner.post("/api/users", json={"name": "pal", "password": "partner-pass"}).json()
     assert r["role"] == "member"
+    assert owner.get("/api/me").json()["partnerPending"] == {"id": r["id"], "name": "pal"}
+    pal = login(app, "pal", "partner-pass")
+    pal.post("/api/partner/requests/me/accept")
     assert owner.get("/api/me").json()["partner"] == {"id": r["id"], "name": "pal"}
     assert owner.post("/api/users", json={"name": "pal2", "password": "partner-pass"}).status_code == 409
-    login(app, "pal", "partner-pass")
 
 
 def test_a_missed_task_is_a_failure_the_partner_hears_about(owner, bob, carol, store, ntfy_log):

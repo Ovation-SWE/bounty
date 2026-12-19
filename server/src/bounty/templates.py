@@ -109,7 +109,7 @@ def share(store: Store, user: dict, ref: str | int, to) -> dict:
     from . import members, notify, sharing
     r = _row(store, user, ref)
     try:
-        m = members.find(store, to)
+        m = members.find(store, to, user)
     except members.AccessError as e:
         raise TaskError(str(e), 404) from None
     if m["id"] == owner_id(user):

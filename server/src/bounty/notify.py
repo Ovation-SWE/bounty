@@ -27,8 +27,8 @@ transport: httpx.BaseTransport | None = None  # tests swap in a mock transport f
 
 def send(store: Store, user_id: int | None, title: str, body: str = "", url: str = "",
          extra: dict | None = None) -> int | None:
-    """Notify one member. With no one to tell (None), nothing happens."""
-    if user_id is None:
+    """Notify one member. With no one to tell (None), or a closed account (accounts.py), nothing happens."""
+    if user_id is None or store.one("SELECT 1 FROM users WHERE id = ? AND disabled IS NOT NULL", user_id):
         return None
     cur = store.run("INSERT INTO notifications (user_id, title, body, url, at, extra) VALUES (?, ?, ?, ?, ?, ?)",
                     user_id, title, body, url, iso(), json.dumps(extra) if extra else None)

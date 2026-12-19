@@ -102,12 +102,12 @@ def feed(store: Store, partner: dict, limit: int = 200) -> dict:
 def new_count(store: Store, partner_id: int) -> int:
     seen = store.user_setting(partner_id, "partnerSeen", 0) or 0
     return store.one("SELECT COUNT(*) AS n FROM failures f JOIN partners p ON p.user_id = f.user_id"
-                     " WHERE p.partner_id = ? AND f.private = 0 AND f.id > ?", partner_id, seen)["n"]
+                     " WHERE p.partner_id = ? AND p.accepted IS NOT NULL AND f.private = 0 AND f.id > ?", partner_id, seen)["n"]
 
 
 def mark_seen(store: Store, partner: dict) -> dict:
     top = store.one("SELECT COALESCE(MAX(f.id), 0) AS n FROM failures f JOIN partners p ON p.user_id = f.user_id"
-                    " WHERE p.partner_id = ? AND f.private = 0", partner["id"])["n"]
+                    " WHERE p.partner_id = ? AND p.accepted IS NOT NULL AND f.private = 0", partner["id"])["n"]
     store.set_user_setting(partner["id"], "partnerSeen", top)
     return {"seen": top, "new": 0}
 

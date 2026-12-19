@@ -729,11 +729,12 @@ def cmd_apps_revoke(args):
 
 def cmd_partner_add(args):
     u = api(args)("POST", "/api/users", json={"name": args.name, "password": _password(f"Password for {args.name}: ")})
-    out(args, u, f"{u['name']} is a member now, and your accountability partner.")
+    out(args, u, f"{u['name']} is a member now. They become your accountability partner when they accept.")
 
 
 def fmt_member(m: dict) -> str:
-    marks = [x for x, on in (("you added them", m.get("isContact")), ("can offer them tasks", m.get("canOffer"))) if on]
+    marks = [x for x, on in (("you added them", m.get("isContact")), ("can offer them tasks", m.get("canOffer")),
+                             ("blocked", m.get("isBlocked")), ("closed", m.get("disabled"))) if on]
     return f"#{m['id']:<3} {m['name']:<16} {m['role']:<7}" + (f"  ({', '.join(marks)})" if marks else "")
 
 
@@ -754,13 +755,169 @@ def cmd_members_rm(args):
     out(args, {"ok": True, "id": m["id"]}, f"Removed {m['name']}.")
 
 
+def cmd_members_close(args):
+    a = api(args)
+    m = find_member(a, args.name)
+    r = a("POST", f"/api/members/{m['id']}/close")
+    out(args, r, f"Closed {m['name']}'s account. Their data is kept; `bounty members reopen {m['name']}` undoes it.")
+
+
+def cmd_members_reopen(args):
+    a = api(args)
+    m = find_member(a, args.name)
+    r = a("POST", f"/api/members/{m['id']}/reopen")
+    out(args, r, f"Reopened {m['name']}'s account. Nothing that fell due while it was closed is charged.")
+
+
+def cmd_members_hand_over(args):
+    r = api(args)("POST", "/api/admin/hand-over", json={"member": args.name, "password": _password("Your password: ")})
+    out(args, r, f"{r['name']} is the admin now. You're a member.")
+
+
 def fmt_me(me: dict) -> str:
     lines = [f"You are {me['user']['name']}" + (" (admin)." if me["isAdmin"] else "."),
              f"Your accountability partner: {me['partner']['name']} (hears when you miss a task, except #private ones)"
              if me["partner"] else "You have no accountability partner."]
+    if me.get("partnerPending"):
+        lines.append(f"You asked {me['partnerPending']['name']} to be your partner; they haven't answered yet.")
+    for r in me.get("partnerRequests") or []:
+        lines.append(f"{r['name']} asked you to be their partner: `bounty partner accept {r['name']}` or `decline`.")
     if me["partnerOf"]:
         lines.append("You're the partner of: " + ", ".join(m["name"] for m in me["partnerOf"]))
     return "\n".join(lines)
+
+
+def cmd_partner_accept(args):
+    me = api(args)("POST", f"/api/partner/requests/{args.name}/accept")
+    out(args, me, f"You're {args.name}'s accountability partner now.")
+
+
+def cmd_partner_decline(args):
+    me = api(args)("POST", f"/api/partner/requests/{args.name}/decline")
+    out(args, me, f"Declined. {args.name} is told.")
+
+
+def cmd_partner_leave(args):
+    me = api(args)("DELETE", f"/api/partner/of/{args.name}")
+    out(args, me, f"You aren't {args.name}'s partner any more. They're told.")
+
+
+def cmd_blocks_ls(args):
+    bs = api(args)("GET", "/api/blocks")
+    out(args, bs, "\n".join(f"#{b['id']:<3} {b['name']}" for b in bs) or "You haven't blocked anyone.")
+
+
+def cmd_blocks_add(args):
+    bs = api(args)("POST", "/api/blocks", json={"member": args.name})
+    out(args, bs, f"Blocked {args.name}. They aren't told.")
+
+
+def cmd_blocks_rm(args):
+    bs = api(args)("DELETE", f"/api/blocks/{args.name}")
+    out(args, bs, f"Unblocked {args.name}.")
+
+
+# --- your account: name, password, sign-ins, closing -------------------------------------------------
+
+def cmd_account_show(args):
+    me = api(args)("GET", "/api/me")
+    out(args, me, fmt_me(me))
+
+
+def cmd_account_rename(args):
+    me = api(args)("PATCH", "/api/me", json={"name": args.name})
+    out(args, me, f"You're {me['user']['name']} now. Log in with that name.")
+
+
+def cmd_account_close(args):
+    r = api(args)("POST", "/api/account/close", json={"password": _password("Your password: ")})
+    cfg = load_config()
+    cfg.pop("token", None)
+    save_config(cfg)
+    out(args, r, "Your account is closed. Your data is kept; the admin can reopen it.")
+
+
+def cmd_account_delete(args):
+    r = api(args)("DELETE", "/api/account", json={"password": _password("Your password: ")})
+    cfg = load_config()
+    cfg.pop("token", None)
+    save_config(cfg)
+    out(args, r, "Your account is deleted.")
+
+
+def _new_password(prompt: str) -> str:
+    pw = os.environ.get("BOUNTY_NEW_PASSWORD")
+    if pw:
+        return pw
+    pw = getpass.getpass(prompt)
+    if pw != getpass.getpass("Again: "):
+        raise CliError("The two passwords don't match.")
+    return pw
+
+
+def cmd_password_change(args):
+    r = api(args)("POST", "/api/password", json={"current": _password("Current password: "),
+                                                 "new": _new_password("New password: ")})
+    out(args, r, "Password changed. Your other sign-ins were ended; this one stays.")
+
+
+def _reset_text(r: dict, base: str) -> str:
+    return (f"Send {r['member']['name']} this link; it's shown only now and works once, for 24 hours:\n"
+            f"{base.rstrip('/')}{r['path']}\n(or: bounty password reset {r['token']})")
+
+
+def cmd_password_link(args):
+    a = api(args)
+    r = a("POST", "/api/password/reset-links", json={"member": args.name})
+    out(args, r, _reset_text(r, a.url))
+
+
+def cmd_password_reset(args):
+    a = api(args)
+    token = args.link.split("#reset=", 1)[1] if "#reset=" in args.link else args.link.strip()
+    if not a("GET", f"/api/password/reset/{token}").get("valid"):
+        raise CliError("That reset link has been used or has expired. Ask the admin for a new one.")
+    r = a("POST", "/api/password/reset", json={"token": token, "password": _new_password("New password: ")})
+    save_config({**load_config(), "url": a.url, "token": r["token"]})
+    out(args, r["user"], f"Password set. You're logged in to {a.url} as {r['user']['name']}.")
+
+
+def cmd_recover(args):
+    """On the server itself: a reset link for anyone, the admin included, straight from the database."""
+    from . import accounts
+    from .db import Store
+    data = Path(args.data or os.environ.get("BOUNTY_DATA") or Path.home() / ".bounty")
+    db = data / "bounty.db"
+    if not db.is_file():
+        raise CliError(f"No Bounty database at {db}. Pass --data with the server's data folder.")
+    store = Store(db)
+    try:
+        r = accounts.create_reset(store, None, args.name)
+    except ValueError as e:
+        raise CliError(str(e)) from None
+    out(args, r, _reset_text(r, store.setting("publicUrl") or "http://<your Bounty address>"))
+
+
+def fmt_session(s: dict) -> str:
+    what = s["label"] or "web"
+    if s["agent"]:
+        what += f" ({s['agent'][:50]})"
+    return f"#{s['id']:<4} {what:<60} last used {fmt_due(s['lastUsed'])}" + ("  <- this one" if s["current"] else "")
+
+
+def cmd_sessions_ls(args):
+    ss = api(args)("GET", "/api/sessions")
+    out(args, ss, "\n".join(fmt_session(s) for s in ss))
+
+
+def cmd_sessions_end(args):
+    r = api(args)("DELETE", f"/api/sessions/{args.id}")
+    out(args, r, f"Ended sign-in #{args.id}.")
+
+
+def cmd_sessions_end_others(args):
+    r = api(args)("POST", "/api/sessions/end-others")
+    out(args, r, f"Ended {r['ended']} other sign-in{'s' if r['ended'] != 1 else ''}.")
 
 
 def cmd_partner_show(args):
@@ -927,6 +1084,24 @@ def cmd_backup_now(args):
     out(args, b, f"Backed up to backups/{b['name']} ({fmt_size(b['size'])}).")
 
 
+def cmd_backup_mine(args):
+    bs = api(args)("GET", "/api/backups/mine")
+    out(args, bs, "\n".join(f"{b['name']:<30} {fmt_due(b['created'])}" for b in bs)
+        or "No backups yet.")
+
+
+def cmd_backup_restore(args):
+    """Your own data from a backup: open tasks and inbox items that aren't here any more come back."""
+    a = api(args)
+    doc = a("GET", f"/api/backups/{args.name}/export", raw=True).content
+    if args.output:
+        Path(args.output).write_bytes(doc)
+    r = a("POST", "/api/import", content=doc, headers={"Content-Type": "application/json"},
+          params={"format": "bounty", "dryRun": "true" if args.dry_run else "false", "filename": args.name})
+    out(args, r, f"{'Would bring back' if r['dryRun'] else 'Brought back'} {r['created']} tasks and {r['inboxed']}"
+        f" inbox items from {args.name}; {r['skipped']} skipped (still here, or finished).")
+
+
 def cmd_backup_ls(args):
     bs = api(args)("GET", "/api/backups")
     out(args, bs, "\n".join(f"{b['name']:<30} {fmt_size(b['size']):>9}  {fmt_due(b['created'])}" for b in bs)
@@ -999,6 +1174,13 @@ def cmd_ai_key_clear(args):
     out(args, s, "Removed the key. AI is off; nothing is sent to Anthropic.")
 
 
+def cmd_ai_limit(args):
+    n = None if args.limit.lower() in ("none", "off", "unlimited") else int(args.limit)
+    s = api(args)("PATCH", "/api/ai", json={"dailyLimit": n})
+    out(args, s, f"Each member may make {s['dailyLimit']} AI requests a day." if s["dailyLimit"]
+        else "Members' AI requests aren't limited.")
+
+
 def cmd_ai_model(args):
     s = api(args)("PATCH", "/api/ai", json={"model": args.model})
     out(args, s, f"AI model: {s['model']}")
@@ -1068,6 +1250,8 @@ def add_ai_commands(cmd, actions) -> None:
     a.add_argument("--model", help="e.g. claude-haiku-5-5 (default), claude-opus-5-5")
     a.set_defaults(fn=cmd_ai_key_set)
     ks.add_parser("clear", help="remove the key: AI is off").set_defaults(fn=cmd_ai_key_clear)
+    act("limit", cmd_ai_limit, "admin: AI requests each member may make a day").add_argument(
+        "limit", help="a number, or none")
     act("model", cmd_ai_model, "choose the model").add_argument("model", help="claude-haiku-5-5, claude-sonnet-5-5 or claude-opus-5-5")
     act("test", cmd_ai_test, "check the key with one free call").add_argument("--preview", action="store_true")
     a = act("assist", cmd_ai_assist, "turn free text into proposed tasks (nothing is added without --add)")
@@ -1144,6 +1328,23 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("name")
     c.add_argument("--join", help="a join link (or its bty_join_ token), if the server is invite-only")
     cmd("logout", cmd_logout, "end this session")
+    act = actions(cmd("account", None, "your account: name, closing it"), "action")
+    act("show", cmd_account_show, "who you are, your partner and requests")
+    act("rename", cmd_account_rename, "change your name (you log in with it)").add_argument("name")
+    act("close", cmd_account_close, "close your account; your data is kept and the admin can reopen it")
+    act("delete", cmd_account_delete, "delete your account, if it has no data of its own")
+    act = actions(cmd("password", None, "change your password, or reset a forgotten one"), "action")
+    act("change", cmd_password_change, "change your password (ends your other sign-ins)")
+    act("link", cmd_password_link, "admin: a one-time link that lets a member set a new password").add_argument("name")
+    act("reset", cmd_password_reset, "set a new password with a reset link, and log in").add_argument(
+        "link", help="the link (or its bty_reset_ token)")
+    c = cmd("recover", cmd_recover, "on the server: a password reset link for anyone (the admin too), from the database")
+    c.add_argument("name")
+    c.add_argument("--data", help="the server's data folder (default $BOUNTY_DATA or ~/.bounty)")
+    act = actions(cmd("sessions", None, "where you're signed in"), "action")
+    act("ls", cmd_sessions_ls, "list your sign-ins")
+    act("end", cmd_sessions_end, "end one sign-in").add_argument("id", type=int)
+    act("end-others", cmd_sessions_end_others, "sign out everywhere but here")
     add_task_args(cmd("add", cmd_add, "add a task"), new=True)
     add_task_args(cmd("edit", cmd_edit, "change an open task"), new=False)
     cmd("rm", cmd_rm, "delete a task (archived if it has history)").add_argument("id", type=int)
@@ -1254,10 +1455,16 @@ def parser() -> argparse.ArgumentParser:
     act("ls", cmd_members_ls, "list members, who you added and who you can offer tasks to")
     act("add", cmd_members_add, "admin: create a member's account").add_argument("name")
     act("rm", cmd_members_rm, "admin: remove a member who has no data of their own").add_argument("name")
+    act("close", cmd_members_close, "admin: close a member's account (data kept, can't sign in)").add_argument("name")
+    act("reopen", cmd_members_reopen, "admin: reopen a closed account").add_argument("name")
+    act("hand-over", cmd_members_hand_over, "admin: make another member the admin").add_argument("name")
     act = actions(cmd("partner", None, "your accountability partner: hears when you miss a task (not #private ones)"),
                   "action")
     act("show", cmd_partner_show, "your partner, and whose partner you are")
-    act("set", cmd_partner_set, "make another member your partner (your old one is told)").add_argument("name")
+    act("set", cmd_partner_set, "ask another member to be your partner (your old one is told)").add_argument("name")
+    act("accept", cmd_partner_accept, "agree to be someone's partner").add_argument("name")
+    act("decline", cmd_partner_decline, "say no to being someone's partner").add_argument("name")
+    act("leave", cmd_partner_leave, "stop being someone's partner (they're told)").add_argument("name")
     act("clear", cmd_partner_clear, "have no partner (they're told)")
     act("add", cmd_partner_add, "admin: create a member's account and make them your partner").add_argument("name")
     a = act("failures", cmd_partner_failures, "as someone's partner: the tasks they missed, the ones you gave first")
@@ -1269,6 +1476,10 @@ def parser() -> argparse.ArgumentParser:
     act("ls", cmd_contacts_ls, "who can offer you tasks")
     act("add", cmd_contacts_add, "let a member offer you tasks").add_argument("name")
     act("rm", cmd_contacts_rm, "stop a member offering you tasks").add_argument("name")
+    act = actions(cmd("blocks", None, "members you blocked: no ties of any kind between you"), "action")
+    act("ls", cmd_blocks_ls, "who you blocked")
+    act("add", cmd_blocks_add, "block a member (they aren't told)").add_argument("name")
+    act("rm", cmd_blocks_rm, "unblock a member").add_argument("name")
     act = actions(cmd("join", None, "join links: let someone create their own account"), "action")
     act("ls", cmd_join_ls, "list your join links (the admin: everyone's)")
     act("add", cmd_join_add, "make a single-use link, good for 7 days").add_argument("label", nargs="?",
@@ -1278,7 +1489,7 @@ def parser() -> argparse.ArgumentParser:
     act("get", cmd_settings_get, "show settings")
     a = act("set", cmd_settings_set, "change a setting ('' clears it); server-wide ones are the admin's")
     a.add_argument("key", choices=["timezone", "reminderMinutes", "ntfyTopic", "ntfyServer", "ntfyToken", "publicUrl",
-                                   "vapidSubject", "calendarUrl", "signup", "ntfyOwnerTopic"])
+                                   "vapidSubject", "calendarUrl", "signup", "memberList", "ntfyOwnerTopic"])
     a.add_argument("value")
     act = actions(cmd("notify", None, "notifications"), "action")
     act("ls", cmd_notify_ls, "your latest notifications, newest first").add_argument(
@@ -1313,6 +1524,11 @@ def parser() -> argparse.ArgumentParser:
     act = actions(cmd("backup", None, "database backups (one a day, the newest 14 kept)"), "action")
     act("now", cmd_backup_now, "make a backup now")
     act("ls", cmd_backup_ls, "list backups")
+    act("mine", cmd_backup_mine, "the backups you can get your own data back from")
+    c = act("restore", cmd_backup_restore, "bring back your own open tasks and inbox items from a backup")
+    c.add_argument("name", help="a backup's name, from `bounty backup mine`")
+    c.add_argument("--dry-run", action="store_true", help="only show what would come back")
+    c.add_argument("-o", "--output", help="also save that backup's export of your data to this file")
     act = actions(cmd("calendar", None, "a calendar feed (ICS URL) of your open tasks"), "action")
     act("ls", cmd_calendar_ls, "list feed links")
     act("add", cmd_calendar_add, "make a feed link (shown once)")\

@@ -37,7 +37,10 @@ export default {
     const stuckRows = stuck.map((s) => itemRow(s.title, ["You said you're stuck.", s.note && `“${s.note}”`].filter(Boolean).join(" "),
       null, () => openDetail({ taskId: s.taskId }), "stuck"));
 
+    const asks = state.summary?.counts.partnerRequests || 0;
     fill(main,
+      asks ? linkRow("#settings/members", asks === 1 ? "Someone asked you to be their accountability partner"
+        : `${asks} people asked you to be their accountability partner`, { ico: "people" }) : null,
       fresh ? linkRow("#partner", fresh === 1 ? "1 missed task from someone you partner" : `${fresh} missed tasks from people you partner`,
         { ico: "bell" }) : null,
       group("Offers", toMe.map((o) => offerRow(o, [`from ${o.from}`, o.due && `due ${fmtWhen(o.due)}`,
@@ -48,6 +51,6 @@ export default {
       group("Offers you sent", sent.filter((o) => o.status === "pending").map((o) => offerRow(o, `to ${nameOf(o.toUserId)} · waiting`))),
       group("Answered offers", sent.filter((o) => o.status !== "pending").slice(0, 10).map((o) =>
         offerRow(o, `${nameOf(o.toUserId)}: ${o.status}` + (o.declineNote ? `, ${o.declineNote}` : "")))),
-      !fresh && !toMe.length && !inbox.length && !stuckRows.length ? empty("Nothing needs you. Nice.") : null);
+      !asks && !fresh && !toMe.length && !inbox.length && !stuckRows.length ? empty("Nothing needs you. Nice.") : null);
   },
 };

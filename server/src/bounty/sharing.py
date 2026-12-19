@@ -104,7 +104,7 @@ def share(store: Store, user: dict, project_id: int, who) -> list[dict]:
     p = _owned(store, user, project_id)
     if p["user_id"] != user["id"]:
         raise ProjectError("Only the project's owner shares it.", 403)
-    m = members.find(store, who)
+    m = members.find(store, who, user)
     if m["id"] == user["id"]:
         raise ProjectError("It's your project already.")
     added = store.run("INSERT OR IGNORE INTO project_members (project_id, user_id, added_by, created) VALUES (?, ?, ?, ?)",

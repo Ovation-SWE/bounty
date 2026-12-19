@@ -173,7 +173,14 @@ def test_cli_members_partners_and_contacts(run, monkeypatch, store):
 
     # I choose bob as my partner and miss a task; bob hears about it, and sees nothing else of mine
     assert run("partner", "show")[1]["partner"] is None
-    assert run("partner", "set", "bob")[1]["partner"]["name"] == "bob"
+    assert run("partner", "set", "bob")[1]["partnerPending"]["name"] == "bob"
+    run("login", "bob")
+    assert [r["name"] for r in run("partner", "show")[1]["partnerRequests"]] == ["me"]
+    assert run("partner", "accept", "me")[1]["partnerOf"][0]["name"] == "me"
+    monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
+    run("login", "me")
+    assert run("partner", "show")[1]["partner"]["name"] == "bob"
+    monkeypatch.setenv("BOUNTY_PASSWORD", "bob-pass-1")
     code, t = run("add", "Gym", "-p", "20", "--due", "2020-01-01T09:00:00Z")
     run("add", "Diary", "-p", "5", "--due", "2020-01-01T09:00:00Z", "-t", "private")
     from bounty import scheduler
@@ -243,3 +250,32 @@ def test_cli_working_together(run, monkeypatch):
     monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
     run("login", "me")
     assert run("templates", "share", "Reset", "--to", "sam")[0] != 0  # sam hasn't added me, and left the project
+
+
+def test_cli_accounts(run, monkeypatch, app):
+    run("setup", "me")
+    monkeypatch.setenv("BOUNTY_PASSWORD", "bob-pass-1")
+    run("members", "add", "bob")
+    monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
+    code, link = run("password", "link", "bob")
+    assert code == 0 and link["token"].startswith("bty_reset_")
+    monkeypatch.setenv("BOUNTY_NEW_PASSWORD", "bob-new-pass")
+    code, me = run("password", "reset", f"http://x/#reset={link['token']}")
+    assert code == 0 and me["name"] == "bob"
+    assert run("account", "rename", "Robert")[1]["user"]["name"] == "Robert"
+    assert len(run("sessions", "ls")[1]) == 1
+    monkeypatch.setenv("BOUNTY_PASSWORD", "bob-new-pass")
+    monkeypatch.setenv("BOUNTY_NEW_PASSWORD", "bob-newer-pass")
+    assert run("password", "change")[0] == 0
+    assert run("sessions", "end-others")[1] == {"ended": 0}
+    assert [b["name"] for b in run("blocks", "add", "me")[1]] == ["me"]
+    assert run("blocks", "rm", "me")[1] == []
+    assert run("backup", "mine")[1] == []
+    monkeypatch.setenv("BOUNTY_PASSWORD", "owner-pass")
+    run("login", "me")
+    assert run("members", "close", "Robert")[1]["disabled"]
+    assert run("members", "reopen", "Robert")[1]["disabled"] is None
+    assert run("ai", "limit", "7")[1]["dailyLimit"] == 7
+    assert run("ai", "limit", "none")[1]["dailyLimit"] is None
+    assert run("settings", "set", "memberList", "connected")[1]["memberList"] == "connected"
+    assert run("members", "hand-over", "Robert")[1]["role"] == "admin"

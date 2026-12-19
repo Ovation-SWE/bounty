@@ -327,3 +327,27 @@ def test_cli_ai_help():
     from bounty import cli
 
     assert "ai" in cli.parser().format_help()
+
+
+def test_members_have_a_daily_limit_and_the_admin_sets_it(app, keyed, anthropic):
+    from conftest import member
+    bob = member(app, keyed, "bob")
+    assert bob.patch("/api/ai", json={"dailyLimit": 5}).status_code == 403
+    s = keyed.patch("/api/ai", json={"dailyLimit": 2}).json()
+    assert s["dailyLimit"] == 2 and s["limited"] is False  # the admin isn't limited
+    assert bob.get("/api/ai").json()["limited"] is True
+    for _ in range(2):
+        assert bob.post("/api/ai/assist", json={"text": "call mom"}).status_code == 200
+    assert bob.post("/api/ai/assist", json={"text": "call mom", "preview": True}).status_code == 200  # previews are free
+    r = bob.post("/api/ai/assist", json={"text": "call mom"})
+    assert r.status_code == 429 and "2 AI requests" in r.json()["detail"]
+    assert len(anthropic.calls) == 2 and bob.get("/api/ai").json()["usedToday"] == 2
+    for _ in range(3):
+        assert keyed.post("/api/ai/assist", json={"text": "call mom"}).status_code == 200
+    assert keyed.patch("/api/ai", json={"dailyLimit": 0}).status_code == 400
+    assert keyed.patch("/api/ai", json={"dailyLimit": None}).json()["dailyLimit"] is None
+    assert bob.post("/api/ai/assist", json={"text": "call mom"}).status_code == 200
+
+
+def test_the_default_daily_limit(owner):
+    assert owner.get("/api/ai").json()["dailyLimit"] == ai.DEFAULT_DAILY_LIMIT

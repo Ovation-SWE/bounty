@@ -30,7 +30,7 @@ CLI = {
     "/api/invites": "invites add", "/api/invites/{invite_id}": "invites revoke",
     "/api/labels": "labels add", "/api/labels/{label_id}": "labels edit",
     "/api/ledger": "history", "/api/ledger/adjust": "adjust", "/api/wallet": "balance",
-    "/api/login": "login", "/api/logout": "logout", "/api/setup": "setup", "/api/me": "login",
+    "/api/login": "login", "/api/logout": "logout", "/api/setup": "setup", "/api/me": "account rename",
     "/api/signup": "signup", "/api/join-links": "join add", "/api/join-links/{link_id}": "join revoke",
     "/api/members": "members ls", "/api/members/{user_id}": "members rm",
     "/api/users": "members ls", "/api/users/{user_id}": "members rm",  # older names for /api/members
@@ -66,6 +66,17 @@ CLI = {
     "/api/work": "work", "/api/ai/first-step": "ai first-step",
     "/api/avoidance": "avoidance ls", "/api/avoidance/{task_id}/dismiss": "avoidance hide",
     "/api/tasks/{task_id}/stuck": "stuck on", "/api/stuck": "stuck ls", "/api/stuck/{stuck_id}/resolve": "stuck resolve",
+    "/api/password": "password change", "/api/password/reset-links": "password link",
+    "/api/password/reset": "password reset", "/api/password/reset/{token}": "password reset",
+    "/api/sessions": "sessions ls", "/api/sessions/{session_id}": "sessions end",
+    "/api/sessions/end-others": "sessions end-others",
+    "/api/account/close": "account close", "/api/account": "account delete",
+    "/api/members/{user_id}/close": "members close", "/api/members/{user_id}/reopen": "members reopen",
+    "/api/admin/hand-over": "members hand-over",
+    "/api/partner/requests/{member}/accept": "partner accept", "/api/partner/requests/{member}/decline": "partner decline",
+    "/api/partner/of/{member}": "partner leave",
+    "/api/blocks": "blocks add", "/api/blocks/{member}": "blocks rm",
+    "/api/backups/mine": "backup mine", "/api/backups/{name}/export": "backup restore",
 }
 
 NOT_CLI = {
@@ -78,6 +89,9 @@ NOT_CLI = {
     "/api/push/unsubscribe": "web push",
     "/api/reminders/{reminder_id}/fired": "only the Android app knows when a place reminder fires",
     "/api/active": "the web app says it was opened; every CLI write already counts as being active",
+    "/api/device/accounts": "several accounts on one browser or app (cookies); the CLI has one login per config "
+                            "(another account: BOUNTY_TOKEN, or another XDG_CONFIG_HOME)",
+    "/api/device/switch": "several accounts on one browser or app, as above",
 }
 
 

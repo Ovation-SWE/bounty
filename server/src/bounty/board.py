@@ -101,7 +101,7 @@ def list_posts(store: Store, user: dict, project_id: int | None = None) -> dict:
     else:
         rows = store.all(SELECT + " WHERE p.status = 'open' AND p.user_id != ? AND ("
                          " (p.project_id IS NULL AND (p.user_id IN (SELECT contact_id FROM contacts WHERE user_id = ?)"
-                         "   OR p.user_id = (SELECT partner_id FROM partners WHERE user_id = ?)))"
+                         "   OR p.user_id = (SELECT partner_id FROM partners WHERE user_id = ? AND accepted IS NOT NULL)))"
                          " OR p.project_id IN (SELECT id FROM projects WHERE user_id = ?"
                          "   UNION SELECT project_id FROM project_members WHERE user_id = ?))"
                          " ORDER BY p.due IS NULL, p.due, p.id", uid, uid, uid, uid, uid)
