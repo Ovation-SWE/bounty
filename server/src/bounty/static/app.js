@@ -44,30 +44,75 @@ for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
 
+// Three ways in: `setup` (the first account, the admin), `login`, and `signup` (a member's own account, when
+// the admin allows it: anyone, or whoever has a join link, #join=bty_join_...).
 let authMode = "login";
+let hello = {};
+let joinToken = null;
+let joinFrom = null;
+{
+  const m = /^#join=(bty_join_[\w-]+)/.exec(location.hash);
+  if (m) { joinToken = m[1]; history.replaceState(null, "", location.pathname + location.search); }
+}
+
+const AUTH = {
+  setup: { btn: "Create account", hint: () => "Welcome. Create the first account: you'll be the admin, and others can join later." },
+  login: { btn: "Log in", hint: () => "Log in to your Bounty." },
+  signup: { btn: "Create account", hint: () => (joinFrom ? `${joinFrom} invited you to Bounty. ` : "Welcome. ")
+    + "Pick a name and password: you'll have your own tasks and points." },
+};
+
+function setAuthMode(mode, hint) {
+  authMode = mode;
+  const fresh = mode !== "login";
+  $("#authHint").textContent = hint || AUTH[mode].hint();
+  $("#authBtn").textContent = AUTH[mode].btn;
+  $("#authForm [name=password]").autocomplete = fresh ? "new-password" : "current-password";
+  $("#authConfirm").hidden = !fresh;
+  $("#authForm [name=confirm]").required = fresh;
+  $("#authErr").textContent = "";
+  // Sign-up is offered from the login screen when anyone may join, or when this visit came with a join link.
+  const canSignUp = !hello.needsSetup && hello.signup !== "closed" && (hello.signup === "open" || joinFrom !== null);
+  const sw = $("#authSwitch");
+  sw.hidden = mode === "setup" || !canSignUp;
+  sw.textContent = mode === "signup" ? "I have an account: log in" : "New here? Create an account";
+  $("#authForm [name=name]").focus();
+}
+
 async function showAuth() {
   $("#app").hidden = true;
   $("#auth").hidden = false;
-  const hello = await fetch("/api/hello").then((r) => r.json()).catch(() => ({}));
-  authMode = hello.needsSetup ? "setup" : "login";
-  $("#authHint").textContent = hello.needsSetup
-    ? "Welcome. Create the first account: you'll be the admin, and can add other members later."
-    : "Log in to your Bounty.";
-  $("#authBtn").textContent = hello.needsSetup ? "Create account" : "Log in";
-  $("#authForm [name=password]").autocomplete = hello.needsSetup ? "new-password" : "current-password";
-  $("#authForm [name=name]").focus();
+  hello = await fetch("/api/hello").then((r) => r.json()).catch(() => ({}));
+  if (hello.needsSetup) return setAuthMode("setup");
+  if (joinToken && joinFrom === null) {
+    const got = await fetch(`/api/signup/${encodeURIComponent(joinToken)}`).then((r) => r.json()).catch(() => ({}));
+    if (got.valid) { joinFrom = got.from || ""; return setAuthMode("signup"); }
+    joinToken = null;
+    return setAuthMode("login", "That join link has been used, has expired or was turned off. Ask for a new one, or log in.");
+  }
+  setAuthMode(joinFrom !== null ? "signup" : "login");
 }
 setLoggedOutHandler(showAuth);
 setNeedsLogin(showAuth);
 
+$("#authSwitch").addEventListener("click", () => setAuthMode(authMode === "signup" ? "login" : "signup"));
+
 $("#authForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
+  if (authMode !== "login" && f.get("password") !== f.get("confirm")) {
+    $("#authErr").textContent = "The two passwords don't match.";
+    return;
+  }
+  const body = { name: f.get("name"), password: f.get("password") };
+  const path = { setup: "/api/setup", login: "/api/login", signup: "/api/signup" }[authMode];
+  if (authMode === "login") body.label = "web";
+  if (authMode === "signup") Object.assign(body, { label: "web", join: joinToken });
   try {
-    await api("POST", authMode === "setup" ? "/api/setup" : "/api/login",
-      { name: f.get("name"), password: f.get("password"), ...(authMode === "login" ? { label: "web" } : {}) });
+    await api("POST", path, body);
     $("#authErr").textContent = "";
     e.target.reset();
+    joinToken = null; joinFrom = null;
     await start();
   } catch (err) {
     $("#authErr").textContent = err.message;

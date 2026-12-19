@@ -31,6 +31,7 @@ CLI = {
     "/api/labels": "labels add", "/api/labels/{label_id}": "labels edit",
     "/api/ledger": "history", "/api/ledger/adjust": "adjust", "/api/wallet": "balance",
     "/api/login": "login", "/api/logout": "logout", "/api/setup": "setup", "/api/me": "login",
+    "/api/signup": "signup", "/api/join-links": "join add", "/api/join-links/{link_id}": "join revoke",
     "/api/members": "members ls", "/api/members/{user_id}": "members rm",
     "/api/users": "members ls", "/api/users/{user_id}": "members rm",  # older names for /api/members
     "/api/notifications": "notify ls", "/api/notifications/test": "notify test",
@@ -69,6 +70,8 @@ CLI = {
 
 NOT_CLI = {
     "/api/hello": "the server's name and version, read by clients before they log in",
+    "/api/signup/{token}": "the sign-up page checks a join link before you have an account; `bounty signup --join` "
+                           "just uses it",
     "/api/inbox/{token}": "the invite-link page, reached with a bty_inv_ token, not a member's login",
     "/api/push/key": "web push: a browser's subscription, meaningless outside one",
     "/api/push/subscribe": "web push",

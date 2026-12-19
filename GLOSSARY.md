@@ -6,6 +6,12 @@
 **Admin**
 : The first account. The admin adds and removes members and changes server-wide settings (publicUrl, ntfy server and token). Otherwise an ordinary member.
 
+**Sign-up**
+: A person creating their own member account from the login screen (`/api/signup`). The admin's `signup` setting says who may: `open` (anyone who reaches the server, the default), `invite` (only with a join link) or `closed`.
+
+**Join link**
+: A single-use link (`/#join=bty_join_...`) that lets one person sign up within 7 days. Any member can make one unless sign-up is closed. Not the same as an invite link, which lets someone offer you tasks without an account. API: `/api/join-links`.
+
 **Accountability partner** (replaced the reviewer)
 : Another member a member picks to hear about their **failures**. Each member has at most one; one person may be the partner of several members. A partner has no powers: they can't approve, reject, edit, delete or adjust anything, and they see none of the member's data except the failure feed. They can always offer the member tasks. API: `/api/partner`, `partner` and `partnerOf` in `/api/me`; CLI: `bounty partner`.
 

@@ -541,12 +541,27 @@ def _together(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX work_sessions_group ON work_sessions(group_id) WHERE group_id IS NOT NULL")
 
 
+def _join_links(conn: sqlite3.Connection) -> None:
+    """Join links: a member lets someone sign up (signup.py). Single use; only the token's sha256 is kept."""
+    conn.execute("""CREATE TABLE join_links (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        label TEXT NOT NULL DEFAULT '',
+        token_hash TEXT NOT NULL UNIQUE,
+        created TEXT NOT NULL,
+        expires TEXT NOT NULL,
+        used_by INTEGER REFERENCES users(id),
+        used TEXT,
+        revoked INTEGER NOT NULL DEFAULT 0)""")
+    conn.execute("CREATE INDEX join_links_user ON join_links(user_id)")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
                                                      _pressure_foundation, _rescue, _work_sessions, _stuck,
-                                                     _allowance, _bundles, _partners, _together]
+                                                     _allowance, _bundles, _partners, _together, _join_links]
 LATEST = len(STEPS)
 
 

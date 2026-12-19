@@ -2,6 +2,7 @@
 
 Every person is a member with their own tasks, inbox, offers, apps and wallet (the sum of their own ledger
 entries). The first account is the admin, who adds and removes members; otherwise the admin is a member too.
+Others can also sign up themselves, as the admin allows (signup.py).
 
 A member sees their own data and nobody else's. There are no reviewers and no special powers over another member.
 
@@ -200,6 +201,8 @@ def remove(store: Store, admin: dict, member_id: int) -> None:
         store.run("UPDATE posts SET status = 'withdrawn', decided_at = ? WHERE status = 'open' AND project_id IN"
                   " (SELECT id FROM projects WHERE user_id = ?)", iso(), member_id)  # their projects go with them
         store.run("DELETE FROM invites WHERE user_id = ?", member_id)
+        store.run("DELETE FROM join_links WHERE user_id = ?", member_id)
+        store.run("UPDATE join_links SET used_by = NULL WHERE used_by = ?", member_id)
         store.run("DELETE FROM changes WHERE user_id = ?", member_id)
         store.run("UPDATE pairs SET user_id = NULL WHERE user_id = ?", member_id)
         store.run("DELETE FROM users WHERE id = ?", member_id)  # partners and contacts rows cascade
