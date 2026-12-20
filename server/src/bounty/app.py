@@ -753,6 +753,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     from . import insights
     app.include_router(insights.router(store, current_user))  # /api/insights, /api/goals (goals, days off)
     app.include_router(filters.router(store, current_user))  # /api/filter(s), /api/search
+    from . import guide
+    app.include_router(guide.router(store, current_user))  # /api/guide: the in-app walk-through
     app.include_router(bulk.router(store, current_user))  # POST /api/tasks/bulk
     from . import recovery
     app.include_router(recovery.router(store, current_user))  # /api/allowance/settings, /api/tasks/{id}/replan

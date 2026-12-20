@@ -49,6 +49,7 @@ export const browse = {
       h("nav", { class: "browse", "aria-label": "More" },
         linkRow("#points", "Points and history", { ico: "points" }),
         linkRow("#activity", "Activity", { ico: "history" }),
+        linkRow("#guide", "Guide", { ico: "book", count: c.guideNew ? `${c.guideNew} new` : null }),
         linkRow("#points/apps", "Apps", { ico: "apps", count: c.pairs || null }),
         linkRow("#settings", "Settings", { ico: "gear" })));
   },

@@ -16,6 +16,8 @@ Put a bounty on each task ("Clean the kitchen: 30 points"). Check it off and the
 
 ## Features
 
+New here? The app has a walk-through: **Guide** in the sidebar (Browse on a phone, `g g`, or `bounty guide`). Each part has things to try, ticks itself off once you've done them, and **What's new** lists each new feature.
+
 **Tasks**
 - A custom point value per task, with notes, a priority (P1 to P4) and any number of labels.
 - Projects, nested up to 4 levels, with sections, colors and favorites (listed first). Archive a project once nothing in it is open; deleting one leaves its tasks with no project.

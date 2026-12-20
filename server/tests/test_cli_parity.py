@@ -76,6 +76,7 @@ CLI = {
     "/api/partner/requests/{member}/accept": "partner accept", "/api/partner/requests/{member}/decline": "partner decline",
     "/api/partner/of/{member}": "partner leave",
     "/api/blocks": "blocks add", "/api/blocks/{member}": "blocks rm",
+    "/api/guide": "guide ls", "/api/guide/progress": "guide done",
     "/api/backups/mine": "backup mine", "/api/backups/{name}/export": "backup restore",
 }
 

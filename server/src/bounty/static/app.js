@@ -34,12 +34,13 @@ import upcoming from "./views/upcoming.js";
 import insights from "./views/insights.js";
 import plan from "./views/plan.js";
 import allowance from "./views/allowance.js";
+import guide, { tourBar } from "./views/guide.js";
 import { checkComeback } from "./components/comeback.js";
 
 applyPrefs();
 initSelect();
 initDrag();
-const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, partner, board, focus, points, settings, activity, filter, query, search, insights, plan, allowance };
+const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, partner, board, focus, points, settings, activity, filter, query, search, insights, plan, allowance, guide };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
 // --- auth ---------------------------------------------------------------------------------------------
@@ -189,6 +190,7 @@ function drawChrome() {
     state.account?.partner || state.account?.partnerOf?.length ? sideLink("partner", "Partner", "people", "partnerNew") : null,
     sideLink("board", "Board", "points", "board"),
     sideLink("focus", "Focus together", "play", "focus"),
+    sideLink("guide", "Guide", "book", "guideNew"),
     state.summary?.allowance ? sideLink("allowance", "Allowance", "clock", state.summary.allowance.remainingMin) : null,
     tree.length ? h("h2", { class: "side-head label" }, "Projects") : null,
     ...tree.map(({ project: p, depth }) => {
@@ -272,6 +274,7 @@ async function render(view, name, arg, { keepScroll = false } = {}) {
   const y = keepScroll ? window.scrollY : 0;
   cleanup?.();
   cleanup = null;
+  tourBar(name); // while trying something from the guide: a way back to the part
   $("#viewTitle").textContent = view.title(arg);
   document.title = `${view.title(arg)} · Bounty`;
   const back = view.back?.(arg) || (["project", "tag", "anytime", "inbox", "all", "habits", "finished"].includes(name) ? "#browse" : null);
@@ -343,7 +346,7 @@ document.addEventListener("keydown", (e) => {
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
     if (["1", "2", "3"].includes(e.key)) { e.preventDefault(); focusPane(Number(e.key)); return; }
-    const dest = { t: "today", u: "upcoming", n: "needs", b: "browse", p: "points", s: "settings", i: "inbox", a: "all", h: "habits", f: "finished" }[e.key];
+    const dest = { t: "today", u: "upcoming", n: "needs", b: "browse", p: "points", s: "settings", i: "inbox", a: "all", h: "habits", f: "finished", g: "guide" }[e.key];
     if (dest) { e.preventDefault(); go(dest); }
     return;
   }
@@ -411,7 +414,7 @@ function focusPane(n) {
 }
 
 function showKeys() {
-  const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i / a", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox, All tasks"],
+  const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i / a", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox, All tasks"], ["g then g", "The guide: a walk-through of Bounty"],
     ["g then 1 / 2 / 3", "Focus a pane: [1] the sidebar, [2] the list, [3] the open task"],
     ["j / k", "Move between tasks"], ["e or Enter", "Open the task"], ["x", "Select the task (shift-click: a range)"],
     ["m", "Move the task or the selection to a project (also on a board)"], ["d", "Reschedule the task or the selection (also on the calendar)"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
@@ -424,6 +427,8 @@ function showKeys() {
   });
   const d = h("dialog", { class: "ask", "aria-label": "Keyboard shortcuts" }, h("form", { method: "dialog" }, h("h3", {}, "Keybindings"),
     h("dl", { class: "facts keys" }, rows.flatMap(([k, v]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, v)])),
+    h("p", { class: "small" }, "New here, or looking for something? ", h("a", { href: "#guide", onclick: () => d.close() }, "The guide"),
+      " walks through all of Bounty."),
     h("label", { class: "keys-switch" }, single, h("span", {}, "Single-key shortcuts (letters, numbers, / and ?). Esc, Enter, Delete and ⌘K always work.")),
     h("div", { class: "row end" }, h("button", { class: "primary" }, h("span", { class: "kc always", "aria-hidden": "true" }, "[esc] "), "Done"))));
   d.addEventListener("close", () => d.remove());
