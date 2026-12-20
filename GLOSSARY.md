@@ -118,6 +118,9 @@
 **Change request** (retired)
 : Edits that eased a penalty used to wait for the reviewer. Now every edit applies at once; old requests were cancelled and stay in the `changes` table.
 
+**Guide**
+: The in-app walk-through of Bounty (`guide.md`): parts, each ticked off by hand or by itself (a **check**: Bounty saw the member do it), and a dated **What's new** list. Progress is each member's own. API: `/api/guide`; CLI: `bounty guide`.
+
 **Give**
 : Offering one of your own open tasks to a member, or to anyone (a board post), from quick add (For, or `+Sam` / `+anyone` in the line), the drag dock's "Give to" row, the task pane or Assist. The task stays yours until they accept or claim it; then it leaves your list. Finishing or deleting it first takes the offer back. API: `POST /api/tasks/{id}/give`; CLI: `bounty give`.
 

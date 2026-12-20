@@ -1125,3 +1125,36 @@ label.invite { display: inline-flex; align-items: center; gap: .3rem; }
 .chip.given { border-color: var(--tui-tertiary); color: var(--tui-tertiary); }
 .proposal-side { display: flex; flex-direction: column; gap: var(--tui-gutter-xs); align-items: end; }
 .proposal-side select { max-width: 12em; }
+
+/* --- the guide (views/guide.js, lib/markdown.js) ------------------------------------------------------------------ */
+.guide-head, .guide-body { max-width: 72ch; }
+.guide-title { margin: var(--tui-gutter-xs) 0; max-width: 72ch; }
+.guide-body h2, .guide-body h3 { margin: var(--tui-gutter-md) 0 var(--tui-gutter-xs); }
+.guide-meter { height: 6px; background: var(--tui-surface-container-high); margin: var(--tui-gutter-sm) 0; max-width: 72ch; }
+.guide-meter > span { display: block; height: 100%; background: var(--tui-primary); }
+.guide-parts { list-style: none; padding: 0; margin: 0; }
+.guide-part .guide-tick { font-family: inherit; color: var(--tui-primary); }
+.guide-part.done .grow { color: var(--tui-on-surface-variant); }
+.guide-n { min-width: 2.5ch; text-align: right; color: var(--tui-on-surface-variant); }
+.guide-done { display: flex; align-items: center; gap: var(--tui-gutter-xs); margin: var(--tui-gutter-md) 0; }
+.guide-nav { flex-wrap: wrap; margin: var(--tui-gutter-md) 0; max-width: 72ch; }
+.guide-card { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tui-gutter-md); margin: 0 0 var(--tui-gutter-md); }
+.guide-card h2 { margin: 0; font-size: inherit; }
+.guide-card .grow { flex: 1 1 16rem; }
+.tag-new { color: var(--tui-primary); font-weight: 700; }
+.md-list { padding-left: 2.5ch; }
+.md-list li { margin: var(--tui-gutter-xs) 0; }
+.md-code { overflow-x: auto; padding: var(--tui-gutter-sm) var(--tui-gutter-md); background: var(--tui-surface-container);
+  border: 1px solid var(--tui-outline-variant); }
+.md-table { overflow-x: auto; }
+.md-table table { border-collapse: collapse; }
+.md-table th, .md-table td { text-align: left; vertical-align: top; padding: var(--tui-gutter-xs) var(--tui-gutter-sm);
+  border-bottom: 1px solid var(--tui-outline-variant); }
+.md-quote { border-left: 2px solid var(--tui-outline); padding: 0 var(--tui-gutter-md); margin: var(--tui-gutter-md) 0; }
+.md-try { border-left-color: var(--tui-primary); background: var(--tui-surface-container); }
+.md-try > p { margin: var(--tui-gutter-sm) 0; }
+.tour-bar { position: fixed; z-index: 7; left: var(--tui-gutter-md); right: var(--tui-gutter-md);
+  bottom: calc(var(--tabbar) + var(--tui-gutter-sm) + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: var(--tui-gutter-sm);
+  padding: var(--tui-gutter-xs) var(--tui-gutter-md); background: var(--tui-surface-container-high); border: 1px solid var(--tui-primary); }
+.tour-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 640px) { .tour-bar { bottom: calc(var(--tui-gutter-md) + 28px); left: auto; max-width: 32rem; } }

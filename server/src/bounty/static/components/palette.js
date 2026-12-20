@@ -25,6 +25,8 @@ function commands() {
     ["Insights", "chart", () => go("insights")],
     ["Plan the week", "upcoming", () => go("plan")],
     ["Finished", "check", () => go("finished")],
+    ["Guide: how to use Bounty", "book", () => go("guide"), "g g"],
+    ["What's new", "book", () => go("guide")],
     ["Activity", "history", () => go("activity")],
     ["Settings", "gear", () => go("settings"), "g s"],
     ["Give a task to someone (or anyone)", "user", () => openOffer()],

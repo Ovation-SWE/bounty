@@ -6,6 +6,7 @@ import { ask, dayDiff, fill, h, run } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { avoidanceCard } from "../components/avoidance.js";
 import { todayGoal } from "./insights.js";
+import { guideCard } from "./guide.js";
 
 export default {
   title: () => "Today",
@@ -30,6 +31,7 @@ export default {
       c.needsYou ? linkRow("#needs", c.needsYou === 1 ? "1 thing needs you" : `${c.needsYou} things need you`,
         { ico: "bell", cls: "attention" }) : null,
       focus.length ? section("This week", focus, { actions: h("a", { href: "#plan", class: "small" }, "Plan") }) : null,
+      guideCard(),
       avoidanceCard(),
       section("Overdue", overdue, { actions: moveAll, cls: "overdue" }),
       overdue.length ? h("p", { class: "muted small" }, "It happens. Open one to re-plan it, or make it smaller.") : null,

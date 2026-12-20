@@ -9,7 +9,7 @@ captures to file, and, as someone's accountability partner, their missed tasks y
 import secrets
 from datetime import UTC, datetime, time, timedelta
 
-from . import allowance, apps, board, comeback, failures, goals, ledger, tasks, work
+from . import allowance, apps, board, comeback, failures, goals, guide, ledger, tasks, work
 from .db import Store, iso, now as utcnow
 
 BOOT = secrets.token_hex(4)  # with Store.revision, tells a client the server restarted
@@ -63,10 +63,12 @@ def summary(store: Store, user: dict, when: datetime | None = None, member: int 
             "inbox": inbox, "offers": offers, "offersSent": sent, "pairs": pairs,
             "stuck": stuck, "partnerNew": partner_new, "partnerRequests": asks, "needsYou": needs_you,
             "board": board.open_count(store, me), "focus": sum(1 for g in work.groups(store, user)["groups"] if not g["joined"]),
+            "guideNew": guide.unseen(store, me),  # What's new lines in the guide you haven't seen
         },
         "day": {"start": today, "end": tomorrow},
         "goal": goals.today(store, uid, when),  # {daily, doneToday, weekly, doneWeek, dayOff}
         "weekFocus": comeback.focus(store, uid, when),  # this week's picks (up to three task ids), or null
         "work": work.current(store, uid),  # the running work session, or null
         "allowance": allowance.summary(store, uid),  # {remainingMin, load, band} with the allowance on, else null
+        "guide": guide.card(store, me),  # the "take the tour" card on Today, or null once finished or put away
     }

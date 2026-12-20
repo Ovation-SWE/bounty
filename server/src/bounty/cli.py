@@ -1551,6 +1551,8 @@ def parser() -> argparse.ArgumentParser:
     add_together_commands(cmd, actions)
     from .recovery_cli import add_recovery_commands  # replan, recovery settings, and the rest of pressure and recovery
     add_recovery_commands(cmd, actions)
+    from .guide_cli import add_guide_commands  # guide: the walk-through
+    add_guide_commands(cmd, actions)
     return p
 
 
