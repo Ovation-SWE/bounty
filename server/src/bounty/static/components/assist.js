@@ -1,6 +1,8 @@
 // AI Assist and Filter Assist (only reachable when AI is on).
 //   Assist: free text -> proposed one-line tasks, shown as checkable cards. Accepting sends each line through
-//           the normal capture path, so a line with points becomes a task and the rest wait in the inbox.
+//           the normal capture path, so a line with points becomes a task and the rest wait in the inbox. A line
+//           with "+Sam" or "+anyone" (Assist proposes them when you say who it's for; the For menu sets them)
+//           becomes your task and is given away: an offer to Sam, or up for grabs (give.py).
 //   Filter: English -> a task query; the matching tasks are shown in a list.
 
 import { aiCall } from "../lib/ai.js";
@@ -8,6 +10,7 @@ import { captureMany } from "../lib/capture.js";
 import { link } from "../lib/router.js";
 import { fill, fmtPts, fmtWhen, h, icon, repeatText, run, showModal } from "../lib/ui.js";
 import { openDetail } from "./detail.js";
+import { givable } from "../lib/people.js";
 
 function sheet(label, ...kids) {
   const d = h("dialog", { class: "sheet quick", "aria-label": label }, h("form", { method: "dialog", class: "quick-form" }, ...kids));
@@ -24,7 +27,10 @@ function chips(p) {
   const r = p.parsed;
   const c = (label, cls = "") => h("span", { class: `chip static ${cls}` }, label);
   return h("div", { class: "chips" },
-    p.becomes === "task" ? null : c("inbox: set points later", "dashed"),
+    p.becomes === "offer" ? c(`→ ${r.toName}: an offer`, "given")
+      : p.becomes === "post" ? c("→ anyone: up for grabs", "given")
+      : r.to && r.toError ? c(`not given: ${r.toError}`, "dashed")
+      : p.becomes === "inbox" ? c("inbox: set points later", "dashed") : null,
     r.due ? c(`Due ${fmtWhen(r.due)}`) : null,
     r.scheduledAt ? c(`▸ Planned ${fmtWhen(r.scheduledAt)}`) : null,
     r.effort ? c(`~${r.effort % 60 ? `${r.effort} min` : `${r.effort / 60}h`}`) : null,
@@ -43,10 +49,21 @@ export function withPoints(line, v) {
   return v > 0 ? `${rest} ${v}p` : rest;
 }
 
+// A "+name" token in a line, as quick.py reads it.
+const TO_TOKEN = /(?<!\S)\+[A-Za-z][\w.-]*(?!\S)/g;
+
+/** The line given to `who` (a name, "anyone", or "" for yourself). A name is one word: a first name will do. */
+export function withTo(line, who) {
+  const rest = line.replace(TO_TOKEN, " ").replace(/\s+/g, " ").trim();
+  const word = String(who || "").trim().split(/\s+/)[0].replace(/[^\w.-]/g, "");
+  return word ? `${rest} +${word}` : rest;
+}
+
 /** Turn free text into proposals and let the person pick which to add, adjusting each one's points. */
 export async function runAssist(text) {
   const r = await aiCall("/api/ai/assist", { text });
   if (!r) return;
+  const people = await givable();
   const boxes = [];
   const list = h("ul", { class: "plain proposals" }, ...r.proposals.map((p, i) => {
     const box = h("input", { type: "checkbox", checked: true, id: `prop-${i}`, "aria-label": p.parsed.title });
@@ -55,20 +72,29 @@ export async function runAssist(text) {
     const shown = h("div", { class: "muted small proposal-line" }, p.line);
     const pts = h("input", { type: "number", min: "0", step: "any", inputmode: "decimal", value: p.parsed.points ?? "",
       placeholder: "inbox", "aria-label": `Points for ${p.parsed.title}` });
-    pts.addEventListener("input", () => {
-      item.line = withPoints(p.line, Number(pts.value));
+    const cur = p.parsed.to ? (p.parsed.toId == null ? (p.parsed.toError ? "" : "anyone") : p.parsed.toName) : "";
+    const forSel = h("select", { "aria-label": `For: ${p.parsed.title}` },
+      h("option", { value: "" }, "For me"), h("option", { value: "anyone" }, "For anyone"),
+      ...people.map((m) => h("option", { value: m.name }, `For ${m.name}`)));
+    forSel.value = [...forSel.options].some((o) => o.value === cur) ? cur : "";
+    const redo = () => {
+      item.line = withTo(withPoints(p.line, Number(pts.value)), forSel.value);
       shown.textContent = item.line;
-    });
+    };
+    pts.addEventListener("input", redo);
+    forSel.addEventListener("change", redo);
     return h("li", { class: "proposal card" }, box,
       h("label", { for: `prop-${i}`, class: "grow" }, h("strong", {}, p.parsed.title), shown, chips(p)),
-      h("label", { class: "proposal-pts" }, pts, h("span", { class: "muted small" }, "pts")));
+      h("div", { class: "proposal-side" }, h("label", { class: "proposal-pts" }, pts, h("span", { class: "muted small" }, "pts")),
+        people.length || p.parsed.to ? forSel : null));
   }));
   const addBtn = h("button", { class: "primary", value: "add" });
   const count = () => { const n = boxes.filter(([b]) => b.checked).length; addBtn.textContent = n === 1 ? "Add 1" : `Add ${n}`; addBtn.disabled = !n; };
   list.addEventListener("change", count);
   count();
   const d = sheet("Proposed tasks", head("Proposed tasks", () => d.close()),
-    r.proposals.length ? h("p", { class: "muted small" }, "Uncheck what you don't want, and change any points. Lines without points wait in your inbox.")
+    r.proposals.length ? h("p", { class: "muted small" }, "Uncheck what you don't want, and change any points or who it's for. Lines without points wait in your inbox;"
+      + " a task for someone is offered to them (for anyone: up for grabs) and stays yours until they take it.")
       : h("p", { class: "empty" }, "No tasks found in that."),
     list,
     r.note ? h("p", { class: "muted small" }, r.note) : null,

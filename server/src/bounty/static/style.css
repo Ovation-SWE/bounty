@@ -1109,3 +1109,19 @@ label.invite { display: inline-flex; align-items: center; gap: .3rem; }
   .task .body { min-height: var(--tap); }
   .prio-btn, .task .pts-btn { min-height: var(--tap); min-width: 36px; }
 }
+
+/* Giving tasks away (lib/people.js): quick add's For pill, the dock's Give to row, a given task's row, multi-claim posts */
+.qa-pill.give { border-color: var(--tui-tertiary); color: var(--tui-tertiary); font-weight: 700; }
+.qa-pill.give .qa-pill-x, .qa-pill.bad .qa-pill-x { color: inherit; }
+.qa-pill.bad { border-color: var(--tui-error); color: var(--tui-error); text-decoration: line-through; }
+.dock-row.give { align-items: center; }
+.dock-row.give .dock-cap { flex: 0 0 auto; font-size: var(--tui-label-sm); color: var(--tui-on-surface-variant); text-transform: uppercase; padding-right: var(--tui-gutter-xs); }
+.dock-row.give .dock-pad { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.dock-row.give .dock-pad span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-pad.anyone .ico { color: var(--tui-tertiary); }
+.task .meta .given { color: var(--tui-tertiary); }
+.post-claims { color: var(--tui-on-surface-variant); }
+.post-slots { display: flex; flex-wrap: wrap; gap: var(--tui-gutter-sm); align-items: end; }
+.chip.given { border-color: var(--tui-tertiary); color: var(--tui-tertiary); }
+.proposal-side { display: flex; flex-direction: column; gap: var(--tui-gutter-xs); align-items: end; }
+.proposal-side select { max-width: 12em; }

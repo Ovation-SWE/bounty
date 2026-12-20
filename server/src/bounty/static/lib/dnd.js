@@ -1,6 +1,6 @@
 // Drag and drop, with a mouse, a pen or a finger. Pick up a task row or a calendar chip and it shrinks into a ball
 // that follows the pointer, and the dock (components/dock.js) opens with targets for the date, the time (an analog
-// clock), priority, project, finish, open and delete. Besides the dock, a ball can go onto:
+// clock), priority, project, give (to a person or anyone), finish, open and delete. Besides the dock, a ball can go onto:
 //
 //   another task, across its middle             it becomes that task's sub-task
 //   section:<projectId>:<sectionId or 0>        into that project and section, at the place it's dropped (reorders)
@@ -19,6 +19,7 @@ import { openDetail } from "../components/detail.js";
 import { upload } from "../components/taskExtras.js";
 import { complete, save } from "./actions.js";
 import { post } from "./api.js";
+import { giveTask } from "./people.js";
 import { changed, state } from "./store.js";
 import { actions as bulkActions, bulk, clearSelection, isSelected, pressSelect, selectedIds } from "./select.js";
 import { fmtPts, h, toast } from "./ui.js";
@@ -282,6 +283,7 @@ async function drop(d, field) {
     case "priority": return bulk("priority", ids, { priority: Number(hit.value) });
     case "project": return bulk("move", ids, { projectId: Number(hit.value) || null });
     case "field": case "pnav": return null;
+    case "give": return give(tasks, hit.value === "anyone" ? "anyone" : Number(hit.value));
     case "day":
       if (hit.value === "none") return setDates(tasks, field, () => null);
       return setDates(tasks, field, (t) => dayFor(t, hit.value));
@@ -307,6 +309,19 @@ async function setDates(tasks, field, at) {
   const first = tasks.length === 1 ? at(tasks[0]) : null;
   toast(tasks.length > 1 ? `${tasks.length} tasks changed` : first ? `${what}: ${first.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : `${what} cleared`);
   if (tasks.length > 1) clearSelection();
+}
+
+/** Give each task to `to` (a member's id or "anyone"). Each stays yours until it's accepted or claimed. */
+async function give(tasks, to) {
+  let done = 0;
+  const failed = [];
+  for (const t of tasks) {
+    try { await giveTask(t, to, { quiet: tasks.length > 1 }); done++; } catch (err) { failed.push(`${t.title}: ${err.message}`); }
+  }
+  if (tasks.length > 1) toast(`${done} of ${tasks.length} given` + (failed.length ? `. Not given: ${failed.join("; ")}` : ""));
+  else if (failed.length) toast(failed[0]);
+  if (tasks.length > 1) clearSelection();
+  await changed();
 }
 
 /** Put each task under `parentId`. The server refuses a loop or a tree too deep, and says why. */

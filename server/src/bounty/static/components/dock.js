@@ -6,11 +6,13 @@
 //   Deadline | Plan for            which date the days and the clock set (hover a moment to switch)
 //   the next 8 days · No date      a day. Hover a moment and it sticks, then carry on to the clock for a time
 //   the clock                      a time on that day: the angle is the time, inner ring AM, outer ring PM
+//   Give to: Anyone · Sam · …      give it away: an offer to a person, or up for grabs (lib/people.js)
 //   ‹ Inbox · projects ›           move it: a carousel of pages; hold the ball on ‹ or › to turn them
 //
 // dnd.js moves the ball and asks targetAt(x, y) what is under it; this module only draws and answers.
 
 import { projectTree, state } from "../lib/store.js";
+import { canGive, givable, givableNow } from "../lib/people.js";
 import { dayKey, fmtTime, h, icon } from "../lib/ui.js";
 import { PRIORITY_NAMES, atTime, clockFace, onDay, timeAt } from "./pickers.js";
 
@@ -40,10 +42,23 @@ export function openDock(tasks, y) {
       h("span", { class: "dw" }, top), h("span", { class: "dn" }, num))),
     pad("day", "none", "No date", { cls: "ghosty day" })),
     h("div", { class: "dock-clock", dataset: { dock: "clock:" } }, face),
+    giveRow(tasks, pad),
     projectCarousel(pad));
   document.body.append(dock);
   requestAnimationFrame(() => dock?.classList.add("in"));
   return dock;
+}
+
+/** Right under the clock: who to give the task(s) to. Only when every dragged task can be given. */
+function giveRow(tasks, pad) {
+  if (!tasks.length || !tasks.every(canGive)) return null;
+  const row = h("div", { class: "dock-row give" });
+  const draw = (people) => row.replaceChildren(h("span", { class: "dock-cap" }, "Give to"),
+    pad("give", "anyone", "Anyone", { ico: "points", cls: "anyone" }),
+    ...people.map((p) => pad("give", p.id, p.name, { ico: "user" })));
+  draw(givableNow());
+  givable().then((ps) => { if (dock && row.isConnected) draw(ps); });
+  return row;
 }
 
 /** Today and the next seven days (so the weekend and next week are always there): [key, word, day number]. */
@@ -127,6 +142,8 @@ export function targetAt(x, y, task) {
     day: raw === "none" ? (dockState.field === "due" ? "No deadline" : "Not planned") : dayLabel(raw),
     pnav: carousel?.pages > 1 ? `More projects (${carousel.page + 1} of ${carousel.pages}): hold here` : "That's all the projects",
     project: raw === "0" ? "Move to Inbox" : `Move to ${state.structure.projects.find((p) => p.id === Number(raw))?.name || "project"}`,
+    give: raw === "anyone" ? "Put it up for grabs: the first to claim it gets it"
+      : `Offer it to ${givableNow().find((p) => String(p.id) === raw)?.name || "them"}: they accept or not`,
   }[kind];
   return { kind, value: raw, el, label };
 }

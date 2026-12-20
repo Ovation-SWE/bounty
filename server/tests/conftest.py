@@ -8,6 +8,17 @@ from bounty.app import create_app
 notify.BACKGROUND = False
 
 
+@pytest.fixture(autouse=True)
+def no_week_prompt(request, monkeypatch):
+    """The scheduler's "plan the week" prompt (comeback.week_prompt) fires at the real time: on the review day after
+    6pm and on the 1st of the month. Tests that tick the scheduler and count what was sent would fail then, so it's
+    off here; test_comeback.py tests the prompt itself."""
+    if request.module.__name__.endswith("test_comeback"):
+        return
+    from bounty import comeback
+    monkeypatch.setattr(comeback, "week_prompt", lambda store, when=None: 0)
+
+
 @pytest.fixture
 def ntfy_log(monkeypatch):
     sent = []

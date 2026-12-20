@@ -1,5 +1,5 @@
 // Bounty service worker: offline app shell and push notifications. The API is never cached.
-const CACHE = "bounty-v23";
+const CACHE = "bounty-v24";
 // The app shell, precached so a repeat visit (or no network) starts instantly. Keep in step with the modules.
 const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capture-queue.js", "/style.css", "/icon.svg",
   "/manifest.webmanifest", "/fonts/jetbrains-mono.woff2",
@@ -13,7 +13,7 @@ const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capt
   "/components/reminders.js",
   "/views/insights.js",
   "/components/layouts.js", "/lib/dnd.js", "/lib/select.js", "/views/filter.js",
-  "/components/pickers.js", "/components/dock.js",
+  "/components/pickers.js", "/components/dock.js", "/lib/people.js",
   "/components/replan.js", "/components/comeback.js", "/components/work.js", "/components/avoidance.js",
   "/views/plan.js", "/views/allowance.js", "/components/bundles.js",
   "/lib/theme.js", "/views/themes.js"];

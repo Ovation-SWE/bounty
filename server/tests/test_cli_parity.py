@@ -49,7 +49,7 @@ CLI = {
     "/api/projects/{project_id}/shared": "share show", "/api/projects/{project_id}/members": "share add",
     "/api/projects/{project_id}/members/{member}": "share rm",
     "/api/board": "board post", "/api/board/{post_id}/claim": "board claim",
-    "/api/board/{post_id}/withdraw": "board withdraw",
+    "/api/board/{post_id}/withdraw": "board withdraw", "/api/tasks/{task_id}/give": "give",
     "/api/focus": "focus ls", "/api/focus/{group_id}/join": "focus join",
     "/api/sections": "sections add", "/api/sections/{section_id}": "sections edit",
     "/api/settings": "settings set", "/api/streaks": "streaks", "/api/summary": "summary",

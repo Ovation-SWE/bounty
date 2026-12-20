@@ -586,13 +586,37 @@ def _accounts(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX blocks_blocked ON blocks(blocked_id)")
 
 
+def _give(conn: sqlite3.Connection) -> None:
+    """Giving a task you already have (give.py): an offer or a board post made from it remembers the task, which
+    leaves your list once it is accepted or claimed."""
+    for table in ("offers", "posts"):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN source_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL")
+        conn.execute(f"CREATE INDEX {table}_source ON {table}(source_task_id) WHERE source_task_id IS NOT NULL")
+
+
+def _multi_claim(conn: sqlite3.Connection) -> None:
+    """Bounties more than one person can claim, or one person more than once (board.py): `slots` claims in all
+    (0: no limit), `per_person` each (0: no limit). Every claim is a row of `post_claims`; the old single claims too."""
+    conn.execute("ALTER TABLE posts ADD COLUMN slots INTEGER NOT NULL DEFAULT 1")
+    conn.execute("ALTER TABLE posts ADD COLUMN per_person INTEGER NOT NULL DEFAULT 1")
+    conn.execute("""CREATE TABLE post_claims (
+        id INTEGER PRIMARY KEY,
+        post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+        created TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX post_claims_post ON post_claims(post_id, user_id)")
+    conn.execute("INSERT INTO post_claims (post_id, user_id, task_id, created) SELECT id, claimed_by, task_id,"
+                 " COALESCE(decided_at, created) FROM posts WHERE claimed_by IS NOT NULL")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
                                                      _pressure_foundation, _rescue, _work_sessions, _stuck,
                                                      _allowance, _bundles, _partners, _together, _join_links,
-                                                     _accounts]
+                                                     _accounts, _give, _multi_claim]
 LATEST = len(STEPS)
 
 

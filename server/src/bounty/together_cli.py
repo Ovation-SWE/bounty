@@ -1,4 +1,4 @@
-"""`bounty share`, `bounty board`, `bounty focus` and `bounty postponed`: working with other members (sharing.py,
+"""`bounty share`, `bounty board`, `bounty give`, `bounty focus` and `bounty postponed`: working with other members (sharing.py,
 board.py, work.py, failures.py). `bounty start --together`, `bounty offers send --shared` and `bounty templates share`
 are with their commands."""
 
@@ -80,6 +80,12 @@ def fmt_post(p: dict) -> str:
     if p["project"]:
         bits.append(f"in {p['project']}")
     bits.append(f"from {p['from']}")
+    slots, per = p.get("slots", 1), p.get("perPerson", 1)
+    if (slots, per) != (1, 1):
+        bits.append((f"{p['claimCount']}/{slots} claimed" if slots else f"claimed {p['claimCount']}x")
+                    + (", as often as you like" if not per else f", up to {per} each" if per > 1 else ""))
+    if p.get("why"):
+        bits.append(f"({p['why']})")
     if p["status"] != "open":
         bits.append(p["status"] + (f" by {p['claimer']}" if p["claimer"] else ""))
     return "  ".join(bits)
@@ -106,6 +112,10 @@ def cmd_board_post(args):
         body["notes"] = args.notes
     if args.project:
         body["projectId"] = find_shared(a, args.project)["id"]
+    if args.slots is not None:
+        body["slots"] = args.slots
+    if args.per_person is not None:
+        body["perPerson"] = args.per_person
     p = a("POST", "/api/board", json=body)
     out(args, p, f"Posted: {fmt_post(p)}")
 
@@ -125,6 +135,18 @@ def cmd_board_claim(args):
 def cmd_board_withdraw(args):
     p = api(args)("POST", f"/api/board/{args.id}/withdraw")
     out(args, p, f"Withdrawn: {p['title']}")
+
+
+# --- give --------------------------------------------------------------------------------------------------
+
+def cmd_give(args):
+    body: dict = {"to": args.to, "idem_key": args.idem_key or str(uuid.uuid4())}
+    if args.penalty is not None:
+        body["penalty"] = args.penalty
+    r = api(args)("POST", f"/api/tasks/{args.id}/give", json=body)
+    text = (f"Up for grabs: {fmt_post(r['post'])}" if "post" in r
+            else f"Offered to {r['task']['given']['to']}: {r['offer']['title']}")
+    out(args, r, text + ". It stays on your list until it's taken.")
 
 
 # --- focus ---------------------------------------------------------------------------------------------------
@@ -176,6 +198,8 @@ def add_together_commands(cmd, actions) -> None:
     a.add_argument("--due")
     a.add_argument("--notes")
     a.add_argument("--project", help="a shared project: only its members see it")
+    a.add_argument("--slots", type=int, help="how many claims in all (default 1; 0: no limit)")
+    a.add_argument("--per-person", type=int, help="how many times one member may claim it (default 1; 0: no limit)")
     a.add_argument("--idem-key", help="makes a retried post count once")
     a = act("claim", cmd_board_claim, "claim a post: it becomes your task")
     a.add_argument("id", type=int)
@@ -183,6 +207,13 @@ def add_together_commands(cmd, actions) -> None:
     a.add_argument("--penalty", type=float, help="change the penalty")
     a.add_argument("--due", help="change the due time")
     act("withdraw", cmd_board_withdraw, "take back a post nobody has claimed").add_argument("id", type=int)
+
+    a = cmd("give", cmd_give, "give an open task of yours to a member (an offer) or to anyone (a board post);"
+            " it leaves your list once taken")
+    a.add_argument("id", type=int, help="your task")
+    a.add_argument("to", help='a member\'s name or id, or "anyone"')
+    a.add_argument("--penalty", type=float, help="a penalty if they miss it (none unless you say)")
+    a.add_argument("--idem-key", help="makes a retried give count once")
 
     act = actions(cmd("focus", None, "focus together: work alongside people you know, each on your own task"), "action")
     act("ls", cmd_focus_ls, "focus sessions you could join now")
