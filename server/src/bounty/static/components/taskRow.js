@@ -27,6 +27,7 @@ export function taskRow(t, { when = "full", fold = null, project = true } = {}) 
     project && t.project ? h("span", { class: "proj" }, sr("project "), t.project) : null,
     ...t.tags.map((x) => h("span", { class: "tag" }, `#${x}`)),
     t.offeredBy ? h("span", {}, `from ${t.offeredBy}`) : null,
+    t.given ? h("span", { class: "given" }, t.given.to === "anyone" ? "up for grabs" : `offered to ${t.given.to}`) : null,
     t.firstStep && t.status === "open" ? h("span", { class: "step" }, sr("first step "), `Next: ${t.firstStep}`) : null,
     t.status === "rejected" ? h("span", { class: "status rejected" }, "rejected") : null);
 

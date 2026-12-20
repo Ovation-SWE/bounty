@@ -765,6 +765,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     from . import board, sharing
     app.include_router(sharing.router(store, current_user))  # shared projects: /api/projects/{id}/shared, /members
     app.include_router(board.router(store, current_user))  # the bounty board: /api/board
+    from . import give
+    app.include_router(give.router(store, current_user))  # POST /api/tasks/{id}/give: an offer or post from a task
     app.include_router(allowance.router(store, current_user, current_app))  # /api/allowance, /api/pause, /api/v1/allowance, /api/v1/usage
 
     if STATIC.is_dir():

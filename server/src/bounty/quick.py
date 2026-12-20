@@ -21,6 +21,8 @@ Plain rules, no guessing. A word is taken only when it matches one of these exac
     ~45m  ~1h  ~1.5h      effort: how long the work takes (minutes or hours)
     d1 .. d5              dread: how much you dread it (1 fine, 5 dreading it)
     > open the doc        everything after a lone ">" is the smallest first step
+    +Sam  +anyone         who it's for: an offer to that member, or a board post anyone allowed may claim (the
+                          name is resolved by the caller: `to`; +30m stays a time, a name starts with a letter)
     plan:sat  plan:2027-01-05@2pm   planned for (when you mean to do it; costs nothing, unlike the due time):
                           a day (today, tomorrow, a weekday: the next one, 2027-01-05, 1/5), optionally @ a time
                           (default 9am); also plan:tomorrow@18:30
@@ -61,6 +63,7 @@ T24 = re.compile(r"^(\d{1,2}):(\d{2})$")
 ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 M_D = re.compile(r"^(\d{1,2})/(\d{1,2})$")
 REL = re.compile(r"^\+(\d+)([mhd])$")
+TO = re.compile(r"^\+([A-Za-z][\w.-]*)$")
 RULE = re.compile(r"^(?:every|weekly|monthly):\S+$")
 EVERY_N = re.compile(r"^(\d{1,3})$")
 EFFORT = re.compile(r"^~(\d+(?:\.\d+)?)(m|min|h)$")
@@ -141,7 +144,7 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
     low = [t.lower().rstrip(",") for t in toks]
     used = [False] * len(toks)
     out = {"points": None, "penalty": None, "tags": [], "project": None, "section": None, "priority": None,
-           "effort": None, "dread": None, "firstStep": first_step, "scheduledAt": None}
+           "effort": None, "dread": None, "firstStep": first_step, "scheduledAt": None, "to": None}
     clock = date = rel = None
     weekdays: list[int] = []
     rule: str | None = None
@@ -321,6 +324,9 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
                 pass
         elif m := REL.match(t):
             rel = timedelta(**{{"m": "minutes", "h": "hours", "d": "days"}[m[2]]: int(m[1])})
+            take(i)
+        elif (m := TO.match(toks[i].rstrip(",;"))) and out["to"] is None:
+            out["to"] = m[1].rstrip(".")
             take(i)
         elif t == "today" or t == "tomorrow":
             date = local_now.date() + timedelta(days=t == "tomorrow")

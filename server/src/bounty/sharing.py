@@ -168,7 +168,7 @@ def view(store: Store, user: dict, project_id: int) -> dict:
         if r["id"] in hidden and r["user_id"] != user["id"]:
             continue
         out.append({**tasks.to_dict(r), "member": r["member"], "mine": r["user_id"] == user["id"]})
-    posts = [board.to_dict(r) for r in store.all(board.SELECT + " WHERE p.project_id = ? AND p.status = 'open'"
+    posts = [board.for_viewer(store, user["id"], r) for r in store.all(board.SELECT + " WHERE p.project_id = ? AND p.status = 'open'"
                                                  " ORDER BY p.due IS NULL, p.due, p.id", project_id)]
     waiting = [{**offers.to_dict(r), "toName": members.name_of(store, r["user_id"])} for r in store.all(
         "SELECT * FROM offers WHERE project_id = ? AND status = 'pending' ORDER BY id", project_id)]

@@ -27,7 +27,7 @@ function commands() {
     ["Finished", "check", () => go("finished")],
     ["Activity", "history", () => go("activity")],
     ["Settings", "gear", () => go("settings"), "g s"],
-    ["Offer a task to a member", "plus", () => openOffer()],
+    ["Give a task to someone (or anyone)", "user", () => openOffer()],
   ];
   c.splice(2, 0, ["Inbox", "inbox", () => go("inbox"), "g i"]);
   if (state.summary?.allowance) c.push(["Allowance", "clock", () => go("allowance")]);

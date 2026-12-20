@@ -51,11 +51,33 @@ def to_dict(r) -> dict:
         "durationMin": r["duration_min"], "position": r["position"],
         "effort": r["effort_min"], "dread": r["dread"], "cue": r["cue"], "firstStep": r["first_step"],
         "workedMin": r["worked_min"],
+        **({"given": given_dict(r["given"])} if "given" in r.keys() else {}),
     }
 
 
+# Who an open task was given to and hasn't taken it yet (give.py): "offer:<id>:<name>", "post:<id>" or NULL.
+GIVEN_SQL = ("COALESCE((SELECT 'offer:' || o.id || ':' || u.name FROM offers o JOIN users u ON u.id = o.user_id"
+             " WHERE o.source_task_id = tasks.id AND o.status = 'pending' LIMIT 1),"
+             " (SELECT 'post:' || p.id FROM posts p WHERE p.source_task_id = tasks.id AND p.status = 'open' LIMIT 1))"
+             " AS given")
+
+
+def given_dict(raw: str | None) -> dict | None:
+    """{kind: "offer" | "post", id, to: their name, or "anyone" for a board post} from GIVEN_SQL's column."""
+    if not raw:
+        return None
+    kind, rest = raw.split(":", 1)
+    if kind == "post":
+        return {"kind": "post", "id": int(rest), "to": "anyone"}
+    oid, name = rest.split(":", 1)
+    return {"kind": "offer", "id": int(oid), "to": name}
+
+
 def get(store: Store, task_id: int) -> dict:
-    return to_dict(_row(store, task_id))
+    r = store.one(f"SELECT *, {GIVEN_SQL} FROM tasks WHERE id = ?", task_id)
+    if not r:
+        raise TaskError(f"No task #{task_id}.", 404)
+    return to_dict(r)
 
 
 def _row(store: Store, task_id: int):
@@ -83,7 +105,7 @@ def list_tasks(store: Store, user_id: int, status: str | None = None, project: s
                project_id: int | None = None, section_id: int | None = None, parent_id: int | None = None,
                priority: int | None = None, sort: str | None = None) -> list[dict]:
     """`project_id` 0 means no project. `sort`: due (default), position (by hand) or priority."""
-    sql, args = "SELECT * FROM tasks WHERE user_id = ?", [user_id]
+    sql, args = f"SELECT *, {GIVEN_SQL} FROM tasks WHERE user_id = ?", [user_id]
     if status == "active":
         sql += " AND status IN ('open', 'done')"
     elif status:
@@ -424,6 +446,11 @@ def delete(store: Store, task_id: int) -> None:
     r = _row(store, task_id)
     with store.tx():
         store.run("UPDATE tasks SET parent_id = ? WHERE parent_id = ?", r["parent_id"], task_id)
+        # an offer or a board post made from it (give.py) goes with it
+        store.run("UPDATE offers SET status = 'withdrawn', decided_at = ? WHERE source_task_id = ? AND status = 'pending'",
+                  iso(), task_id)
+        store.run("UPDATE posts SET status = 'withdrawn', decided_at = ? WHERE source_task_id = ? AND status = 'open'",
+                  iso(), task_id)
         used = store.one("SELECT 1 FROM entries WHERE task_id = ?", task_id)
         if used:
             store.run("UPDATE tasks SET status = 'archived' WHERE id = ?", task_id)

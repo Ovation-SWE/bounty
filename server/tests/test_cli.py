@@ -279,3 +279,14 @@ def test_cli_accounts(run, monkeypatch, app):
     assert run("ai", "limit", "none")[1]["dailyLimit"] is None
     assert run("settings", "set", "memberList", "connected")[1]["memberList"] == "connected"
     assert run("members", "hand-over", "Robert")[1]["role"] == "admin"
+
+
+def test_cli_give_and_multi_claim_posts(run, app):
+    assert run("setup", "me")[0] == 0
+    _, t = run("add", "Fix bike", "-p", "20")
+    code, r = run("give", str(t["id"]), "anyone")
+    assert code == 0 and r["post"]["sourceTaskId"] == t["id"] and r["task"]["given"]["kind"] == "post"
+    code, p = run("board", "post", "Wash a car", "-p", "10", "--slots", "5", "--per-person", "0")
+    assert code == 0 and (p["slots"], p["perPerson"]) == (5, 0)
+    code, err = run("give", str(t["id"]), "anyone")
+    assert code != 0 and "already" in err["error"]

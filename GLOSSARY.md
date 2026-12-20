@@ -47,7 +47,7 @@
 : A project its owner shares with other members. Each of them puts their own tasks in it and sees everyone's tasks in it (title, who, due, points; never ones labelled private), but each task stays its member's, paying into their wallet, and nobody edits anyone else's. Only the owner renames, archives, deletes or shares it. Members of a shared project may offer each other tasks in it without being contacts; an unassigned task is a **board post** in it. Leaving takes your tasks out of it (you keep them). Sub-projects aren't shared with it. API: `/api/projects/{id}/shared`, `/api/projects/{id}/members`; CLI: `bounty share`.
 
 **Board post** (the bounty board)
-: A task put up for grabs: `open` → `claimed` (it's now a task on the claimer's list, given by the poster) or `withdrawn`. The first to claim it gets it, and may change the points, penalty or due time, as with an offer. Visible to the members who let the poster offer them tasks, or, in a shared project, to its members. API: `/api/board`; CLI: `bounty board`.
+: A task put up for grabs: `open` → `claimed` (it's now a task on the claimer's list, given by the poster) or `withdrawn`. The first to claim it gets it, and may change the points, penalty or due time, as with an offer. A post can also take several claims (`slots`, 0 for no limit) and let one member claim it again once they finished the last one (`perPerson`); it's `claimed` once every slot is taken. Visible to the members who let the poster offer them tasks, or, in a shared project, to its members. API: `/api/board`; CLI: `bounty board`.
 
 **Receipt**
 : The note a task's giver (an accepted offer, a claimed post) gets when it's finished: "Sam finished: Walk the dog". Good news only; misses go to the member's partner and nobody else. Not for tasks labelled private.
@@ -117,6 +117,9 @@
 
 **Change request** (retired)
 : Edits that eased a penalty used to wait for the reviewer. Now every edit applies at once; old requests were cancelled and stay in the `changes` table.
+
+**Give**
+: Offering one of your own open tasks to a member, or to anyone (a board post), from quick add (For, or `+Sam` / `+anyone` in the line), the drag dock's "Give to" row, the task pane or Assist. The task stays yours until they accept or claim it; then it leaves your list. Finishing or deleting it first takes the offer back. API: `POST /api/tasks/{id}/give`; CLI: `bounty give`.
 
 **Offer**
 : A task someone proposes to a member (assigning it). Status runs `pending` → `accepted` (a normal open task now exists on their list), `declined` or `withdrawn`.

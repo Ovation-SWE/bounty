@@ -15,6 +15,7 @@ import { bundlesEditor } from "./bundles.js";
 import { aiCall, aiOn } from "../lib/ai.js";
 import { repeatPicker } from "./repeat.js";
 import { taskExtras } from "./taskExtras.js";
+import { canGive, giveTask, givable } from "../lib/people.js";
 
 let showing = null; // {kind, id}
 let lastFocus = null;
@@ -195,6 +196,7 @@ function taskView(t, focus) {
     remindersEditor(t),
     bundlesEditor(t),
     t.offeredBy ? h("p", { class: "muted" }, `Offered by ${t.offeredBy}`) : null,
+    givePart(t),
     t.penalized ? h("p", { class: "muted" }, `The penalty of ${fmtPts(t.penalty)} was charged.`) : null,
     h("div", { class: "row detail-actions" },
       canCheck(t) ? h("button", { type: "button", class: "primary", onclick: run(async () => { await complete(t); closeDetail(); }) },
@@ -292,6 +294,32 @@ function moveButtons(t) {
 
 function fact(label, value) {
   return value ? [h("dt", {}, label), h("dd", {}, value)] : [];
+}
+
+// --- giving it away (lib/people.js, give.py) -------------------------------------------------------------
+
+/** "Offered to Sam" with Take back, or a Give button (to a person or anyone). */
+function givePart(t) {
+  if (t.given) {
+    const g = t.given, anyone = g.to === "anyone";
+    return h("div", { class: "row wrap" },
+      h("p", { class: "muted grow" }, anyone ? "Up for grabs on the board: it leaves your list when someone claims it."
+        : `Offered to ${g.to}: it leaves your list if they accept.`),
+      h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+        await post(g.kind === "post" ? `/api/board/${g.id}/withdraw` : `/api/offers/${g.id}/withdraw`);
+        toast("Taken back: it's just yours again"); closeDetail(); await changed();
+      }) }, "Take back"));
+  }
+  if (!canGive(t)) return null;
+  return h("div", { class: "row" }, h("button", { type: "button", class: "ghost small", onclick: run(async () => {
+    const people = await givable();
+    const to = await ask({ title: `Give “${t.title}”`, input: "For", ok: "Give",
+      options: [["anyone", "Anyone: put it up for grabs"], ...people.map((p) => [p.id, `${p.name} (they accept or not)`])],
+      body: "It stays on your list until they take it. A person can change the points or the penalty when they accept." });
+    if (!to) return;
+    await giveTask(t, to === "anyone" ? "anyone" : Number(to));
+    closeDetail(); await changed();
+  }) }, icon("user", "ico sm"), " Give to…"));
 }
 
 // --- offer --------------------------------------------------------------------------------------------

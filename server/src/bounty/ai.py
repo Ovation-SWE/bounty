@@ -335,7 +335,10 @@ def _assist_context(store: Store, user_id: int | None) -> str:
         bits = [f"{_pts(r['points'])}p"] + ([f"~{r['effort_min']}m"] if r["effort_min"] else []) \
             + (["repeats"] if r["rrule"] else [])
         examples.append(f"- {' '.join(r['title'].split())[:120]}: {', '.join(bits)}")
+    from . import give
+    people = give.people(store, user_id)
     return (f"{base}\n"
+            f"People you can give tasks to: {', '.join(people) or '(none)'}\n"
             f"Days off (weekdays): {', '.join(store.user_setting(user_id, 'daysOff', [])) or '(none)'}\n"
             f"Daily goal: {store.user_setting(user_id, 'goalDaily', goals.DEFAULT_DAILY)} tasks done a day\n"
             f"Overdue open tasks: {overdue}\n\n"
@@ -374,6 +377,10 @@ Syntax (a word is recognised only when it matches exactly; everything else is th
 - Effort: ~30m, ~2h, when the person says how long it takes or it's obvious.
 - Project: @Name (one, no spaces). Tags: #name (any number, no spaces).
 - Priority: p1 (highest), p2, p3; only when the person says it's urgent or important. No word means none.
+- For someone else: +Name gives the task to that person (an offer they can accept), +anyone puts it up for grabs
+  for whoever takes it first. Only when the person says someone else should do it ("ask Sam to...", "get Alex
+  to...", "anyone can..."), and only with a name from "People you can give tasks to" below (a first name is
+  enough when it's clear). Leave a task for themselves without it. A task for someone else never repeats.
 
 Rules:
 - One line per separate task. Keep the person's own words for the title, short and in sentence case.
@@ -429,8 +436,11 @@ def read_proposals(store: Store, user: dict, answer: dict) -> dict:
         if not parsed["title"]:
             skipped.append(line)
             continue
-        proposals.append({"line": line, "parsed": parsed,
-                          "becomes": "task" if parsed["points"] else "inbox"})
+        becomes = "task" if parsed["points"] else "inbox"
+        if parsed.get("to") and parsed["points"]:  # for someone else; one that can't go to them waits in the inbox
+            becomes = "inbox" if parsed.get("toError") or parsed.get("repeat") else \
+                "post" if parsed["toId"] is None else "offer"
+        proposals.append({"line": line, "parsed": parsed, "becomes": becomes})
     return {"proposals": proposals, "note": note.strip()[:500], "skipped": skipped}
 
 

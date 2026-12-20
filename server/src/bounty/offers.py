@@ -42,6 +42,7 @@ def to_dict(r) -> dict:
         "taskId": r["task_id"], "declineNote": r["decline_note"], "created": r["created"],
         "decidedAt": r["decided_at"], "fromUserId": r["from_user_id"], "toUserId": r["user_id"],
         "projectId": r["project_id"] if "project_id" in r.keys() else None,
+        "sourceTaskId": r["source_task_id"] if "source_task_id" in r.keys() else None,
     }
 
 
@@ -95,7 +96,7 @@ def invite_for(store: Store, token: str):
 # --- sending ---------------------------------------------------------------------------------------
 
 def _create(store: Store, data: dict, *, to: int, from_name: str, user_id: int | None, invite_id: int | None,
-            idem_key: str | None) -> dict:
+            idem_key: str | None, source_task_id: int | None = None) -> dict:
     data = {k: v for k, v in data.items() if k not in ("name", "idem_key", "to")}
     unknown = set(data) - set(FIELDS)
     if unknown:
@@ -123,9 +124,10 @@ def _create(store: Store, data: dict, *, to: int, from_name: str, user_id: int |
                 raise TaskError("Too many offers are waiting on this link. Try again once some are answered.", 429)
         cur = store.run(
             "INSERT INTO offers (user_id, from_name, from_user_id, invite_id, title, notes, points, penalty, project,"
-            " tags, due, idem_key, created, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " tags, due, idem_key, created, project_id, source_task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             to, from_name, user_id, invite_id, d["title"], d.get("notes", ""), d["points"], penalty,
-            d.get("project", ""), d.get("tags", "[]"), d.get("due"), idem_key[:100] if idem_key else None, iso(), pid)
+            d.get("project", ""), d.get("tags", "[]"), d.get("due"), idem_key[:100] if idem_key else None, iso(), pid,
+            source_task_id)
     offer = to_dict(_row(store, cur.lastrowid))
     pts = f"{offer['points']:g} points" + (f", -{offer['penalty']:g} if missed" if penalty else "")
     notify.send(store, to, f"Offer from {from_name}: {offer['title']}", pts, "/#offers")
@@ -142,7 +144,8 @@ def recipient(store: Store, user: dict, to) -> int:
         raise TaskError(str(e), 404) from None
 
 
-def from_member(store: Store, user: dict, data: dict) -> dict:
+def from_member(store: Store, user: dict, data: dict, source_task_id: int | None = None) -> dict:
+    """`source_task_id`: the sender's own task this offer gives away (give.py); it leaves their list on accept."""
     to = recipient(store, user, data.get("to"))
     if to == user["id"]:
         raise TaskError("Offers are for other members. Add your own with a task.", 403)
@@ -155,7 +158,7 @@ def from_member(store: Store, user: dict, data: dict) -> dict:
     if not shared and not members.may_offer(store, user["id"], to):
         raise TaskError(f"{members.name_of(store, to)} hasn't added you, so you can't offer them tasks yet.", 403)
     return _create(store, data, to=to, from_name=user["name"], user_id=user["id"], invite_id=None,
-                   idem_key=data.get("idem_key"))
+                   idem_key=data.get("idem_key"), source_task_id=source_task_id)
 
 
 def from_guest(store: Store, invite, data: dict) -> dict:
@@ -194,6 +197,14 @@ def accept(store: Store, user: dict, offer_id: int, changes: dict | None = None)
     changes = changes or {}
     if set(changes) - {"points", "penalty", "due"}:
         raise TaskError("When accepting you can only change the points, the penalty or the due time.")
+    from . import give
+    with store.tx():
+        r = _answerable(store, user, offer_id, "accepts")
+        gone = give.stale(store, r["source_task_id"])
+        if gone:  # they finished or deleted the task they were giving you: the offer is taken back
+            store.run("UPDATE offers SET status = 'withdrawn', decided_at = ? WHERE id = ?", iso(), offer_id)
+    if gone:
+        raise TaskError(f"{r['from_name']} took this back: they did it or dropped it themselves.", 409)
     with store.tx():
         r = _answerable(store, user, offer_id, "accepts")
         d = {"title": r["title"], "notes": r["notes"], "points": points(r["points"]), "project": r["project"],
@@ -207,6 +218,7 @@ def accept(store: Store, user: dict, offer_id: int, changes: dict | None = None)
         task_id = tasks.insert(store, r["user_id"], d, penalty, r["from_user_id"], offered_by=r["from_name"])
         store.run("UPDATE offers SET status = 'accepted', task_id = ?, decided_at = ? WHERE id = ?",
                   task_id, iso(), offer_id)
+        give.hand_over(store, r["source_task_id"], user["id"], user["name"])
     if r["from_user_id"]:
         notify.send(store, r["from_user_id"], f"Accepted: {r['title']}", f"It's on {user['name']}'s list now.",
                     "/#offers")

@@ -2,16 +2,20 @@
 // you type and what it understood shows as pills under it. The buttons below (Due, Plan, Points, Project,
 // Priority, Labels, Repeat) set the same things with a tap, and win over the line. Enter adds and the sheet stays
 // open for the next one. A task without points waits in the inbox until you give it some. Long text (a brain
-// dump) goes to Assist. Looking at a member you review, you get "Offer a task" here instead; any member can
-// offer another one a task (openOffer).
+// dump) goes to Assist.
+//
+// "For" gives the task away as it's made: to a member (an offer they accept or not) or to anyone (a board post,
+// first to claim it), the same as typing "+Sam" or "+anyone" in the line. It's added to your list first and then
+// given (POST /api/tasks/{id}/give), so it stays yours until they take it. openOffer(to) opens this with For set.
 
-import { get, post } from "../lib/api.js";
+import { post } from "../lib/api.js";
 import { capture } from "../lib/capture.js";
 import { changed, state } from "../lib/store.js";
 import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, showModal, toast, toLocalInput } from "../lib/ui.js";
 import { Speech, aiOn } from "../lib/ai.js";
 import { runAssist } from "./assist.js";
 import { repeatPicker } from "./repeat.js";
+import { giveTask, givable, givableNow } from "../lib/people.js";
 import { POINT_STEPS, atTime, chips as chipRow, dayPicker, toggles } from "./pickers.js";
 import { taskLine } from "./quickLine.js";
 
@@ -20,7 +24,7 @@ const LINE_MAX = 300;
 
 // The buttons under the line: [field, icon, label].
 const TOOLS = [["due", "today", "Due"], ["scheduledAt", "clock", "Plan"], ["points", "points", "Points"],
-  ["project", "folder", "Project"], ["priority", "flag", "Priority"], ["tags", "hash", "Labels"], ["repeat", "repeat", "Repeat"]];
+  ["project", "folder", "Project"], ["priority", "flag", "Priority"], ["tags", "hash", "Labels"], ["repeat", "repeat", "Repeat"], ["to", "user", "For"]];
 const DUE_TIMES = [["09:00", "9 am"], ["12:00", "Noon"], ["18:00", "6 pm"], ["23:59", "End of day"]];
 const PLAN_TIMES = [["09:00", "Morning"], ["13:00", "After lunch"], ["16:00", "Afternoon"], ["19:00", "Evening"]];
 const pad = (n) => String(n).padStart(2, "0");
@@ -29,22 +33,20 @@ const fmtEffort = (m) => (m % 60 ? `${m} min` : `${m / 60}h`);
 
 let dlg = null;
 
-export function openQuickAdd(prefill = "") {
+/** Quick add. `to`: a member's id, "anyone", or "pick" (open the For chips). */
+export function openQuickAdd(prefill = "", { to = null } = {}) {
   if (!state.me) return;
   dlg?.remove();
-  dlg = ownerDialog(prefill);
+  dlg = ownerDialog(prefill, to);
   showModal(dlg);
   dlg.querySelector("input, textarea").focus();
 }
 
-/** Offer a task to another member (to: a user id, or let them pick). */
-export function openOffer(to = null) {
-  if (!state.me) return;
-  dlg?.remove();
-  dlg = offerDialog(to);
-  showModal(dlg);
-  dlg.querySelector("input, textarea").focus();
-}
+/** Quick add, for giving a task to someone (to: a user id), or to anyone; with no `to`, pick who. */
+export const openOffer = (to = null) => openQuickAdd("", { to: to ?? "pick" });
+
+/** The "For" pill and the help line's words for where a task goes. */
+const forName = (m) => (m.to === "anyone" ? "anyone" : m.toName || m.to);
 
 function shell(title, form) {
   const d = h("dialog", { class: "sheet quick", "aria-label": title }, form);
@@ -53,7 +55,7 @@ function shell(title, form) {
   return d;
 }
 
-function ownerDialog(prefill) {
+function ownerDialog(prefill, presetTo = null) {
   // A textarea with no length limit, so a long rant can go to Assist. Enter adds, Shift+Enter starts a new line.
   const line = h("textarea", { name: "line", rows: 1, class: "qa-input", placeholder: "What do you need to do?",
     autocomplete: "off", "aria-label": "New task", "aria-describedby": "qaHelp", enterkeyhint: "done" });
@@ -113,12 +115,14 @@ function ownerDialog(prefill) {
       m.effort ? pill("effort", `~${fmtEffort(m.effort)}`) : null,
       m.penalty != null ? pill("penalty", `−${fmtPts(m.penalty)} if missed`) : null,
       m.firstStep ? pill("firstStep", `First: ${m.firstStep}`) : null,
+      m.to ? pill("to", m.to === "anyone" ? "→ Anyone" : `→ ${forName(m)}`, m.toError ? "bad" : "give", () => giveTo(null)) : null,
     ]));
     pills.hidden = !pills.childElementCount;
     help.textContent = long
       ? aiOn() ? "That's a lot for one task, so Add hands it to Assist, which splits it into tasks for you to pick."
         : "That's a lot for one task: a title keeps the first 300 characters."
       : !text ? "Type it the way you'd say it, e.g. \u201ccall mom tomorrow 6pm 10p @home\u201d, or use the buttons."
+        : m.to ? giveHelp(m)
         : (m.points ? `Adds to ${m.project || "your list"} for ${fmtPts(m.points)} pts.`
           : "No points yet, so it waits in your Inbox until you give it some.")
           + (m.due && m.scheduledAt && new Date(m.scheduledAt) > new Date(m.due) ? " It's planned for after it's due." : "");
@@ -127,13 +131,32 @@ function ownerDialog(prefill) {
     for (const [k, b] of Object.entries(toolBtns)) {
       const v = m[k];
       b.classList.toggle("set", Array.isArray(v) ? v.length > 0 : k === "priority" ? v > 0 && v < 4 : v != null && v !== "");
+      if (k === "to") b.querySelector("span").textContent = m.to ? `For ${m.to === "anyone" ? "anyone" : forName(m)}` : "For";
       b.setAttribute("aria-expanded", String(open === k));
     }
     const split = long && aiOn();
-    addLabel.textContent = split ? "Split into tasks" : !text || m.points ? "Add task" : "Add to Inbox";
+    addLabel.textContent = split ? "Split into tasks" : m.to && text && !m.toError
+      ? (m.to === "anyone" ? "Put up for grabs" : `Offer to ${forName(m)}`)
+      : !text || m.points ? "Add task" : "Add to Inbox";
     addBtn.replaceChildren(...(split ? [icon("spark"), addLabel] : [addLabel]));
     for (const b of ai) if (b.classList.contains("qa-assist")) b.hidden = split;
     grow();
+  };
+
+  /** Who it's for, from the For chips: null (you), "anyone", or {id, name}. Wins over a +name in the line. */
+  const giveTo = (p) => {
+    if (p == null) Object.assign(set, { to: null, toId: null, toName: null, toError: null });
+    else if (p === "anyone") Object.assign(set, { to: "anyone", toId: null, toName: "anyone", toError: null });
+    else Object.assign(set, { to: p.name, toId: p.id, toName: p.name, toError: null });
+    draw();
+  };
+  const giveHelp = (m) => {
+    if (m.toError) return `Can't give it: ${m.toError} Pick someone under For.`;
+    if (m.repeat) return "A repeating task can't be given: an offer is one task. Remove the repeat, or keep it yourself.";
+    if (!m.points) return "Give it points first (under Points): that's what they earn.";
+    return m.to === "anyone"
+      ? `Up for grabs for ${fmtPts(m.points)} pts: the first to claim it gets it. It's yours until then.`
+      : `Offered to ${forName(m)} for ${fmtPts(m.points)} pts: it joins their list if they accept, and stays yours until then.`;
   };
 
   // --- the panel under the buttons: one tool at a time -------------------------------------------------------
@@ -210,6 +233,17 @@ function ownerDialog(prefill) {
     },
     repeat: () => [note(merged().due ? "Repeats from its due date." : "A repeat needs a due date: set one under Due."),
       repeatPicker(merged().repeat || null, { dueOf: () => merged().due, onChange: (r) => setField("repeat", r) })],
+    to: () => {
+      const people = givableNow(), m = merged();
+      if (!people.length) givable().then((ps) => { if (ps.length && open === "to") toggle("to", true); });
+      const cur = !m.to ? "" : m.to === "anyone" ? "anyone" : String(m.toId ?? "");
+      const opts = [["", "Me"], ["anyone", "Anyone", { title: "Put it on the board: the first to claim it gets it" }],
+        ...people.map((p) => [String(p.id), p.name])];
+      return [note(people.length
+        ? "Give it away as you add it. A person accepts or not; anyone means the first to claim it. You can also type +Sam or +anyone."
+        : "Anyone means the board: the first to claim it gets it. To offer to a person, they add you as a contact first (Settings › People)."),
+      chipRow("For", opts, cur, (v) => giveTo(!v ? null : v === "anyone" ? "anyone" : people.find((p) => String(p.id) === v)))];
+    },
   };
 
   // --- reading the line as you type ----------------------------------------------------------------------------
@@ -229,6 +263,7 @@ function ownerDialog(prefill) {
     if (!expanded) {
       expanded = true;
       f = fullForm(merged(), line.value);
+      if (merged().to) addLabel.textContent = "Add task";
       fill(more, f.el);
       more.hidden = false;
       box.hidden = help.hidden = tools.hidden = panel.hidden = keys.hidden = true;
@@ -264,6 +299,16 @@ function ownerDialog(prefill) {
     if (expanded) {
       const body = f.values();
       if (!body.title) throw new Error("A task needs a title.");
+      const m0 = merged();
+      if (m0.to && !m0.toError) { // the For it had when it grew into the full form
+        if (body.points == null) throw new Error("Give it points first: that's what they earn.");
+        if (body.repeat) throw new Error("A repeating task can't be given. Remove the repeat first.");
+        dlg.close();
+        const task = await post("/api/tasks", body);
+        try { await giveTask(task, m0.toId ?? "anyone", { penalty: body.penalty ?? null }); }
+        catch (err) { toast(`Added to your list, but not given: ${err.message}`); }
+        return changed();
+      }
       dlg.close();
       if (body.points == null) { // no points yet: into the inbox, with what the form says
         return capture(taskLine({ ...body, tags: String(body.tags || "").split(/[\s,]+/).filter(Boolean) }));
@@ -275,10 +320,21 @@ function ownerDialog(prefill) {
     const text = line.value.trim();
     if (!text) return line.focus();
     if (isLong() && aiOn()) { dlg.close(); return runAssist(text); }
-    if (!Object.keys(set).length) { reset(text); return capture(text); } // the line as typed (works offline)
+    // the line as typed (works offline); a +name in it goes the long way, so a wrong name says so here
+    if (!Object.keys(set).length && !/(^|\s)\+[A-Za-z]/.test(text)) { reset(text); return capture(text); }
     clearTimeout(timer);
     await reparse();
     const m = merged();
+    if (m.to) {
+      if (m.toError) { toggle("to", true); throw new Error(m.toError); }
+      if (m.repeat) { toggle("repeat", true); throw new Error("A repeating task can't be given. Remove the repeat first."); }
+      if (!m.points) { toggle("points", true); throw new Error("Give it points first: that's what they earn."); }
+      const task = await post("/api/tasks", taskFields(m));
+      reset(m.title);
+      try { await giveTask(task, m.toId ?? (m.to === "anyone" ? "anyone" : m.toName), { penalty: m.penalty ?? null }); }
+      catch (err) { toast(`Added to your list, but not given: ${err.message}`); }
+      return changed();
+    }
     if (m.repeat && !m.due) { toggle("due", true); throw new Error("A repeating task needs a due date: pick one under Due."); }
     if (m.points) {
       await post("/api/tasks", taskFields(m));
@@ -291,6 +347,15 @@ function ownerDialog(prefill) {
   }));
   draw();
   if (prefill) preview();
+  if (presetTo === "pick") toggle("to");
+  else if (presetTo === "anyone") giveTo("anyone");
+  else if (presetTo != null) {
+    givable().then((ps) => {
+      const p = ps.find((x) => x.id === Number(presetTo));
+      if (p) giveTo(p); else toggle("to");
+    });
+  }
+  givable(); // warm the people list for the For chips
   return shell("Add a task", form);
 }
 
@@ -368,7 +433,9 @@ function fullForm(p, line) {
   // The repeat picker is chips (buttons), which can't sit in a <label>: a group named by its own aria-label.
   const group = (l, i, cls = "") => h("div", { class: `field ${cls}` }, h("span", { "aria-hidden": "true" }, l), i);
   return {
-    el: h("div", { class: "fields" }, lab("Title", title, "wide"), lab("Points", points), lab("Due", due),
+    el: h("div", { class: "fields" }, v.to && !v.toError ? h("p", { class: "muted small wide" },
+      v.to === "anyone" ? "For anyone: it goes up for grabs once added." : `For ${v.toName || v.to}: they get an offer once it's added.`) : null,
+      lab("Title", title, "wide"), lab("Points", points), lab("Due", due),
       lab("Planned for", planned), lab("Penalty if missed", penalty), lab("Priority", priority), group("Repeat", repeat, "wide"), lab("Project", project),
       lab("Section", section), lab("Labels", tags),
       lab("Notes", notes, "wide")),
@@ -385,47 +452,6 @@ function fullForm(p, line) {
       return out;
     },
   };
-}
-
-// --- offer a task to another member --------------------------------------------------------------------
-
-function offerDialog(to = null, prefill = "") {
-  const lab = (l, i, cls = "") => h("label", { class: `field ${cls}` }, h("span", {}, l), i);
-  const who = h("select", { name: "to", required: true });
-  const title = h("input", { name: "title", required: true, autocomplete: "off", value: prefill });
-  const points = h("input", { name: "points", type: "number", min: "0.01", step: "any", required: true, inputmode: "decimal" });
-  const penalty = h("input", { name: "penalty", type: "number", min: "0", step: "any", placeholder: "none", inputmode: "decimal" });
-  const penaltyField = lab("Penalty if missed", penalty);
-  const due = h("input", { name: "due", type: "datetime-local" });
-  const notes = h("textarea", { name: "notes", rows: 2 });
-  const hint = h("p", { class: "muted small" });
-  // You can offer to members who added you to their contacts, or whose accountability partner you are.
-  get("/api/members").then((ms) => {
-    const open = ms.filter((m) => m.id !== state.me.id && m.canOffer);
-    who.replaceChildren(...open.map((m) => h("option", { value: String(m.id) }, m.name)));
-    if (to && open.some((m) => m.id === Number(to))) who.value = String(to);
-    hint.textContent = open.length
-      ? "It joins their list only if they accept, and they can change the points or the penalty first."
-      : "Nobody can take your offers yet. A member has to add you to their contacts in Settings › People first.";
-  }).catch((e) => toast(e.message));
-  const form = h("form", { method: "dialog", class: "quick-form" },
-    h("div", { class: "row" }, h("h3", { class: "grow" }, "Offer a task"),
-      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"))),
-    hint,
-    h("div", { class: "fields" }, lab("To", who, "wide"), lab("Title", title, "wide"), lab("Points", points), penaltyField,
-      lab("Due", due), lab("Notes", notes, "wide")),
-    h("div", { class: "row end" }, h("button", { class: "primary", value: "send" }, "Send offer")));
-  form.addEventListener("submit", run(async (e) => {
-    e.preventDefault();
-    if (!who.value) throw new Error("Pick who it's for.");
-    const body = { to: Number(who.value), title: title.value, points: Number(points.value), notes: notes.value, due: fromLocalInput(due.value) };
-    if (penalty.value !== "") body.penalty = Number(penalty.value);
-    await post("/api/offers", body);
-    dlg.close();
-    toast("Offer sent");
-    await changed();
-  }));
-  return shell("Offer a task", form);
 }
 
 export const quickAddOpen = () => Boolean(dlg?.open);

@@ -25,8 +25,13 @@ def to_dict(r) -> dict:
 
 
 def read_line(store: Store, user: dict, text: str, when: datetime | None = None) -> dict:
-    """What `quick.parse_line` makes of `text`, in the member's timezone, as of `when` (default: now)."""
-    return quick.parse_line(text, when or now(), tasks.zone(store, user["id"]))
+    """What `quick.parse_line` makes of `text`, in the member's timezone, as of `when` (default: now). A `+Name`
+    is looked up (give.who): `toId` and `toName`, or `toError` saying why it can't go to them."""
+    out = quick.parse_line(text, when or now(), tasks.zone(store, user["id"]))
+    if out.get("to"):
+        from . import give
+        out.update(give.who(store, user, out["to"]))
+    return out
 
 
 def captured_at(at: str | None) -> datetime:
@@ -51,7 +56,9 @@ def _row(store: Store, user: dict, item_id: int):
 def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse: bool = True,
         at: str | None = None) -> dict:
     """Capture a line. Returns the item, plus `task` when the line named its points and became a task.
-    `at` is when it was typed, for a capture that was queued offline."""
+    `at` is when it was typed, for a capture that was queued offline. A line for someone else (`+Sam`, `+anyone`)
+    becomes your task and is given to them (give.py): `offer` or `post`. One that can't be given (no such member,
+    they haven't added you, a repeat) waits in the inbox as typed."""
     when = captured_at(at)
     text = " ".join(str(text or "").split())[:MAX_TEXT]
     if not text:
@@ -68,6 +75,8 @@ def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse:
         task = None
         if parse:
             read = read_line(store, user, text, when)
+            if read.get("to") and (read.get("toError") or read.get("repeat")):
+                read["points"] = None  # it can't go to them: the line waits here, +name and all
             if read["points"] and read["title"]:
                 try:
                     task = tasks.create(store, user, quick.task_fields(read))
@@ -75,6 +84,17 @@ def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse:
                     return {**to_dict(_row(store, user, cur.lastrowid)), "task": None}
                 store.run("UPDATE inbox SET status = 'filed', task_id = ?, decided_at = ? WHERE id = ?",
                           task["id"], iso(), cur.lastrowid)
+                if read.get("to"):
+                    from . import give
+                    body = {"to": "anyone" if read["toId"] is None else read["toId"],
+                            "idem_key": f"capture:{cur.lastrowid}"}
+                    if read.get("penalty"):
+                        body["penalty"] = read["penalty"]
+                    try:
+                        gift = give.give(store, user, task["id"], body)
+                    except TaskError as e:  # it stays your task; say why it wasn't given
+                        return {**to_dict(_row(store, user, cur.lastrowid)), "task": task, "giveError": str(e)}
+                    return {**to_dict(_row(store, user, cur.lastrowid)), **gift}
     return {**to_dict(_row(store, user, cur.lastrowid)), "task": task}
 
 
