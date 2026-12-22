@@ -550,11 +550,10 @@ button.qa-pill.suggested { border-style: dashed; color: var(--tui-tertiary); min
 .qa-help .qa-late { background: none; border: 1px dashed var(--tui-tertiary); color: var(--tui-tertiary); font: inherit; padding: 0 var(--tui-gutter-sm); min-height: 26px; cursor: pointer; }
 .qa-tools { display: flex; flex-wrap: wrap; gap: 0; padding: 0; margin: 0; }
 .qa-tools > .qa-tool { margin: 0 -1px -1px 0; }
-/* a phone: one row that scrolls sideways */
+/* a phone: the buttons wrap onto a second row rather than scroll out of sight, so For and More are always there */
 @media (max-width: 639px) {
-  .qa-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .qa-tools > .qa-tool { flex: 1 0 auto; justify-content: center; }
 }
-.qa-tools::-webkit-scrollbar { display: none; }
 .qa-tool { flex: none; min-height: 32px; padding: 0 var(--tui-gutter-md); font-size: var(--tui-label-sm); background: transparent;
   color: var(--tui-on-surface-variant); gap: var(--tui-gutter-xs); position: relative; }
 .qa-tool:hover { color: var(--tui-on-surface); background: var(--tui-surface-hover); }
