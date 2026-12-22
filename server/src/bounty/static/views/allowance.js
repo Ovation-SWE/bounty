@@ -5,7 +5,7 @@
 import { api, del, get, post } from "../lib/api.js";
 import { link } from "../lib/router.js";
 import { changed, state } from "../lib/store.js";
-import { ask, fill, fmtWhen, h, run, toast } from "../lib/ui.js";
+import { ask, autosave, fill, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { startButton } from "../components/work.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -186,25 +186,20 @@ export async function recoveryPage(el) {
         kind === "bool" ? input : null, h("span", {}, label), kind === "bool" ? null : input));
     }
   }
-  form.append(h("div", { class: "row wide" }, h("button", { class: "primary" }, "Save")));
-  form.addEventListener("submit", run(async (e) => {
-    e?.preventDefault?.();
-    const body = {};
-    for (const [, fields] of FIELDS) {
-      for (const [key, , kind] of fields) {
-        const input = form.elements[key];
-        if (!input) continue;
-        const v = kind === "bool" ? input.checked : kind === "text" ? input.value.trim() : input.value === "" ? null : Number(input.value);
-        if (v !== cur[key]) body[key] = v;
-      }
-    }
-    if (!Object.keys(body).length) { toast("Nothing changed"); return; }
-    Object.assign(cur, await api("PUT", "/api/allowance/settings", body));
-    toast("Saved");
+  form.append(h("p", { class: "muted small wide" }, "Changes save as you go."));
+  const kinds = Object.fromEntries(FIELDS.flatMap(([, fields]) => fields.map(([key, , kind]) => [key, kind])));
+  let picker = presetPicker(ps, el);
+  autosave(form, async (input) => {
+    const kind = kinds[input.name];
+    const v = kind === "bool" ? input.checked : kind === "text" ? input.value.trim() : input.value === "" ? null : Number(input.value);
+    if (v === cur[input.name]) return;
+    Object.assign(cur, await api("PUT", "/api/allowance/settings", { [input.name]: v }));
     await changed();
-    await recoveryPage(el); // the preset it now matches, if any
-  }));
+    const fresh = presetPicker(await get("/api/allowance/presets"), el); // the preset it now matches, if any
+    picker.replaceWith(fresh);
+    picker = fresh;
+  });
   fill(el, h("p", { class: "muted" }, "How Bounty handles slipping and coming back, and the daily app time. "
-    + "Points and penalties work as before."), presetPicker(ps, el), form,
+    + "Points and penalties work as before."), picker, form,
     h("p", {}, h("a", { href: "#allowance" }, "See today's allowance")));
 }

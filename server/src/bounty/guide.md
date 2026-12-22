@@ -405,7 +405,10 @@ In [Settings › Account](#settings/account):
 - Change your name and password; see where you're signed in and sign out anywhere. A sign-in unused for 90 days ends by itself.
 - **Add another account** to share one browser or app between people, then switch.
 - **Close** your account (the admin can reopen it) or, if it has no data, delete it.
+- Your **Timezone**: tap **Use this device's** rather than typing it.
 - [Appearance](#settings/appearance) picks light, dark or the system's choice.
+
+These settings, and the ones in Notifications and Pressure and recovery, save themselves as you change them (a box when you leave it or press Enter). There's no Save button to forget.
 
 Forgot your password? Ask the admin for a one-time reset link.
 
@@ -447,7 +450,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
-- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
+- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; settings that save themselves; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

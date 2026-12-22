@@ -123,6 +123,30 @@ export const run = (fn) => async (e) => {
   }
 };
 
+/** A form whose fields save themselves: a checkbox or a select as soon as it changes, a text field when you leave it
+ *  or press Enter. `save(input)` sends that one field; a failure says why and puts the field back. */
+export function autosave(form, save) {
+  const was = new Map();
+  form.addEventListener("focusin", (e) => { if (!was.has(e.target)) was.set(e.target, e.target.type === "checkbox" ? e.target.checked : e.target.value); });
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox") { e.preventDefault(); e.target.blur(); }
+  });
+  form.addEventListener("submit", (e) => e.preventDefault());
+  form.addEventListener("change", async (e) => {
+    const el = e.target;
+    if (!el.name) return;
+    try {
+      await save(el);
+      was.set(el, el.type === "checkbox" ? el.checked : el.value);
+      toast("Saved");
+    } catch (err) {
+      toast(err instanceof TypeError ? "Can't reach Bounty right now." : err.message);
+      if (was.has(el)) { if (el.type === "checkbox") el.checked = was.get(el); else el.value = was.get(el); }
+    }
+  });
+  return form;
+}
+
 // --- dialogs: in-page replacements for confirm() and prompt() ----------------------------------------
 
 /** Show a <dialog> modally (it traps focus and closes on Escape) and, when it closes, put focus back where it was,
