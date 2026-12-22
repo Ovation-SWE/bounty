@@ -2,4 +2,5 @@
 <resources>
     <string name="shortcut_capture">Capture</string>
     <string name="shortcut_capture_long">Capture a task</string>
+    <string name="tile_capture">Capture</string>
 </resources>

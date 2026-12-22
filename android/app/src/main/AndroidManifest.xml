@@ -51,6 +51,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Quick Settings: a "Capture" tile in the shade that opens the capture box -->
+        <service
+            android:name=".CaptureTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat"
+            android:label="@string/tile_capture"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
+
         <receiver android:name=".GeofenceReceiver" android:exported="false" />
         <!-- Complete / Snooze buttons on reminder notifications (Actions.kt) -->
         <receiver android:name=".ActionReceiver" android:exported="false" />
