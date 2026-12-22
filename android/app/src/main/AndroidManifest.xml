@@ -9,6 +9,8 @@
         </intent>
     </queries>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- a running work session as a Live Update (Android 16) -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Location reminders (Places.kt): geofences, asked for only once you have one -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -63,6 +65,16 @@
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
         </service>
+
+        <!-- The home-screen widget (TodayWidget.kt) -->
+        <receiver android:name=".TodayWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today" />
+        </receiver>
+        <!-- Stop / Done on the work-session notification (WorkSession.kt) -->
+        <receiver android:name=".WorkActionReceiver" android:exported="false" />
 
         <receiver android:name=".GeofenceReceiver" android:exported="false" />
         <!-- Complete / Snooze buttons on reminder notifications (Actions.kt) -->

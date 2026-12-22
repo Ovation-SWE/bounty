@@ -2,4 +2,7 @@
 <resources>
     <color name="bg">#14161C</color>
     <color name="gold">#E8A33A</color>
+    <color name="widget_text">#ECEDF0</color>
+    <color name="widget_muted">#9AA0AC</color>
+    <color name="widget_late">#FF8A80</color>
 </resources>

@@ -186,6 +186,17 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun checkForUpdate() = runOnUiThread { Updater.checkNow(this@MainActivity) }
 
+        /** The running work session from the page (GET /api/work/current's shape; empty: none), as a notification. */
+        @JavascriptInterface
+        fun workSession(json: String) {
+            val w = json.takeIf { it.isNotBlank() && it != "null" }?.let { try { org.json.JSONObject(it) } catch (e: Exception) { null } }
+            WorkSession.show(this@MainActivity, w)
+        }
+
+        /** Something changed on the page (a task finished, points moved): bring the home-screen widget up to date. */
+        @JavascriptInterface
+        fun refreshWidget() = TodayWidget.refresh(this@MainActivity)
+
         /** Whether this phone has a speech recognizer to open. */
         @JavascriptInterface
         fun canListen(): Boolean = speechIntent("").resolveActivity(packageManager) != null

@@ -321,9 +321,14 @@ setHashHandler((p) => {
   if (p.open?.replan) { history.replaceState(null, "", link(route().name || "today")); openReplan(p.open.replan).catch((e) => toast(e.message)); }
 });
 
+let widgetRev = null;  // the Android home-screen widget: refreshed when the data really moved (summary.rev)
 onChange((what) => {
   if (!state.me) return;
   drawChrome();
+  if (window.BountyAndroid?.refreshWidget && state.summary?.rev != null && state.summary.rev !== widgetRev) {
+    if (widgetRev !== null) window.BountyAndroid.refreshWidget();
+    widgetRev = state.summary.rev;
+  }
   if (what === "data") {
     const r = route();
     // Don't redraw under someone's typing (settings forms, the inbox points box).

@@ -226,7 +226,7 @@ CLI: `bounty replan 12 --to tomorrow --first-step "open the doc"`, `bounty failu
 ## Getting started on hard things
 <!-- id=start check=work -->
 
-- **Five-minute start.** **Start** on a task runs a 5, 15 or 25 minute work session, with a timer bar under the header. Stopping early is fine.
+- **Five-minute start.** **Start** on a task runs a 5, 15 or 25 minute work session, with a timer bar under the header. Stopping early is fine. On Android the session also shows as a notification with a countdown and **Stop** / **Done** (on Android 16, a Live Update in the status bar), so you can leave the app and still see it.
 - **Effort, dread, first step, cue.** Tell Bounty how long it takes (`~2h`), how much you dread it (`d4`), the smallest first step (`> open the doc`) and when you'll do it. The first step shows on the row and in reminders.
 - **Slipping tasks.** A task snoozed or postponed three times, dreaded and untouched for a week, or a habit missed twice gets a card on Today: make it smaller, split it, start five minutes, or tell your partner.
 - **I'm stuck.** Tells your partner, with no penalty and no change to the task. It sits in [Needs you](#needs) until you mark it resolved.
@@ -377,7 +377,7 @@ Set these up in [Settings › Notifications](#settings/notifications):
 
 - **This browser:** "Enable notifications on this device" (needs HTTPS or localhost).
 - **ntfy:** your own topic, then subscribe in the ntfy app.
-- **Android app:** checks every 15 minutes, with Complete / Snooze buttons, and fires place reminders.
+- **Android app:** checks every 15 minutes, with Complete / Snooze buttons, and fires place reminders. Its **Today** home-screen widget (touch and hold the home screen › Widgets › Bounty) shows your balance and up to four tasks that are overdue or due today: tap a circle to finish one, a title to open it, **+** to capture.
 - **Mac app:** checks every minute while it runs. The menu bar shows your balance, the counts, the daily goal and a checklist of what's overdue or due today: click a circle to finish a task, click its title to open it. ⌃⌥B captures from any app.
 
 > **Try it:** turn on notifications for this device, then send a test.
@@ -450,7 +450,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
-- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; settings that save themselves; a Capture tile in Android's Quick Settings; **Add to Bounty** in the Mac's Services menu and a Today checklist in its menu bar; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
+- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; settings that save themselves; a Capture tile in Android's Quick Settings, a Today widget and the work-session timer as a notification; **Add to Bounty** in the Mac's Services menu and a Today checklist in its menu bar; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

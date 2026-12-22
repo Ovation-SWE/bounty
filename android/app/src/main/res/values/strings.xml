@@ -3,4 +3,8 @@
     <string name="shortcut_capture">Capture</string>
     <string name="shortcut_capture_long">Capture a task</string>
     <string name="tile_capture">Capture</string>
+    <string name="widget_title">Today</string>
+    <string name="widget_loading">Loading…</string>
+    <string name="widget_description">Your balance and what\'s due today. Tap a circle to finish a task.</string>
+    <string name="widget_finish">Finish</string>
 </resources>
