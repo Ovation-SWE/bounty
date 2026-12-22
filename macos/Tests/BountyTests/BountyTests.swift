@@ -24,6 +24,13 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(describe(["title": "call mom"]), "call mom · no points yet (Inbox)")
     }
 
+    func testCaptureLines() {
+        XCTAssertEqual(CaptureQueue.lines(from: "- milk\n2. eggs\n\n[x] bread\n  * [ ] jam  "), ["milk", "eggs", "bread", "jam"])
+        XCTAssertEqual(CaptureQueue.lines(from: "call mom tomorrow 6pm 10p"), ["call mom tomorrow 6pm 10p"])
+        XCTAssertEqual(CaptureQueue.lines(from: " \n "), [])
+        XCTAssertEqual(CaptureQueue.lines(from: (1...150).map(String.init).joined(separator: "\n")).count, 100)
+    }
+
     func testPoints() {
         XCTAssertEqual(formatPoints(40), "40")
         XCTAssertEqual(formatPoints(12.5), "12.5")

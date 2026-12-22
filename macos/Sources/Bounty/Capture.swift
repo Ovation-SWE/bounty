@@ -34,6 +34,18 @@ final class CaptureQueue: ObservableObject {
         return dir.appendingPathComponent("capture-queue.json")
     }
 
+    /// A list as lines: one task each, without bullets, numbers or checkboxes (the web app's `listLines`).
+    nonisolated static func lines(from text: String, max: Int = 100) -> [String] {
+        let marks = try! NSRegularExpression(pattern: #"^\s*(?:[-*•‣◦+]\s+|\d{1,3}[.)]\s+|\[[ xX]?\]\s+|[-*]\s+\[[ xX]?\]\s+)+"#)
+        let found = text.components(separatedBy: .newlines).compactMap { line -> String? in
+            let ns = line as NSString
+            let bare = marks.stringByReplacingMatches(in: line, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+            let t = bare.trimmingCharacters(in: .whitespaces)
+            return t.isEmpty ? nil : t
+        }
+        return Array(found.prefix(max))
+    }
+
     func add(_ text: String, at date: Date = Date()) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
