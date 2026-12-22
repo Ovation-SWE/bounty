@@ -171,6 +171,8 @@ You can also drop a task onto a project in the sidebar, a board column, a calend
 
 **Drag a captured line** (an Inbox row that still needs points) onto a points value and it becomes a task. Hold on a value until it sticks, then drop it on a day or a project to file it there in one move. Dropped somewhere else first, Bounty asks for the points. **Discard** in the dock throws the line away.
 
+**Right-click a task** (or press Shift+F10 on it) for its menu: **Finish**, **Open**, **Start 5 min**, a due date (Today, Tomorrow, Next week, **Pick…**), a priority, **More** or **Fewer** points, **Move to…**, **Give to…** and **Delete**. It's everything the dock does, without dragging. On the keyboard, `+` and `-` step the points of the focused task (or the selection), `>` and `<` move its due date a day.
+
 **On every row** the flag and the points are cyclers: click to raise the priority or step the points up (1, 2, 3, 5, 8, 13, 20, 30, 50); right-click (shift-click, or flick down on a phone) to lower.
 
 **In the task pane** dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for when you'd rather type. **Pick a date…** opens your device's calendar. **Finish** and **Start** sit at the top; the first step, cue, effort and dread are folded into **Make it easier to start** (open by itself when the task is overdue or has them).
@@ -437,7 +439,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
-- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
+- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

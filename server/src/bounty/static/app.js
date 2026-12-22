@@ -12,6 +12,8 @@ import { openQuickAdd } from "./components/quickAdd.js";
 import { openReplan } from "./components/replan.js";
 import { laterMenu } from "./components/taskRow.js";
 import { initDrag, place } from "./lib/dnd.js";
+import { initTaskMenu } from "./components/taskMenu.js";
+import { nudgeDue, stepPoints } from "./lib/actions.js";
 import { actions as bulkActions, clearSelection, initSelect, selecting, selectedIds, siblings, toggle } from "./lib/select.js";
 import { loadAi } from "./lib/ai.js";
 import { api, setLoggedOutHandler } from "./lib/api.js";
@@ -40,6 +42,7 @@ import { checkComeback } from "./components/comeback.js";
 applyPrefs();
 initSelect();
 initDrag();
+initTaskMenu();
 const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, partner, board, focus, points, settings, activity, filter, query, search, insights, plan, allowance, guide };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 
@@ -381,6 +384,9 @@ function taskKeys(e) {
   if (e.key === "d" && !selecting() && id && !chip) { e.preventDefault(); const t = state.tasks.find((x) => x.id === id); if (t) laterMenu(li, t); return true; }
   if (e.key === "d") return go_(() => bulkActions.reschedule(ids).then(clearSelection));
   if (["1", "2", "3", "4"].includes(e.key)) return go_(() => place("priority", e.key, null, ids));
+  const these = () => ids.map((i) => state.tasks.find((x) => x.id === i)).filter((t) => t && t.status === "open");
+  if (e.key === "+" || e.key === "=" || e.key === "-") return go_(() => stepPoints(these(), e.key === "-" ? -1 : 1));
+  if (e.key === ">" || e.key === "<") return go_(() => nudgeDue(these(), e.key === ">" ? 1 : -1));
   if (e.key === "Delete" || e.key === "Backspace") return go_(() => bulkActions.delete(ids).then(clearSelection));
   if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && id) {
     const sib = siblings(li), drop = li.closest("[data-drop^='section:']");
@@ -418,7 +424,8 @@ function showKeys() {
   const rows = [["q or c", "Add a task"], ["/ or ⌘K", "Search and commands"], ["g then t / u / n / b / p / i / a", "Go to Today, Upcoming, Needs you, Browse, Points, Inbox, All tasks"], ["g then g", "The guide: a walk-through of Bounty"],
     ["g then 1 / 2 / 3", "Focus a pane: [1] the sidebar, [2] the list, [3] the open task"],
     ["j / k", "Move between tasks"], ["e or Enter", "Open the task"], ["x", "Select the task (shift-click: a range)"],
-    ["m", "Move the task or the selection to a project (also on a board)"], ["d", "Reschedule the task or the selection (also on the calendar)"], ["1 – 4", "Set priority"], ["Alt ↑ / ↓", "Reorder in its section"],
+    ["m", "Move the task or the selection to a project (also on a board)"], ["d", "Reschedule the task or the selection (also on the calendar)"], ["1 – 4", "Set priority"], ["+ / −", "Points a step up or down"],
+    ["> / <", "Due a day later or earlier"], ["Shift F10 or right-click", "The task's menu: dates, priority, points, move, give"], ["Alt ↑ / ↓", "Reorder in its section"],
     ["Delete", "Delete the task or the selection"], ["z", "Undo (the action in the last message)"],
     ["Esc", "Close, or clear the selection"], ["[", "Collapse the sidebar"], ["?", "This list"]];
   const single = h("input", { type: "checkbox", checked: prefs().singleKeys !== false });

@@ -3,6 +3,7 @@
 import { del, patch, post } from "./api.js";
 import { changed, state } from "./store.js";
 import { addDays, ask, fmtPts, startOfDay, toast, toastText } from "./ui.js";
+import { POINT_STEPS } from "../components/pickers.js";
 
 export async function complete(t) {
   const r = await post(`/api/tasks/${t.id}/done`);
@@ -58,6 +59,30 @@ async function moveTo(tasks, day) {
   }
   toast(tasks.length === 1 ? "Moved" : `${tasks.length} tasks moved`);
   await changed();
+}
+
+/** Points one step up (1) or down (-1) the scale (1, 2, 3, 5, 8 …), for each task. With Undo. */
+export async function stepPoints(tasks, dir) {
+  const next = (p) => (dir > 0 ? POINT_STEPS.find((s) => s > p) ?? POINT_STEPS.at(-1) : [...POINT_STEPS].reverse().find((s) => s < p) ?? POINT_STEPS[0]);
+  return undoable(tasks, async () => {
+    for (const t of tasks) await patch(`/api/tasks/${t.id}`, { points: next(t.points || 0) });
+    toast(tasks.length === 1 ? `${fmtPts(next(tasks[0].points || 0))} points` : `${tasks.length} tasks changed`);
+    await changed();
+  });
+}
+
+/** The due date `days` later (or earlier), same time; a task without one gets tomorrow at 6pm. With Undo. */
+export async function nudgeDue(tasks, days) {
+  return undoable(tasks, async () => {
+    for (const t of tasks) {
+      let due = t.due ? addDays(new Date(t.due), days) : movedDue(t, addDays(new Date(), 1));
+      if (due < new Date()) due = new Date(Date.now() + 3600000);
+      await patch(`/api/tasks/${t.id}`, { due: due.toISOString() });
+    }
+    const d = tasks.length === 1 ? new Date(tasks[0].due ? addDays(new Date(tasks[0].due), days) : addDays(new Date(), 1)) : null;
+    toast(d ? `Due ${d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : `${tasks.length} tasks moved`);
+    await changed();
+  });
 }
 
 // --- undo for edits: dates, priority, points, where a task sits ------------------------------------------------

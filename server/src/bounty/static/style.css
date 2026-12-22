@@ -1165,3 +1165,15 @@ label.invite { display: inline-flex; align-items: center; gap: .3rem; }
   padding: var(--tui-gutter-xs) var(--tui-gutter-md); background: var(--tui-surface-container-high); border: 1px solid var(--tui-primary); }
 .tour-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 640px) { .tour-bar { bottom: calc(var(--tui-gutter-md) + 28px); left: auto; max-width: 32rem; } }
+
+/* the task menu (right-click or Shift+F10 on a task): what the drag dock does, as buttons */
+.ctx-menu { position: fixed; z-index: 60; min-width: 15rem; max-width: min(22rem, calc(100vw - 8px)); display: flex; flex-direction: column;
+  gap: var(--tui-gutter-xs); padding: var(--tui-gutter-sm); background: var(--tui-surface-container); border: 1px solid var(--tui-outline);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35); }
+.ctx-menu .ctx-row { display: flex; flex-wrap: wrap; gap: var(--tui-gutter-xs); }
+.ctx-menu .ctx-label { display: block; margin-bottom: 2px; }
+.ctx-menu button { min-height: 30px; padding: 0 var(--tui-gutter-sm); font: inherit; display: inline-flex; align-items: center; gap: 4px; }
+.ctx-menu button.on { border-color: currentColor; font-weight: 700; }
+.ctx-menu button.good { color: var(--tui-primary); }
+.ctx-menu button.bad { color: var(--tui-error); }
+.ctx-menu button.p1 { color: var(--p1); } .ctx-menu button.p2 { color: var(--p2); } .ctx-menu button.p3 { color: var(--p3); }
