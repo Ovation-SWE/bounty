@@ -13,6 +13,7 @@ import { openReplan } from "./components/replan.js";
 import { laterMenu } from "./components/taskRow.js";
 import { initDrag, place } from "./lib/dnd.js";
 import { initTaskMenu } from "./components/taskMenu.js";
+import { initIntake } from "./lib/intake.js";
 import { nudgeDue, stepPoints } from "./lib/actions.js";
 import { actions as bulkActions, clearSelection, initSelect, selecting, selectedIds, siblings, toggle } from "./lib/select.js";
 import { loadAi } from "./lib/ai.js";
@@ -43,6 +44,7 @@ applyPrefs();
 initSelect();
 initDrag();
 initTaskMenu();
+initIntake((text) => openQuickAdd(text));
 const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, partner, board, focus, points, settings, activity, filter, query, search, insights, plan, allowance, guide };
 for (const [n, v] of Object.entries(VIEWS)) register(n, v);
 

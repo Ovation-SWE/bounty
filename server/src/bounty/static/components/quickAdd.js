@@ -10,6 +10,7 @@
 
 import { post } from "../lib/api.js";
 import { capture } from "../lib/capture.js";
+import { listLines, offerLines } from "../lib/intake.js";
 import { changed, projectByName, sectionsOf, state } from "../lib/store.js";
 import { route } from "../lib/router.js";
 import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, showModal, toast, toLocalInput } from "../lib/ui.js";
@@ -125,6 +126,17 @@ function ownerDialog(prefill, presetTo = null, preset = {}) {
   };
   line.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); line.form.requestSubmit(); }
+  });
+  // a pasted list: one task per line (or, if you'd rather, pasted as it is)
+  line.addEventListener("paste", (e) => {
+    const text = e.clipboardData?.getData("text/plain") || "";
+    if (listLines(text).length < 2 || line.value.trim()) return;
+    e.preventDefault();
+    offerLines(text).then((done) => {
+      if (done) { dlg.close(); return; }
+      line.value = text;
+      line.dispatchEvent(new Event("input"));
+    }).catch((err) => toast(err.message));
   });
 
   /** Set one field from a button (null clears it, even if the line says it). */
