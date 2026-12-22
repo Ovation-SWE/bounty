@@ -496,6 +496,9 @@ textarea.detail-title:hover, textarea.detail-title:focus { background: var(--tui
   border-color: var(--tui-outline); }
 .detail .notes { white-space: pre-wrap; }
 .detail-actions { margin: var(--tui-gutter-lg) 0 var(--tui-gutter-sm); }
+.detail-actions.top { margin: var(--tui-gutter-xs) 0 var(--tui-gutter-md); gap: var(--tui-gutter-sm); align-items: center; }
+.detail .coach { margin: var(--tui-gutter-md) 0; }
+.detail .coach summary { cursor: pointer; color: var(--tui-on-surface-variant); }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--tui-gutter-xs) var(--tui-gutter-lg); margin: var(--tui-gutter-sm) 0 var(--tui-gutter-lg); }
 .facts dt { color: var(--tui-on-surface-variant); font-size: var(--tui-label-sm); text-transform: uppercase; letter-spacing: .04em; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -539,6 +542,7 @@ span.qa-pill-main { padding-right: var(--tui-gutter-xs); }
 .qa-pill-x:hover { color: var(--tui-on-surface); }
 .qa-pill.accent { border-color: var(--tui-primary); color: var(--tui-primary); font-weight: 700; }
 .qa-pill.accent .qa-pill-x { color: inherit; }
+button.qa-pill.suggested { border-style: dashed; color: var(--tui-tertiary); min-height: 26px; padding: 0 var(--tui-gutter-sm); font: inherit; cursor: pointer; }
 .qa-pill.p1 { color: var(--p1); border-color: var(--p1); }
 .qa-pill.p2 { color: var(--p2); border-color: var(--p2); }
 .qa-pill.p3 { color: var(--p3); border-color: var(--p3); }
@@ -982,10 +986,13 @@ body { overflow-x: clip; }
 
 /* quick add's points row, and a captured line's points chips in the inbox */
 .quick-points { display: flex; align-items: center; gap: var(--tui-gutter-sm); flex-wrap: wrap; margin-top: var(--tui-gutter-xs); }
-.task.capture { flex-wrap: wrap; padding: var(--tui-gutter-xs) var(--tui-gutter-sm) var(--tui-gutter-sm) var(--tui-gutter-md); }
-.task.capture .body { flex: 1 1 60%; }
-.capture-points { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--tui-gutter-xs); }
-.capture-points .pts { width: 6rem; min-height: 28px; padding: 0 var(--tui-gutter-sm); }
+.task.capture { align-items: center; gap: var(--tui-gutter-sm); padding: var(--tui-gutter-xs) var(--tui-gutter-sm) var(--tui-gutter-xs) var(--tui-gutter-md); cursor: grab; }
+.task.capture .body { flex: 1 1 auto; }
+.task.capture .set-points { flex: none; }
+/* the member's usual value: marked, never chosen for them */
+.chip.suggested, .dock-pad.suggested { outline: 1px dashed var(--tui-tertiary); outline-offset: 2px; }
+.points-sheet .num-exact { width: 7rem; }
+.dock-row.pts .dock-pad { min-width: 0; flex: 1 1 0; justify-content: center; }
 
 /* the keybindings dialog's off switch for single-key shortcuts (WCAG 2.1.4) */
 .keys-switch input { width: 16px; height: 16px; flex: none; }

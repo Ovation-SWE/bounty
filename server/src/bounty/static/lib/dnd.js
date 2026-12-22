@@ -11,21 +11,27 @@
 // A mouse picks a task up by dragging it. A finger picks it up by holding it still for a moment, then moving
 // (holding and letting go selects it instead), or by swiping it left (components/taskRow.js). A label beside the
 // ball always says what letting go will do. Dragging a selected row carries the whole selection. Each drop goes
-// through the normal paths. Files dragged from the computer
+// through the normal paths. The add buttons ([data-add-ball], the sidebar's and the tab bar's +) drag too: drop the
+// new ball on a day, the clock, a priority, a project or a list and quick add opens with that already chosen.
+// A captured line (the inbox's "needs points") drags too: drop it on a points value to make it a task, or hold on
+// one and carry it on to a day, the clock or a project. Files dragged from the computer
 // onto a row are attached to that task. The keyboard does the same with m, d, 1-4 and Alt+Up/Down (app.js).
 
-import { closeDock, dayFor, dockState, flipProjects, openDock, setField, stickDay, targetAt as dockTarget, whenFor } from "../components/dock.js";
+import { closeDock, dayFor, dockState, flipProjects, openDock, setField, stickDay, stickPoints, targetAt as dockTarget, whenFor } from "../components/dock.js";
+import { fileCapture, setPoints } from "../views/lists.js";
 import { openDetail } from "../components/detail.js";
+import { openQuickAdd, presetFrom } from "../components/quickAdd.js";
+import { onDay } from "../components/pickers.js";
 import { upload } from "../components/taskExtras.js";
-import { complete, save } from "./actions.js";
-import { post } from "./api.js";
+import { complete, reschedule, save } from "./actions.js";
+import { del, post } from "./api.js";
 import { giveTask } from "./people.js";
 import { changed, state } from "./store.js";
 import { actions as bulkActions, bulk, clearSelection, isSelected, pressSelect, selectedIds } from "./select.js";
-import { fmtPts, h, toast } from "./ui.js";
+import { dayKey, fmtPts, h, toast } from "./ui.js";
 
-const DRAGGABLE = "#view .task[data-id], #view .cal-chip[data-id]";
-const NO_DRAG = "input, textarea, select, a, .check, .fold, .cycler";
+const DRAGGABLE = "#view .task[data-id], #view .cal-chip[data-id], #view .task[data-capture], [data-add-ball]";
+const NO_DRAG = "input, textarea, select, a, .check, .fold, .cycler, .set-points";
 const HOLD_MS = 320, DWELL_MS = 260;
 let start = null, touch = null, drag = null, eatClicks = 0, scrollRaf = 0;
 
@@ -84,7 +90,10 @@ export function initDrag() {
   }, { passive: false });
   document.addEventListener("touchend", () => {
     if (drag) { end(true); touch = null; return; }
-    if (touch?.held) { eatClicks = Date.now() + 500; pressSelect(Number(touch.el.dataset.id)); }
+    if (touch?.held) {
+      eatClicks = Date.now() + 500;
+      if (touch.el.matches("[data-add-ball]")) openQuickAdd(); else pressSelect(Number(touch.el.dataset.id));
+    }
     cancelTouch();
   });
   document.addEventListener("touchcancel", () => { if (drag) end(false); cancelTouch(); });
@@ -141,14 +150,18 @@ async function attach(id, files) {
 // --- the drag ---------------------------------------------------------------------------------------------------
 
 function begin(el, x, y) {
+  const fresh = el.matches("[data-add-ball]");
+  const capture = el.matches("[data-capture]")
+    ? { id: Number(el.dataset.capture), text: el.dataset.text, capture: true, title: el.dataset.text, points: 0, priority: 4,
+      status: "open", suggested: Number(el.dataset.suggested) ? { points: Number(el.dataset.suggested), basis: el.dataset.basis } : null } : null;
   const id = Number(el.dataset.id);
-  const ids = isSelected(id) ? selectedIds() : [id];
-  const tasks = ids.map(taskOf).filter(Boolean);
-  const t = tasks[0] || {};
+  const ids = fresh || capture ? [] : isSelected(id) ? selectedIds() : [id];
+  const tasks = capture ? [capture] : ids.map(taskOf).filter(Boolean);
+  const t = fresh ? { title: "New task", priority: 4 } : tasks[0] || {};
   const r = el.getBoundingClientRect();
   // The row's outline shrinks into a ball under the pointer, showing the points it pays.
   const ghost = h("div", { class: `drag-ghost p${t.priority || 4}`, "aria-hidden": "true" },
-    h("span", { class: "ghost-title" }, t.title || ""), h("span", { class: "ball-pts" }, fmtPts(t.points || 0)));
+    h("span", { class: "ghost-title" }, t.title || ""), h("span", { class: "ball-pts" }, fresh ? "+" : capture ? "?" : fmtPts(t.points || 0)));
   if (ids.length > 1) ghost.dataset.count = String(ids.length);
   ghost.style.width = `${r.width}px`; ghost.style.height = `${r.height}px`;
   ghost.style.transform = `translate(${r.left}px, ${r.top}px)`;
@@ -158,8 +171,8 @@ function begin(el, x, y) {
   setTimeout(() => ghost.classList.add("settled"), 200);
   el.classList.add("dragging");
   document.body.classList.add("is-dragging");
-  openDock(tasks, y);
-  drag = { el, ids, tasks, ghost, label, x, y, target: null, hit: null, index: null, line: null, dwell: null };
+  openDock(tasks, y, { fresh, capture: Boolean(capture) });
+  drag = { el, ids, tasks, fresh, capture, ghost, label, x, y, target: null, hit: null, index: null, line: null, dwell: null };
   scrollLoop();
 }
 
@@ -176,7 +189,8 @@ function move(x, y) {
     dwell(hit);
   }
   drag.hit = hit;
-  let text = hit?.label || "Drop on a target";
+  let text = hit?.label || (drag.fresh ? "Drop on a day, a time or a project" : "Drop on a target");
+  if (drag.fresh && hit && hit.kind !== "drop") text = `New task: ${{ project: hit.value === "0" ? "Inbox" : text.replace(/^Move to /, "") }[hit.kind] ?? text}`;
   if (hit?.kind === "day" && hit.value !== "none") text += " · hold, then the clock for a time";
   if (hit?.kind === "clock" && dockState.field === "scheduledAt") text = `Plan for ${text}`;
   drag.label.textContent = text;
@@ -200,6 +214,8 @@ function dwell(hit) {
   }
   if (hit?.kind === "day" && hit.value !== "none" && dockState.day !== hit.value) {
     drag.dwell = setTimeout(() => { stickDay(hit.value); vibrate(8); }, DWELL_MS);
+  } else if (hit?.kind === "points" && dockState.points !== Number(hit.value)) {
+    drag.dwell = setTimeout(() => { stickPoints(Number(hit.value)); vibrate(8); }, DWELL_MS);
   } else if (hit?.kind === "field" && dockState.field !== hit.value) {
     drag.dwell = setTimeout(() => { setField(hit.value); vibrate(8); }, DWELL_MS);
   }
@@ -211,7 +227,7 @@ function listTarget(x, y) {
   drag.line = null;
   drag.index = null;
   const under = document.elementFromPoint(x, y);
-  const row = under?.closest?.("#view .task[data-id]");
+  const row = drag.fresh || drag.capture ? null : under?.closest?.("#view .task[data-id]");
   if (row && !drag.ids.includes(Number(row.dataset.id)) && !drag.el.contains(row) && !drag.el.matches(".cal-chip")) {
     const b = row.getBoundingClientRect(), rel = (y - b.top) / b.height;
     if (rel > 0.25 && rel < 0.75) {
@@ -231,7 +247,10 @@ function listTarget(x, y) {
     drag.line = h("li", { class: "drop-line", "aria-hidden": "true" });
     if (ul) (rows[i] ? rows[i].before(drag.line) : ul.append(drag.line));
   }
-  const label = { section: "Move here", project: "Move to this project", day: `Move to ${a}`, priority: a === "4" ? "No priority" : `Priority ${a}` }[kind];
+  const day = kind === "day" ? new Date(`${a}T00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "";
+  const label = drag.fresh
+    ? { section: "Add a task here", project: "Add a task to this project", day: `Add a task for ${day}`, priority: "Add a task with this priority" }[kind]
+    : { section: "Move here", project: "Move to this project", day: `Move to ${day}`, priority: a === "4" ? "No priority" : `Priority ${a}` }[kind];
   return { kind: "drop", value: target.dataset.drop, el: target, label };
 }
 
@@ -265,15 +284,19 @@ function end(apply) {
   d.el.classList.remove("dragging");
   d.target?.classList.remove("drop-on", "nest-on");
   document.body.classList.remove("is-dragging");
-  const field = dockState.field;
+  const field = dockState.field, stuck = dockState.points;
   closeDock();
   eatClicks = Date.now() + 400;
   if (!apply || !d.hit) return;
-  drop(d, field).catch((err) => toast(err.message));
+  drop(d, field, stuck).catch((err) => toast(err.message));
 }
 
-async function drop(d, field) {
+async function drop(d, field, stuck = null) {
   const { hit, ids, tasks } = d;
+  if (d.fresh) return openQuickAdd("", { preset: freshPreset(hit, field) });
+  if (d.capture) return dropCapture(d.capture, hit, field, stuck);
+  // points that stuck on the way go with any drop
+  if (stuck != null && hit.kind !== "points" && !(hit.kind === "act" && hit.value === "delete")) await bulk("edit", ids, { fields: { points: stuck } });
   const one = tasks.length === 1 ? tasks[0] : null;
   switch (hit.kind) {
     case "act":
@@ -281,6 +304,7 @@ async function drop(d, field) {
       if (hit.value === "open") return one && openDetail({ task: one });
       return bulkActions.delete(ids).then(() => ids.length > 1 && clearSelection());
     case "priority": return bulk("priority", ids, { priority: Number(hit.value) });
+    case "points": return bulk("edit", ids, { fields: { points: Number(hit.value) } });
     case "project": return bulk("move", ids, { projectId: Number(hit.value) || null });
     case "field": case "pnav": return null;
     case "give": return give(tasks, hit.value === "anyone" ? "anyone" : Number(hit.value));
@@ -295,6 +319,31 @@ async function drop(d, field) {
       if (ids.length > 1) clearSelection();
       return null;
     }
+  }
+}
+
+/** A captured line dropped: points file it (with what else stuck); anything else asks for its points first. */
+async function dropCapture(item, hit, field, stuck) {
+  if (hit.kind === "act") {
+    if (hit.value !== "delete") return null;
+    await del(`/api/capture/${item.id}`);
+    toast("Discarded");
+    return changed();
+  }
+  if (hit.kind === "points") return fileCapture(item, Number(hit.value));
+  const extra = freshPreset(hit, field);
+  if (stuck != null) return fileCapture(item, stuck, extra);
+  return setPoints(item, extra);
+}
+
+/** What a "+" dropped on `hit` starts the new task with. */
+function freshPreset(hit, field) {
+  switch (hit.kind) {
+    case "priority": case "project": return presetFrom(hit.kind, hit.value);
+    case "day": return hit.value === "none" ? {} : presetFrom("when", dayFor(null, hit.value), field);
+    case "clock": return presetFrom("when", whenFor(null, hit.value), field);
+    case "drop": return presetFrom("drop", hit.value, field);
+    default: return {};
   }
 }
 
@@ -344,7 +393,11 @@ export async function place(kind, a, b, ids, index = null) {
     // The calendar moves what put a task on it: its planned time if it has one, else its due time.
     const planned = ids.filter((id) => state.tasks.find((t) => t.id === id)?.scheduledAt);
     const due = ids.filter((id) => !planned.includes(id));
-    if (due.length) await bulk("reschedule", due, { date: a });
+    // today, at a time already gone, would be overdue at once: the same path as "Move to today" (an hour from now)
+    const late = a === dayKey(new Date()) ? due.map(taskOf).filter((t) => t && onDay(t.due, new Date(`${a}T00:00`)) < new Date()) : [];
+    if (late.length) await reschedule(late, new Date());
+    const rest = due.filter((id) => !late.some((t) => t.id === id));
+    if (rest.length) await bulk("reschedule", rest, { date: a });
     if (planned.length) await bulk("reschedule", planned, { date: a, field: "scheduledAt" });
   }
 }

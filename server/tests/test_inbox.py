@@ -110,3 +110,26 @@ def test_a_queued_capture_is_read_as_of_when_it_was_typed(owner):
     old = owner.post("/api/capture", json={"text": "ancient", "at": iso(now() - timedelta(days=90))}).json()
     assert old["created"] >= iso(now() - timedelta(seconds=5))
     assert owner.post("/api/capture", json={"text": "x", "at": "yesterday"}).status_code == 400
+
+
+def test_points_are_suggested_from_your_own_like_tasks(owner, partner):
+    for pts in (5, 8, 8):
+        owner.post("/api/tasks", json={"title": "Gym", "points": pts})
+    partner.post("/api/tasks", json={"title": "Gym", "points": 50})
+    partner.post("/api/tasks", json={"title": "Gym", "points": 50})
+    r = owner.post("/api/parse", json={"text": "gym tomorrow 6pm"}).json()
+    assert r["suggested"] == {"points": 8, "seen": 3, "basis": "same title"}  # never the partner's 50s
+    assert owner.post("/api/parse", json={"text": "gym 20p"}).json()["suggested"] is None  # it has points
+    assert owner.post("/api/parse", json={"text": "read a book"}).json()["suggested"] is None  # nothing like it
+
+    owner.post("/api/tasks", json={"title": "Call mom about Sunday", "points": 3})
+    owner.post("/api/tasks", json={"title": "Call mom", "points": 5})
+    r = owner.post("/api/parse", json={"text": "call mom back"}).json()
+    assert r["suggested"]["basis"] == "similar titles" and r["suggested"]["points"] == 4
+
+    a = owner.post("/api/capture", json={"text": "gym"}).json()
+    item = next(i for i in owner.get("/api/capture").json() if i["id"] == a["id"])
+    assert item["suggested"]["points"] == 8
+    # only a suggestion: filing still takes the points you give it, and no penalty is ever suggested
+    task = owner.post(f"/api/capture/{a['id']}/file", json={"points": 2}).json()["task"]
+    assert task["points"] == 2

@@ -4,14 +4,14 @@ import { del, get, patch, post } from "../lib/api.js";
 import { queued } from "../lib/capture.js";
 import { go, link } from "../lib/router.js";
 import { byDue, byPosition, changed, openTasks, projectArg, projectByName, projectTree, sectionsOf, state } from "../lib/store.js";
-import { ask, fill, h, icon, repeatText, run, toast } from "../lib/ui.js";
+import { ask, fill, fmtPts, h, icon, repeatText, run, showModal, toast } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { templateBar } from "../components/templates.js";
 import { shareProject, teamPanel } from "../components/team.js";
 import { goalCard } from "./insights.js";
 import { board, calendar, layoutSwitch } from "../components/layouts.js";
 import { filterLinks } from "./filter.js";
-import { POINT_STEPS } from "../components/pickers.js";
+import { DIFFICULTY, POINT_STEPS } from "../components/pickers.js";
 
 const colorDot = (c) => h("span", { class: `dot-color${c ? ` c-${c}` : ""}`, "aria-hidden": "true" });
 
@@ -161,26 +161,49 @@ export const tag = filtered((t) => `#${t || ""}`, (t, tg) => t.tags.includes(tg)
 // points (each with a row of points chips: one tap makes it a task). Drop a task on "Inbox" in the drag dock to
 // bring it back here.
 
-/** A captured line that still needs points: tap a points chip to make it a task, or type them, or discard it. */
+/** A captured line that still needs points: one "Set points" chip (docs/ux-review-fixes.md 5.2), or drag the row
+ *  onto a points value in the dock (lib/dnd.js). `p` on the focused chip opens it too. */
 export function captureRow(i) {
-  const fileWith = run(async (points) => {
-    await post(`/api/capture/${i.id}/file`, { points });
-    toast(`Filed: ${i.text} · ${points} pts`);
-    await changed();
-  });
-  const pts = h("input", { type: "number", min: "0.01", step: "any", placeholder: "pts", class: "pts", inputmode: "decimal",
-    "aria-label": `Exact points for ${i.text}` });
-  pts.addEventListener("keydown", (e) => { if (e.key === "Enter" && Number(pts.value) > 0) fileWith(Number(pts.value)); });
-  return h("li", { class: "task inbox capture" },
+  const sug = i.suggested?.points;
+  return h("li", { class: "task inbox capture", dataset: { capture: String(i.id), text: i.text, ...(sug ? { suggested: String(sug), basis: i.suggested.basis } : {}) } },
     h("div", { class: "body static" }, h("span", { class: "title" }, i.text),
-      h("div", { class: "meta" }, h("span", { class: "status" }, "needs points"))),
+      h("div", { class: "meta" }, h("span", { class: "status" }, "needs points"),
+        sug ? h("span", { class: "muted" }, `usually ${fmtPts(sug)}`) : null)),
+    h("button", { type: "button", class: "chip set-points", "aria-haspopup": "dialog", onclick: () => setPoints(i) },
+      icon("points", "ico sm"), sug ? ` ${fmtPts(sug)} pts?` : " Set points"),
     h("button", { type: "button", class: "icon-btn", "aria-label": `Discard ${i.text}`, onclick: run(async () => {
       await del(`/api/capture/${i.id}`); toast("Discarded"); await changed();
-    }) }, icon("trash")),
-    h("div", { class: "capture-points" },
-      h("div", { class: "chips pick-chips", role: "group", "aria-label": `Points for ${i.text}` },
-        POINT_STEPS.map((v) => h("button", { type: "button", class: "chip", onclick: () => fileWith(v) }, String(v)))),
-      pts));
+    }) }, icon("trash")));
+}
+
+/** File a captured line as a task with `points` (and any other fields, e.g. a day or a project from a drop). */
+export async function fileCapture(i, points, extra = {}) {
+  await post(`/api/capture/${i.id}/file`, { points, ...extra });
+  toast(`Filed: ${i.text} · ${fmtPts(points)} pts`);
+  await changed();
+}
+
+/** The points sheet for a captured line: one tap on the scale files it. The member's usual value is marked. */
+export function setPoints(i, extra = {}) {
+  const sug = i.suggested?.points ?? null;
+  const steps = sug && !POINT_STEPS.includes(sug) ? [...POINT_STEPS, sug].sort((a, b) => a - b) : POINT_STEPS;
+  let dlg = null;
+  const pickIt = run(async (v) => { dlg.close(); await fileCapture(i, v, extra); });
+  const exact = h("input", { type: "number", min: "0.01", step: "any", inputmode: "decimal", class: "num-exact", placeholder: "exact",
+    "aria-label": `Exact points for ${i.text}` });
+  exact.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (Number(exact.value) > 0) pickIt(Number(exact.value)); } });
+  dlg = h("dialog", { class: "sheet points-sheet", "aria-label": `Points for ${i.text}` }, h("form", { method: "dialog" },
+    h("h3", {}, "Points for “", i.text, "”"),
+    h("p", { class: "muted small" }, sug ? `What finishing it earns. Marked: what you usually give it (${i.suggested.basis}).`
+      : "What finishing it earns. Tap one to make it a task."),
+    h("div", { class: "chips pick-chips", role: "group", "aria-label": `Points for ${i.text}` },
+      steps.map((v) => h("button", { type: "button", class: `chip${v === sug ? " suggested" : ""}`, title: v === sug ? "Like last time" : null,
+        onclick: () => pickIt(v) }, fmtPts(v), " ", h("span", { class: "muted small" }, DIFFICULTY(v))))),
+    h("div", { class: "row end" }, exact, h("button", { value: "cancel", class: "ghost" }, "Cancel"))));
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  showModal(dlg);
+  (dlg.querySelector(".chip.suggested") || dlg.querySelector(".chip"))?.focus();
 }
 
 export const inbox = {
@@ -190,7 +213,7 @@ export const inbox = {
     const items = await get("/api/capture");
     const n = queued();
     fill(main,
-      h("p", { class: "muted subtitle" }, "Everything you add that isn't in a project. Drag a task to move it into one."),
+      h("p", { class: "muted subtitle" }, "Everything you add that isn't in a project. Give a captured line points to make it a task: tap Set points, or drag it onto a points value."),
       n ? h("p", { class: "muted", role: "status" }, `${n} waiting to sync`) : null,
       items.length ? h("section", { class: "group" }, h("div", { class: "group-head" }, h("h2", {}, "Needs points"),
         h("span", { class: "count" }, items.length)), h("ul", { class: "tasks" }, items.map(captureRow))) : null,

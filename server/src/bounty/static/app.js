@@ -211,7 +211,8 @@ function drawChrome() {
     "aria-current": cur === name ? "page" : null }, icon(ic), h("span", {}, label), badge(key));
   $("#tabbar").replaceChildren(
     tab("today", "Today", "today", "overdue"), tab("upcoming", "Upcoming", "upcoming"),
-    h("button", { type: "button", class: "tab add", "aria-label": "Add a task", onclick: () => openQuickAdd() }, icon("plus")),
+    h("button", { type: "button", class: "tab add", "aria-label": "Add a task", title: "Add a task (or drag onto a day or project)",
+      "data-add-ball": "", onclick: () => openQuickAdd() }, icon("plus")),
     tab("browse", "Browse", "browse", "lines"), tab("points", "Points", "points"));
 
   const w = state.summary?.wallet;

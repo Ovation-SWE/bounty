@@ -1,5 +1,6 @@
 // Upcoming: a week strip to jump with, then day by day. More days load as you reach the end.
-// The first week shows every day; after that only days with something on them.
+// The first week shows every day; after that only days with something on them. Drag a task onto a day (or a day in
+// the strip) to move it there; drag the + onto one to add a task for that day.
 
 import { byDue, openTasks } from "../lib/store.js";
 import { addDays, dayKey, fill, fmtDay, h, startOfDay } from "../lib/ui.js";
@@ -24,7 +25,7 @@ export default {
       ...Array.from({ length: 7 }, (_, i) => {
         const d = addDays(today, i);
         const n = byDay.get(dayKey(d))?.length || 0;
-        return h("button", { type: "button", class: i === 0 ? "on" : "", "aria-label": `${fmtDay(d, { long: true })}, ${n} tasks`,
+        return h("button", { type: "button", class: i === 0 ? "on" : "", "aria-label": `${fmtDay(d, { long: true })}, ${n} tasks`, "data-drop": `day:${dayKey(d)}`,
           onclick: (e) => {
             for (const b of strip.children) b.classList.toggle("on", b === e.currentTarget);
             document.getElementById(`day-${dayKey(d)}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
@@ -46,7 +47,7 @@ export default {
         if (!ts.length && shown >= 7) continue;
         const title = shown < 7 ? `${fmtDay(d, { long: true })} · ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
           : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
-        const s = section(title, ts, { when: "time", empty: "Nothing planned", cls: "day" });
+        const s = section(title, ts, { when: "time", empty: "Nothing planned", cls: "day", drop: `day:${dayKey(d)}` });
         s.id = `day-${dayKey(d)}`;
         days.append(s);
       }

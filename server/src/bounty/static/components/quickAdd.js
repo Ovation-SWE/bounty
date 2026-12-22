@@ -10,7 +10,8 @@
 
 import { post } from "../lib/api.js";
 import { capture } from "../lib/capture.js";
-import { changed, state } from "../lib/store.js";
+import { changed, projectByName, sectionsOf, state } from "../lib/store.js";
+import { route } from "../lib/router.js";
 import { fill, fmtPts, fmtWhen, fromLocalInput, h, icon, repeatText, run, showModal, toast, toLocalInput } from "../lib/ui.js";
 import { Speech, aiOn } from "../lib/ai.js";
 import { runAssist } from "./assist.js";
@@ -33,13 +34,16 @@ const fmtEffort = (m) => (m % 60 ? `${m} min` : `${m / 60}h`);
 
 let dlg = null;
 
-/** Quick add. `to`: a member's id, "anyone", or "pick" (open the For chips). */
-export function openQuickAdd(prefill = "", { to = null } = {}) {
+/** Quick add. `to`: a member's id, "anyone", or "pick" (open the For chips). `preset`: fields already chosen
+ *  (a "+" dropped on a day or a project, lib/dnd.js); without one, the screen you're on (a project, a label). */
+export function openQuickAdd(prefill = "", { to = null, preset = null } = {}) {
   if (!state.me) return;
   dlg?.remove();
-  dlg = ownerDialog(prefill, to);
+  dlg = ownerDialog(prefill || (preset ? "" : contextLine()), to, preset ?? contextPreset());
   showModal(dlg);
-  dlg.querySelector("input, textarea").focus();
+  const input = dlg.querySelector("input, textarea");
+  input.focus();
+  input.setSelectionRange?.(input.value.length, input.value.length);
 }
 
 /** Quick add, for giving a task to someone (to: a user id), or to anyone; with no `to`, pick who. */
@@ -55,12 +59,42 @@ function shell(title, form) {
   return d;
 }
 
-function ownerDialog(prefill, presetTo = null) {
+/** What the screen you're on says about a new task: its project (one of yours) or its label. */
+export function contextPreset(r = route()) {
+  if (r.name === "project" && r.arg) {
+    const p = projectByName(r.arg);
+    return p && p.mine !== false ? { project: p.name } : {};
+  }
+  return {};
+}
+/** On a label's screen the line starts with that label, so it can still be removed or joined by others. */
+const contextLine = (r = route()) => (r.name === "tag" && r.arg && /^[\w-]+$/.test(r.arg) ? `#${r.arg} ` : "");
+
+/** The preset a drop of the "+" makes ({kind, value} from the dock or a list target): the fields it sets. */
+export function presetFrom(kind, value, field = "due") {
+  if (kind === "priority") return { priority: Number(value) };
+  if (kind === "project") return Number(value) ? { project: state.structure.projects.find((p) => p.id === Number(value))?.name } : {};
+  if (kind === "when") return value ? { [field]: value.toISOString() } : {};
+  if (kind === "drop") {
+    const [k, a, b] = String(value).split(":");
+    if (k === "day") { const d = new Date(`${a}T00:00`); d.setHours(field === "due" ? 23 : 9, field === "due" ? 59 : 0); return { [field]: d.toISOString() }; }
+    if (k === "priority") return { priority: Number(a) };
+    if (k === "project" || k === "section") {
+      const p = state.structure.projects.find((x) => x.id === Number(a));
+      if (!p) return {};
+      const sec = k === "section" && Number(b) ? sectionsOf(p.id).find((x) => x.id === Number(b)) : null;
+      return { project: p.name, ...(sec ? { section: sec.name } : {}) };
+    }
+  }
+  return {};
+}
+
+function ownerDialog(prefill, presetTo = null, preset = {}) {
   // A textarea with no length limit, so a long rant can go to Assist. Enter adds, Shift+Enter starts a new line.
   const line = h("textarea", { name: "line", rows: 1, class: "qa-input", placeholder: "What do you need to do?",
     autocomplete: "off", "aria-label": "New task", "aria-describedby": "qaHelp", enterkeyhint: "done" });
   line.value = prefill;
-  const set = {};          // what the buttons chose; it wins over what the line says
+  const set = Object.fromEntries(Object.entries(preset || {}).filter(([, v]) => v != null)); // the buttons' (and a drop's) choices: they win over the line
   let parsed = null;       // what the server read in the line (POST /api/parse)
   let open = null;         // the open tool
   let expanded = false, f = null, added = 0;
@@ -108,8 +142,10 @@ function ownerDialog(prefill, presetTo = null) {
       m.due ? pill("due", `Due ${fmtWhen(m.due)}`, "due") : null,
       m.scheduledAt ? pill("scheduledAt", `▸ Planned ${fmtWhen(m.scheduledAt)}`, "plan") : null,
       m.repeat ? pill("repeat", `↻ ${repeatText(m.repeat)}`) : null,
-      m.points ? pill("points", `${fmtPts(m.points)} pts`, "accent") : null,
-      m.project ? pill("project", m.project) : null,
+      m.points ? pill("points", `${fmtPts(m.points)} pts`, "accent")
+        : m.suggested?.points ? h("button", { type: "button", class: "qa-pill suggested", title: `What you usually give it (${m.suggested.basis})`,
+          onclick: () => setField("points", m.suggested.points) }, `${fmtPts(m.suggested.points)} pts? like last time`) : null,
+      m.project ? pill("project", m.section ? `${m.project} / ${m.section}` : m.project) : null,
       m.priority && m.priority < 4 ? pill("priority", `P${m.priority}`, `p${m.priority}`) : null,
       ...(m.tags || []).map((t) => pill("tags", `#${t}`, "", () => setField("tags", (merged().tags || []).filter((x) => x !== t)))),
       m.effort ? pill("effort", `~${fmtEffort(m.effort)}`) : null,
@@ -204,9 +240,12 @@ function ownerDialog(prefill, presetTo = null) {
       const v = merged().points ?? null;
       const other = h("input", { type: "number", min: "0.01", step: "any", inputmode: "decimal", class: "qa-num", placeholder: "Other",
         "aria-label": "Other points", value: v != null && !POINT_STEPS.includes(v) ? v : "" });
-      const row = chipRow("Points", [...POINT_STEPS.map((x) => [x, fmtPts(x)]), [null, "None"]], v, (x) => { other.value = ""; setField("points", x); });
+      const sug = merged().suggested;
+      const row = chipRow("Points", [...POINT_STEPS.map((x) => [x, fmtPts(x), x === sug?.points ? { cls: "suggested", title: "Like last time" } : {}]),
+        [null, "None"]], v, (x) => { other.value = ""; setField("points", x); });
       other.addEventListener("input", () => { const n = Number(other.value); row.set(null); setField("points", other.value && n > 0 ? n : null); });
-      return [note("What finishing it earns. Without points it waits in your Inbox."), h("div", { class: "qa-times" }, row, other)];
+      return [note(sug?.points ? `What finishing it earns. Marked: what you usually give it (${sug.basis}).`
+        : "What finishing it earns. Without points it waits in your Inbox."), h("div", { class: "qa-times" }, row, other)];
     },
     project: () => {
       const ps = state.structure.projects.filter((x) => !x.archived).map((x) => [x.name, x.name]);
@@ -280,11 +319,13 @@ function ownerDialog(prefill, presetTo = null) {
     h("div", { class: "row end qa-foot" }, ...ai, keys, h("span", { class: "spacer" }), addBtn));
 
   /** Ready for the next task: the sheet stays open. */
+  const keep = { ...set }; // where the sheet was opened (a project, a day): the next task goes there too
   const reset = (title) => {
     seq++;
     clearTimeout(timer);
     line.value = "";
     for (const k of Object.keys(set)) delete set[k];
+    Object.assign(set, keep);
     parsed = null;
     toggle(null);
     added++;

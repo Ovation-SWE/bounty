@@ -654,12 +654,16 @@ def cmd_parse(args):
     bits = [f"title: {r['title']!r}", *(f"{k}: {r[k]}" for k in ("points", "penalty", "due", "repeat", "project") if r[k] is not None)]
     if r["tags"]:
         bits.append("tags: " + " ".join("#" + t for t in r["tags"]))
+    if r.get("suggested"):
+        s = r["suggested"]
+        bits.append(f"suggested points: {s['points']:g} (from {s['seen']} of your tasks with the {s['basis']})")
     out(args, r, "\n".join(bits))
 
 
 def cmd_inbox_ls(args):
     items = api(args)("GET", "/api/capture")
-    out(args, items, "\n".join(f"#{i['id']:<4} {i['text']}" for i in items) or "Inbox is empty.")
+    out(args, items, "\n".join(f"#{i['id']:<4} {i['text']}" + (f"  (usually {i['suggested']['points']:g} pts)" if i.get("suggested") else "")
+                                for i in items) or "Inbox is empty.")
 
 
 def cmd_inbox_file(args):

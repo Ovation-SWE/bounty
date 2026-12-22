@@ -2,6 +2,8 @@
 // list (a desktop) or in the half of the screen away from your finger (a phone):
 //
 //   Finish · Open · Delete         what the task's own buttons do
+//   1 2 3 5 8 … 50                 points (hover a moment and it sticks, then carry on to a day or project);
+//                                  a captured line is filed as a task with them; your usual value is marked
 //   P1 P2 P3 None                  priority
 //   Deadline | Plan for            which date the days and the clock set (hover a moment to switch)
 //   the next 8 days · No date      a day. Hover a moment and it sticks, then carry on to the clock for a time
@@ -14,39 +16,58 @@
 import { projectTree, state } from "../lib/store.js";
 import { canGive, givable, givableNow } from "../lib/people.js";
 import { dayKey, fmtTime, h, icon } from "../lib/ui.js";
-import { PRIORITY_NAMES, atTime, clockFace, onDay, timeAt } from "./pickers.js";
+import { PRIORITY_NAMES, POINT_STEPS, atTime, clockFace, onDay, timeAt } from "./pickers.js";
 
 let dock = null, face = null;
-export const dockState = { day: null, field: "due" }; // the day that stuck, and which date we set
+export const dockState = { day: null, field: "due", points: null, capture: false }; // what stuck, and which date we set
 
 export const dockOpen = () => Boolean(dock);
 
 /** Open the dock for a drag that started at clientY `y` (it opens on the other half of a phone screen). */
-export function openDock(tasks, y) {
+export function openDock(tasks, y, { fresh = false, capture = false } = {}) {
   closeDock();
   dockState.day = null;
   dockState.field = "due";
+  dockState.points = null;
+  dockState.capture = capture;
   const one = tasks.length === 1 ? tasks[0] : null;
   const pad = (kind, value, label, extra = {}) => h("div", { class: `dock-pad ${extra.cls || ""}`, dataset: { dock: `${kind}:${value}` } },
     extra.ico ? icon(extra.ico, "ico sm") : null, extra.dot ? h("span", { class: `dot-color ${extra.dot}` }) : null, h("span", {}, label));
   const days = nextDays();
   face = clockFace();
   dock = h("div", { class: `dock ${y > innerHeight / 2 ? "at-top" : "at-bottom"}`, "aria-hidden": "true" },
-    h("div", { class: "dock-row acts" },
+    fresh ? h("div", { class: "dock-row acts" }, h("span", { class: "dock-cap" }, "New task: drop where it goes"))
+    : capture ? h("div", { class: "dock-row acts" }, h("span", { class: "dock-cap" }, "Points make it a task"),
+      pad("act", "delete", "Discard", { ico: "trash", cls: "bad" }))
+    : h("div", { class: "dock-row acts" },
       one && one.status === "open" ? pad("act", "finish", "Finish", { ico: "check", cls: "good" }) : null,
       one ? pad("act", "open", "Open", { ico: "chevron" }) : null,
       pad("act", "delete", "Delete", { ico: "trash", cls: "bad" })),
+    fresh ? null : pointsRow(one, pad),
     h("div", { class: "dock-row prio" }, [1, 2, 3, 4].map((p) => pad("priority", p, p === 4 ? "None" : `P${p}`, { ico: "flag", cls: `p${p}` }))),
     h("div", { class: "dock-row mode" }, pad("field", "due", "Deadline", { cls: "on" }), pad("field", "scheduledAt", "Plan for")),
     h("div", { class: "dock-row days" }, days.map(([k, top, num]) => h("div", { class: "dock-pad day", dataset: { dock: `day:${k}` } },
       h("span", { class: "dw" }, top), h("span", { class: "dn" }, num))),
     pad("day", "none", "No date", { cls: "ghosty day" })),
     h("div", { class: "dock-clock", dataset: { dock: "clock:" } }, face),
-    giveRow(tasks, pad),
+    fresh ? null : giveRow(tasks, pad),
     projectCarousel(pad));
   document.body.append(dock);
   requestAnimationFrame(() => dock?.classList.add("in"));
   return dock;
+}
+
+/** Points: the effort scale. The value the task has (or a captured line usually gets) is marked. */
+function pointsRow(one, pad) {
+  const mark = one ? (one.capture ? one.suggested?.points : one.points) : null;
+  const steps = mark && !POINT_STEPS.includes(mark) ? [...POINT_STEPS, mark].sort((a, b) => a - b) : POINT_STEPS;
+  return h("div", { class: "dock-row pts" }, steps.map((v) => pad("points", v, String(v), { cls: v === mark ? "suggested" : "" })));
+}
+
+/** Mark a points pad as the one that stuck. */
+export function stickPoints(v) {
+  dockState.points = v;
+  for (const el of dock?.querySelectorAll("[data-dock^='points:']") || []) el.classList.toggle("armed", el.dataset.dock === `points:${v}`);
 }
 
 /** Right under the clock: who to give the task(s) to. Only when every dragged task can be given. */
@@ -136,7 +157,8 @@ export function targetAt(x, y, task) {
   }
   face?.hand(null);
   const label = {
-    act: { finish: "Finish it", open: "Open it", delete: "Delete it" }[raw],
+    act: { finish: "Finish it", open: "Open it", delete: dockState.capture ? "Discard it" : "Delete it" }[raw],
+    points: dockState.capture ? `Make it a task for ${raw} pts (hold, then a day or project)` : `${raw} points`,
     priority: PRIORITY_NAMES[raw],
     field: raw === "due" ? "Set the deadline" : "Set the planned day",
     day: raw === "none" ? (dockState.field === "due" ? "No deadline" : "Not planned") : dayLabel(raw),

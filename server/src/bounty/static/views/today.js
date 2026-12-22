@@ -2,7 +2,7 @@
 
 import { reschedule } from "../lib/actions.js";
 import { byDue, openTasks, state } from "../lib/store.js";
-import { ask, dayDiff, fill, h, run } from "../lib/ui.js";
+import { dayDiff, dayKey, fill, h, run } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { avoidanceCard } from "../components/avoidance.js";
 import { todayGoal } from "./insights.js";
@@ -21,7 +21,6 @@ export default {
 
     const moveAll = overdue.length > 1
       ? h("button", { type: "button", class: "ghost small", onclick: run(async () => {
-        if (!(await ask({ title: `Move ${overdue.length} overdue tasks to today?`, ok: "Move" }))) return;
         await reschedule(overdue, new Date());
       }) }, "Move all to today") : null;
 
@@ -35,9 +34,8 @@ export default {
       avoidanceCard(),
       section("Overdue", overdue, { actions: moveAll, cls: "overdue" }),
       overdue.length ? h("p", { class: "muted small" }, "It happens. Open one to re-plan it, or make it smaller.") : null,
-      section(overdue.length ? "Today" : null, today, { when: "time" }),
-      !overdue.length && !today.length
-        ? empty("Nothing due today. Press + to add a task.") : null,
+      section(overdue.length || !today.length ? "Today" : null, today, { when: "time", drop: `day:${dayKey(new Date())}`,
+        empty: overdue.length ? "Drop an overdue task here to do it today." : "Nothing due today. Press + to add a task, or drag the + here." }),
       h("div", { class: "links" },
         undated ? linkRow("#anytime", "No date", { ico: "browse", count: undated }) : null,
         linkRow("#plan", "Plan the week", { ico: "upcoming" }),

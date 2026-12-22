@@ -60,7 +60,11 @@ Rather not learn the syntax? Use the buttons under the line: **Due**, **Plan**, 
 
 Enter adds the task and keeps quick add open for the next one. Shift+Enter starts a new line.
 
-**A line without points** (`call the dentist`) doesn't become a task yet: it waits in the [Inbox](#inbox) with a row of point values to tap. Nothing in the Inbox can cost you anything.
+**A line without points** (`call the dentist`) doesn't become a task yet: it waits in the [Inbox](#inbox) with a **Set points** button (or drag it onto a points value in the dock). Nothing in the Inbox can cost you anything.
+
+**Points like last time.** Once you've given a task like it points twice, quick add shows a dashed **"8 pts? like last time"** pill: tap it to use that value. The Inbox shows the same guess as **"8 pts?"**. It's only ever a suggestion, from your own tasks, and Bounty never suggests a penalty.
+
+**Quick add starts where you are.** Opened on a project, a new task goes to that project (the pill shows it; × removes it), and the next one goes there too. On a label, the line starts with that label.
 
 > **Try it:** [open quick add](#capture) and make a task with points. This part ticks itself off.
 
@@ -151,16 +155,23 @@ CLI: `bounty projects`, `bounty sections`, `bounty labels`, `bounty move 12 --pr
 **Drag a task** (with a mouse; on a phone hold it a moment, or swipe it left) and it turns into a ball while a **dock** of targets opens:
 
 - finish, open, delete
+- **points**: 1, 2, 3, 5, 8 … 50. Drop on one to set them, or hover a moment until it sticks and carry on to a day or the clock
 - a priority, a project
 - the next eight days, and an analog **clock**: the angle is the time, the inner ring AM, the outer ring PM. Hover a day for a moment and it sticks, then carry on to the clock to set day and time in one drag.
 - the **Deadline / Plan for** switch picks which date you're setting
 - **Give to**: a person, or anyone
 
-You can also drop a task onto a project in the sidebar, a board column or a calendar day.
+You can also drop a task onto a project in the sidebar, a board column, a calendar day, or a day's heading on [Today](#today) and [Upcoming](#upcoming) (the week strip's days too). Dropped on today, a task whose time has passed moves to an hour from now.
+
+**Drag the +** (the sidebar's **Add task**, or the **+** in the phone's tab bar) instead of tapping it: the dock opens for a task that doesn't exist yet. Drop it on a day, the clock, a priority or a project and quick add opens with that already set.
+
+**Drag a captured line** (an Inbox row that still needs points) onto a points value and it becomes a task. Hold on a value until it sticks, then drop it on a day or a project to file it there in one move. Dropped somewhere else first, Bounty asks for the points. **Discard** in the dock throws the line away.
 
 **On every row** the flag and the points are cyclers: click to raise the priority or step the points up (1, 2, 3, 5, 8, 13, 20, 30, 50); right-click (shift-click, or flick down on a phone) to lower.
 
-**In the task pane** dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for when you'd rather type.
+**In the task pane** dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for when you'd rather type. **Pick a date…** opens your device's calendar. **Finish** and **Start** sit at the top; the first step, cue, effort and dread are folded into **Make it easier to start** (open by itself when the task is overdue or has them).
+
+> **Try it:** drag the **+** onto tomorrow in the dock, or drag an [Inbox](#inbox) line onto a points value.
 
 > **Try it:** on [Today](#today), drag a task and drop it on tomorrow in the dock.
 
@@ -192,7 +203,7 @@ Bounty is built to get you going again, not to punish you.
 2. **Re-plan it** within the **rescue window** (2 hours by default). **Re-plan** offers a fresh start (this evening, tomorrow morning, the weekend, Monday, the 1st), the smallest next step, and a cue ("Tuesday after lunch"). No penalty.
 3. **Past the window**, the penalty is charged once and the miss is recorded. Your accountability partner, if you have one, hears about it (not for `#private` tasks).
 
-[Today](#today) also has **Move all to today** for overdue tasks. Deleting an open, overdue task counts as a miss; deleting anything else is free.
+[Today](#today) also has **Move all to today** for overdue tasks (no "are you sure?": it just does it). Deleting an open, overdue task counts as a miss; deleting anything else is free.
 
 **Tasks you keep moving later** (twice in two weeks) are **postponed**; your partner sees them, with one note the third time.
 
@@ -422,6 +433,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
+- **2026-12-21: Less typing.** Points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

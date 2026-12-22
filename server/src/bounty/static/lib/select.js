@@ -106,12 +106,21 @@ export function pickDay() {
     ["In two weeks", addDays(d, 14)]].map(([label, x]) => ({ label, value: dayKey(x) }));
   items.push({ label: "Pick a date…", value: "pick" });
   items.push({ label: "No date", value: null });
-  return pick("Reschedule to", items).then(async (v) => {
-    if (v !== "pick") return v;
-    const typed = await ask({ title: "Reschedule to", body: "A date, as YYYY-MM-DD.", input: "YYYY-MM-DD", value: dayKey(d), ok: "Move" });
-    if (!typed) return undefined;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(typed.trim())) { toast("Use YYYY-MM-DD"); return undefined; }
-    return typed.trim();
+  return pick("Reschedule to", items).then((v) => (v === "pick" ? pickDate("Reschedule to", dayKey(d)) : v));
+}
+
+/** A calendar for any other day (the browser's own date picker): resolves to "YYYY-MM-DD", or undefined. */
+export function pickDate(title, value = "") {
+  return new Promise((resolve) => {
+    let out;
+    const input = h("input", { type: "date", value, "aria-label": title, required: true });
+    const dlg = h("dialog", { class: "ask", "aria-label": title }, h("form", { method: "dialog" }, h("h3", {}, title), input,
+      h("div", { class: "row end" }, h("button", { value: "cancel", class: "ghost", formnovalidate: true }, "Cancel"),
+        h("button", { value: "ok", class: "primary" }, "Move"))));
+    dlg.addEventListener("close", () => { if (dlg.returnValue === "ok" && input.value) out = input.value; dlg.remove(); resolve(out); });
+    showModal(dlg);
+    input.focus();
+    try { input.showPicker?.(); } catch { /* needs a user gesture in some browsers: the field is there */ }
   });
 }
 
