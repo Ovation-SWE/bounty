@@ -378,7 +378,7 @@ Set these up in [Settings › Notifications](#settings/notifications):
 - **This browser:** "Enable notifications on this device" (needs HTTPS or localhost).
 - **ntfy:** your own topic, then subscribe in the ntfy app.
 - **Android app:** checks every 15 minutes, with Complete / Snooze buttons, and fires place reminders.
-- **Mac app:** checks every minute while it runs. The menu bar shows your balance, the counts and the daily goal; ⌃⌥B captures from any app.
+- **Mac app:** checks every minute while it runs. The menu bar shows your balance, the counts, the daily goal and a checklist of what's overdue or due today: click a circle to finish a task, click its title to open it. ⌃⌥B captures from any app.
 
 > **Try it:** turn on notifications for this device, then send a test.
 
@@ -450,7 +450,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
-- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; settings that save themselves; a Capture tile in Android's Quick Settings; **Add to Bounty** in the Mac's Services menu; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
+- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; settings that save themselves; a Capture tile in Android's Quick Settings; **Add to Bounty** in the Mac's Services menu and a Today checklist in its menu bar; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).
