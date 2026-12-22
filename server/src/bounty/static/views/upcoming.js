@@ -25,7 +25,8 @@ export default {
       ...Array.from({ length: 7 }, (_, i) => {
         const d = addDays(today, i);
         const n = byDay.get(dayKey(d))?.length || 0;
-        return h("button", { type: "button", class: i === 0 ? "on" : "", "aria-label": `${fmtDay(d, { long: true })}, ${n} tasks`, "data-drop": `day:${dayKey(d)}`,
+        return h("button", { type: "button", class: i === 0 ? "on" : "", "aria-current": i === 0 ? "date" : null,
+          "aria-label": `${fmtDay(d, { long: true })}, ${n ? `${n} task${n === 1 ? "" : "s"}` : "nothing due"}`, "data-drop": `day:${dayKey(d)}`,
           onclick: (e) => {
             for (const b of strip.children) b.classList.toggle("on", b === e.currentTarget);
             document.getElementById(`day-${dayKey(d)}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });

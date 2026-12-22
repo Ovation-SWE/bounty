@@ -179,6 +179,8 @@ You can also drop a task onto a project in the sidebar, a board column, a calend
 
 **On every row** the flag and the points are cyclers: click to raise the priority or step the points up (1, 2, 3, 5, 8, 13, 20, 30, 50); right-click (shift-click, or flick down on a phone) to lower.
 
+**On a phone**, Today shows a card the first time, **Tasks move under your finger**: swipe right to finish, swipe left or hold to pick a task up, tap or flick the points and the flag. **Got it** puts it away on that device.
+
 **In the task pane** dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for when you'd rather type. **Pick a date…** opens your device's calendar. **Finish** and **Start** sit at the top; the first step, cue, effort and dread are folded into **Make it easier to start** (open by itself when the task is overdue or has them).
 
 > **Try it:** drag the **+** onto tomorrow in the dock, or drag an [Inbox](#inbox) line onto a points value.

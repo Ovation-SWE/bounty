@@ -1148,6 +1148,8 @@ label.invite { display: inline-flex; align-items: center; gap: .3rem; }
 .guide-card { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tui-gutter-md); margin: 0 0 var(--tui-gutter-md); }
 .guide-card h2 { margin: 0; font-size: inherit; }
 .guide-card .grow { flex: 1 1 16rem; }
+.gesture-card ul { margin: var(--tui-gutter-xs) 0 0; padding-left: 1.2em; }
+.gesture-card strong { color: var(--tui-on-surface); }
 .tag-new { color: var(--tui-primary); font-weight: 700; }
 .md-list { padding-left: 2.5ch; }
 .md-list li { margin: var(--tui-gutter-xs) 0; }
