@@ -654,6 +654,8 @@ def cmd_parse(args):
     bits = [f"title: {r['title']!r}", *(f"{k}: {r[k]}" for k in ("points", "penalty", "due", "repeat", "project") if r[k] is not None)]
     if r["tags"]:
         bits.append("tags: " + " ".join("#" + t for t in r["tags"]))
+    if r.get("duePast"):
+        bits.append("warning: that due time has already passed" + (f"; did you mean {r['dueSuggest']}?" if r.get("dueSuggest") else ""))
     if r.get("suggested"):
         s = r["suggested"]
         bits.append(f"suggested points: {s['points']:g} (from {s['seen']} of your tasks with the {s['basis']})")

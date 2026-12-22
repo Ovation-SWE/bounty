@@ -136,3 +136,13 @@ def test_a_line_from_quick_adds_buttons_reads_back():
     assert (r["effort"], r["dread"], r["firstStep"], r["repeat"]) == (60, 3, "find it", "weekly:TU")
     assert local(r) == datetime(2027, 1, 5, 18, 30, tzinfo=DEN)
     assert datetime.fromisoformat(r["scheduledAt"]).astimezone(DEN) == datetime(2027, 1, 2, 9, tzinfo=DEN)
+
+
+def test_a_due_time_that_has_passed_is_flagged_with_the_next_one():
+    r = p("call mom today 9am")  # it's 1pm
+    assert local(r).hour == 9 and r["duePast"] is True
+    s = datetime.fromisoformat(r["dueSuggest"]).astimezone(DEN)
+    assert (s.month, s.day, s.hour) == (12, 9, 9)
+    later = p("call mom today 6pm")
+    assert "duePast" not in later and "dueSuggest" not in later
+    assert "duePast" not in p("gym mon 6pm")  # a weekday is always the next one

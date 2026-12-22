@@ -547,6 +547,7 @@ button.qa-pill.suggested { border-style: dashed; color: var(--tui-tertiary); min
 .qa-pill.p2 { color: var(--p2); border-color: var(--p2); }
 .qa-pill.p3 { color: var(--p3); border-color: var(--p3); }
 .qa-help { margin: 0 var(--tui-gutter-xs); }
+.qa-help .qa-late { background: none; border: 1px dashed var(--tui-tertiary); color: var(--tui-tertiary); font: inherit; padding: 0 var(--tui-gutter-sm); min-height: 26px; cursor: pointer; }
 .qa-tools { display: flex; flex-wrap: wrap; gap: 0; padding: 0; margin: 0; }
 .qa-tools > .qa-tool { margin: 0 -1px -1px 0; }
 /* a phone: one row that scrolls sideways */

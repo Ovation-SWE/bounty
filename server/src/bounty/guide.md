@@ -64,6 +64,8 @@ Enter adds the task and keeps quick add open for the next one. Shift+Enter start
 
 **Points like last time.** Once you've given a task like it points twice, quick add shows a dashed **"8 pts? like last time"** pill: tap it to use that value. The Inbox shows the same guess as **"8 pts?"**. It's only ever a suggestion, from your own tasks, and Bounty never suggests a penalty.
 
+**A time that has passed.** Type “call mom today 9am” at 3pm and quick add says **“That was 6 hours ago.”** with a button, **Make it tomorrow 9:00 AM**: tap it to move the task to the next time that clock time comes round. Press Enter instead to keep the time you typed. `bounty parse` prints the same warning.
+
 **Say it instead.** Where the browser, the Mac app or the Android app can turn speech into text, quick add shows a microphone (no AI needed). Say the line the way you'd type it, "call mom tomorrow at 6 pm 10 points", and the pills show what Bounty heard; press **Add**. On Android the phone's own speech sheet opens.
 
 **Quick add starts where you are.** Opened on a project, a new task goes to that project (the pill shows it; × removes it), and the next one goes there too. On a label, the line starts with that label.
@@ -443,7 +445,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
-- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
+- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

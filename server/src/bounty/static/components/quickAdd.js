@@ -35,7 +35,19 @@ const fmtEffort = (m) => (m % 60 ? `${m} min` : `${m / 60}h`);
 
 let dlg = null;
 
-/** Quick add. `to`: a member's id, "anyone", or "pick" (open the For chips). `preset`: fields already chosen
+/** A due time that has passed: how long ago, and the same clock time the next day it's still ahead. */
+export function passed(due, now = new Date()) {
+  const d = new Date(due), min = Math.round((now - d) / 60000);
+  if (!(min > 0)) return null;
+  const next = new Date(now);
+  next.setHours(d.getHours(), d.getMinutes(), 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  const ago = min < 60 ? `${min} minute${min === 1 ? "" : "s"} ago` : min < 60 * 36 ? `${Math.round(min / 60)} hour${Math.round(min / 60) === 1 ? "" : "s"} ago`
+    : `${Math.round(min / 1440)} days ago`;
+  return { ago, next };
+}
+
+/** /** Quick add. `to`: a member's id, "anyone", or "pick" (open the For chips). `preset`: fields already chosen
  *  (a "+" dropped on a day or a project, lib/dnd.js); without one, the screen you're on (a project, a label). */
 export function openQuickAdd(prefill = "", { to = null, preset = null } = {}) {
   if (!state.me) return;
@@ -166,7 +178,11 @@ function ownerDialog(prefill, presetTo = null, preset = {}) {
       m.to ? pill("to", m.to === "anyone" ? "→ Anyone" : `→ ${forName(m)}`, m.toError ? "bad" : "give", () => giveTo(null)) : null,
     ]));
     pills.hidden = !pills.childElementCount;
-    help.textContent = long
+    const late = !long && text && m.due ? passed(m.due) : null;
+    if (late) {  // "today 9am" at 3pm: say so, with the next time it comes round one tap away (Enter still adds it as it is)
+      fill(help, `That was ${late.ago}. `, h("button", { type: "button", class: "link qa-late",
+        onclick: () => setField("due", late.next.toISOString()) }, `Make it ${fmtWhen(late.next.toISOString())}`));
+    } else help.textContent = long
       ? aiOn() ? "That's a lot for one task, so Add hands it to Assist, which splits it into tasks for you to pick."
         : "That's a lot for one task: a title keeps the first 300 characters."
       : !text ? "Type it the way you'd say it, e.g. \u201ccall mom tomorrow 6pm 10p @home\u201d, or use the buttons."
