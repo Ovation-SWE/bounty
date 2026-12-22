@@ -2,7 +2,7 @@
 
 import { del, patch, post } from "./api.js";
 import { changed, state } from "./store.js";
-import { addDays, ask, fmtPts, startOfDay, toast } from "./ui.js";
+import { addDays, ask, fmtPts, startOfDay, toast, toastText } from "./ui.js";
 
 export async function complete(t) {
   const r = await post(`/api/tasks/${t.id}/done`);
@@ -48,12 +48,46 @@ export const RESCHEDULE = [
 ];
 
 export async function reschedule(tasks, day) {
+  return undoable(tasks, () => moveTo(tasks, day));
+}
+async function moveTo(tasks, day) {
   for (const t of tasks) {
     let due = movedDue(t, day);
     if (due < new Date()) due = new Date(Date.now() + 3600000); // never "move" something into the past
     await patch(`/api/tasks/${t.id}`, { due: due.toISOString() });
   }
   toast(tasks.length === 1 ? "Moved" : `${tasks.length} tasks moved`);
+  await changed();
+}
+
+// --- undo for edits: dates, priority, points, where a task sits ------------------------------------------------
+
+const UNDO_FIELDS = ["due", "scheduledAt", "priority", "points", "projectId", "sectionId", "parentId"];
+const snap = (t) => Object.fromEntries(UNDO_FIELDS.map((k) => [k, t[k] ?? null]));
+const same = (k, a, b) => (k === "due" || k === "scheduledAt" ? (a ? Date.parse(a) : null) === (b ? Date.parse(b) : null) : a === b);
+
+/** Remember `tasks` as they are, run `fn` (which says what it did in a toast), then offer Undo in that toast: it
+ *  puts back whatever changed. A due time moved straight back doesn't count as postponed (the server sees to it). */
+export async function undoable(tasks, fn, msg = null) {
+  const before = tasks.filter((t) => t?.id).map((t) => ({ id: t.id, title: t.title, fields: snap(t) }));
+  const r = await fn();
+  if (!before.length) return r;
+  const text = msg || toastText() || (before.length === 1 ? "Changed" : `${before.length} tasks changed`);
+  toast(text, { label: "Undo", run: () => putBack(before).catch((e) => toast(e.message)) });
+  return r;
+}
+
+async function putBack(before) {
+  let n = 0;
+  for (const b of before) {
+    const now = state.tasks.find((t) => t.id === b.id);
+    if (!now || now.status !== "open") continue;
+    const fields = Object.fromEntries(Object.entries(b.fields).filter(([k, v]) => !same(k, v, now[k] ?? null)));
+    if (!Object.keys(fields).length) continue;
+    await patch(`/api/tasks/${b.id}`, fields);
+    n++;
+  }
+  toast(n ? (before.length === 1 ? "Put back" : `${n} put back`) : "Nothing to put back");
   await changed();
 }
 

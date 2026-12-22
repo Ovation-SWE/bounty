@@ -163,6 +163,8 @@ CLI: `bounty projects`, `bounty sections`, `bounty labels`, `bounty move 12 --pr
 
 You can also drop a task onto a project in the sidebar, a board column, a calendar day, or a day's heading on [Today](#today) and [Upcoming](#upcoming) (the week strip's days too). Dropped on today, a task whose time has passed moves to an hour from now.
 
+**Changed your mind?** Every drop (a date, the clock, points, a priority, a project, a sub-task) and the selection bar's **Reschedule**, **Move** and **Priority** show **Undo** in the message (or press `z`). It puts the tasks back as they were. A due date moved later and straight back within 15 minutes doesn't count as postponed.
+
 **Drag the +** (the sidebar's **Add task**, or the **+** in the phone's tab bar) instead of tapping it: the dock opens for a task that doesn't exist yet. Drop it on a day, the clock, a priority or a project and quick add opens with that already set.
 
 **Drag a captured line** (an Inbox row that still needs points) onto a points value and it becomes a task. Hold on a value until it sticks, then drop it on a day or a project to file it there in one move. Dropped somewhere else first, Bounty asks for the points. **Discard** in the dock throws the line away.
@@ -203,9 +205,9 @@ Bounty is built to get you going again, not to punish you.
 2. **Re-plan it** within the **rescue window** (2 hours by default). **Re-plan** offers a fresh start (this evening, tomorrow morning, the weekend, Monday, the 1st), the smallest next step, and a cue ("Tuesday after lunch"). No penalty.
 3. **Past the window**, the penalty is charged once and the miss is recorded. Your accountability partner, if you have one, hears about it (not for `#private` tasks).
 
-[Today](#today) also has **Move all to today** for overdue tasks (no "are you sure?": it just does it). Deleting an open, overdue task counts as a miss; deleting anything else is free.
+[Today](#today) also has **Move all to today** for overdue tasks. It doesn't ask "are you sure?": **Undo** in the message puts them back. Deleting an open, overdue task counts as a miss; deleting anything else is free.
 
-**Tasks you keep moving later** (twice in two weeks) are **postponed**; your partner sees them, with one note the third time.
+**Tasks you keep moving later** (twice in two weeks) are **postponed**; your partner sees them, with one note the third time. A move you take straight back with **Undo** doesn't count.
 
 CLI: `bounty replan 12 --to tomorrow --first-step "open the doc"`, `bounty failures`, `bounty postponed`.
 
@@ -433,7 +435,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
-- **2026-12-21: Less typing.** Points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; a tidier task pane. [See how](#guide/drag).
+- **2026-12-21: Less typing.** Points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

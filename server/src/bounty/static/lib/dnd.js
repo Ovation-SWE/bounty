@@ -23,7 +23,7 @@ import { openDetail } from "../components/detail.js";
 import { openQuickAdd, presetFrom } from "../components/quickAdd.js";
 import { onDay } from "../components/pickers.js";
 import { upload } from "../components/taskExtras.js";
-import { complete, reschedule, save } from "./actions.js";
+import { complete, reschedule, save, undoable } from "./actions.js";
 import { del, post } from "./api.js";
 import { giveTask } from "./people.js";
 import { changed, state } from "./store.js";
@@ -295,6 +295,13 @@ async function drop(d, field, stuck = null) {
   const { hit, ids, tasks } = d;
   if (d.fresh) return openQuickAdd("", { preset: freshPreset(hit, field) });
   if (d.capture) return dropCapture(d.capture, hit, field, stuck);
+  // finishing has its own Undo, deleting asks first; everything else can be put back from the toast
+  if (["act", "field", "pnav", "give"].includes(hit.kind)) return apply(d, field, stuck);
+  return undoable(tasks, () => apply(d, field, stuck));
+}
+
+async function apply(d, field, stuck) {
+  const { hit, ids, tasks } = d;
   // points that stuck on the way go with any drop
   if (stuck != null && hit.kind !== "points" && !(hit.kind === "act" && hit.value === "delete")) await bulk("edit", ids, { fields: { points: stuck } });
   const one = tasks.length === 1 ? tasks[0] : null;

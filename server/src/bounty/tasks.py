@@ -425,6 +425,8 @@ def update(store: Store, task_id: int, data: dict) -> dict:
             labels.set_for_task(store, task_id, r["user_id"], json.loads(d["tags"]))
         if cols.get("due") and r["due"] and parse_time(cols["due"]) > parse_time(r["due"]):
             activity.record(store, r["user_id"], None, "postponed", task_id, **{"from": r["due"], "to": cols["due"]})
+        elif cols.get("due") and r["due"] and parse_time(cols["due"]) < parse_time(r["due"]):
+            activity.unpostpone(store, r["user_id"], task_id, r["due"], cols["due"])
         if {"due", "scheduled_at"} & cols.keys():
             from . import reminders
             reminders.retime_task(store, task_id)  # relative reminders follow the task's time

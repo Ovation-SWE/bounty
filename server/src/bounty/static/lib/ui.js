@@ -107,6 +107,8 @@ export function toast(msg, action) {
   t.onpointerenter = t.onfocusin = () => clearTimeout(toastTimer);
   t.onpointerleave = t.onfocusout = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, wait / 2); };
 }
+/** What the toast says now ("" when none shows). */
+export const toastText = () => ($("#toast").hidden ? "" : $("#toast span")?.textContent || "");
 /** Run the showing toast's action, if it has one. True if it ran. */
 export function runToastAction() {
   if (!toastAct || $("#toast").hidden) return false;

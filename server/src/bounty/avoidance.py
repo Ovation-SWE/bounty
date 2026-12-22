@@ -38,6 +38,7 @@ def signals(store: Store, user_id: int, when: datetime | None = None) -> dict[in
     out: dict[int, list[str]] = {}
     for r in store.all("SELECT a.task_id FROM activity a JOIN tasks t ON t.id = a.task_id AND t.status = 'open'"
                        " WHERE a.user_id = ? AND a.kind IN ('snoozed', 'postponed') AND a.at >= ?"
+                       f" AND (a.kind = 'snoozed' OR {activity.NOT_UNDONE})"
                        " GROUP BY a.task_id HAVING COUNT(*) >= ?", user_id, iso(t - timedelta(days=SNOOZE_DAYS)), SNOOZES):
         out.setdefault(r["task_id"], []).append("snoozes")
     marks = ", ".join("?" * len(TOUCHES))

@@ -23,7 +23,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends
 
-from . import members, notify
+from . import activity, members, notify
 from .db import Store, iso, now, points
 
 PRIVATE = "private"
@@ -121,6 +121,7 @@ def postponed(store: Store, user_id: int, partner_id: int | None = None, include
     rows = store.all(
         "SELECT t.id, t.title, t.due, t.created_by, t.offered_by, COUNT(*) AS n, MAX(a.at) AS last"
         " FROM activity a JOIN tasks t ON t.id = a.task_id WHERE a.user_id = ? AND a.kind = 'postponed' AND a.at >= ?"
+        f" AND {activity.NOT_UNDONE}"
         " AND t.status = 'open' GROUP BY t.id HAVING n >= ?"
         " ORDER BY (t.created_by IS ? AND t.created_by IS NOT NULL) DESC, n DESC, last DESC",
         user_id, since, SHOW_AT, partner_id)
@@ -142,7 +143,8 @@ def signal_postponed(store: Store, task_id: int) -> None:
     partner = members.partner_of(store, r["user_id"]) if r else None
     if partner is None or is_private(store, task_id):
         return
-    n = store.one("SELECT COUNT(*) AS n FROM activity WHERE task_id = ? AND kind = 'postponed' AND at >= ?",
+    n = store.one(f"SELECT COUNT(*) AS n FROM activity a WHERE a.task_id = ? AND a.kind = 'postponed' AND a.at >= ?"
+                  f" AND {activity.NOT_UNDONE}",
                   task_id, iso(now() - timedelta(days=WINDOW_DAYS)))["n"]
     if n != SIGNAL_AT:
         return

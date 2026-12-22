@@ -3,6 +3,7 @@
 // Every bulk action is one POST /api/tasks/bulk: the server applies each task through its normal path.
 
 import { post } from "./api.js";
+import { undoable } from "./actions.js";
 import { changed, projectTree, sectionsOf, state } from "./store.js";
 import { addDays, announce, ask, dayKey, fill, h, icon, run, showModal, toast } from "./ui.js";
 
@@ -126,20 +127,22 @@ export function pickDate(title, value = "") {
 
 // --- the actions, for the bar and the keyboard -------------------------------------------------------------
 
+const tasksOf = (ids) => ids.map((id) => state.tasks.find((t) => t.id === id)).filter(Boolean);
+
 export const actions = {
   complete: (ids) => bulk("complete", ids),
   async reschedule(ids) {
     const day = await pickDay();
     if (day === undefined) return;
-    await bulk("reschedule", ids, day === null ? { due: null } : { date: day });
+    await undoable(tasksOf(ids), () => bulk("reschedule", ids, day === null ? { due: null } : { date: day }));
   },
   async move(ids) {
     const to = await pickPlace();
-    if (to) await bulk("move", ids, to);
+    if (to) await undoable(tasksOf(ids), () => bulk("move", ids, to));
   },
   async priority(ids) {
     const p = await pick("Priority", PRIORITIES.map(([n, label]) => ({ label, value: n })));
-    if (p) await bulk("priority", ids, { priority: p });
+    if (p) await undoable(tasksOf(ids), () => bulk("priority", ids, { priority: p }));
   },
   async label(ids) {
     const names = state.structure.labels.map((l) => l.name);
