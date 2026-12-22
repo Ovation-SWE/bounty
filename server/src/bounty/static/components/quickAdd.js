@@ -410,17 +410,17 @@ function taskFields(m) {
   return out;
 }
 
-/** With AI on: "Assist" splits what's typed into proposed tasks, and (where the browser can transcribe speech)
- *  a microphone fills the line from what you say, then does the same. With AI off: nothing. */
+/** Where the browser can transcribe speech, a microphone fills the line from what you say: quick add reads it like
+ *  anything typed ("call mom tomorrow 6pm 10 points"), pills and all, and you press Add. With AI on, "Assist" splits
+ *  what's typed into proposed tasks, and a long ramble that's said goes there by itself. */
 function aiButtons(line, close, expanded) {
-  if (!aiOn()) return [];
   const assist = (text) => { close(); return runAssist(text); };
-  const btns = [h("button", { type: "button", class: "ghost small qa-assist", title: "Let Claude split this into tasks",
+  const btns = aiOn() ? [h("button", { type: "button", class: "ghost small qa-assist", title: "Let Claude split this into tasks",
     onclick: run(async () => {
       const text = line.value.trim();
       if (!text || expanded()) return line.focus();
       await assist(text);
-    }) }, icon("spark"), " Assist")];
+    }) }, icon("spark"), " Assist")] : [];
   if (Speech) {
     let rec = null;
     const mic = h("button", { type: "button", class: "icon-btn", "aria-label": "Say it", "aria-pressed": "false", title: "Say it" }, icon("mic"));
@@ -443,12 +443,13 @@ function aiButtons(line, close, expanded) {
         mic.setAttribute("aria-pressed", "false");
         mic.classList.remove("on");
         const text = line.value.trim();
-        if (heard && text) run(() => assist(text))();
+        if (heard && text && text.length > LINE_MAX && aiOn()) run(() => assist(text))();
+        else line.focus();
       };
       rec.start();
       mic.setAttribute("aria-pressed", "true");
       mic.classList.add("on");
-      toast("Listening… tap the microphone again when you're done.");
+      if (!window.BountyAndroid) toast("Listening… say it like you'd type it, then tap the microphone again.");
     });
     btns.push(mic);
   }

@@ -36,7 +36,10 @@ const HOLD_MS = 320, DWELL_MS = 260;
 let start = null, touch = null, drag = null, eatClicks = 0, scrollRaf = 0;
 
 const taskOf = (id) => state.tasks.find((t) => t.id === id);
-const vibrate = (ms) => { try { navigator.vibrate?.(ms); } catch { /* fine */ } };
+// A bump under the finger: the Android app's haptics (a WebView can't vibrate by itself), else the browser's.
+const vibrate = (ms, kind = ms >= 10 ? "lift" : "tick") => {
+  try { if (window.BountyAndroid?.haptic) window.BountyAndroid.haptic(kind); else navigator.vibrate?.(ms); } catch { /* fine */ }
+};
 
 export function initDrag() {
   // --- mouse and pen ---

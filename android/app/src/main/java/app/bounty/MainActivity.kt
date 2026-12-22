@@ -9,7 +9,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.text.InputType
+import android.view.HapticFeedbackConstants
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -18,13 +20,28 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 
 /**
  * The Bounty web app in a WebView, plus what a page can't do on its own: notifications while the app
- * is closed (Notifier polls the server). The server address is asked for once and kept in prefs.
+ * is closed (Notifier polls the server), speech to text (the system's recognizer; a WebView has none that works)
+ * and haptics for drag and drop. The server address is asked for once and kept in prefs.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
+
+    /** What the system's speech sheet heard goes back to the page's listener (lib/ai.js AndroidSpeech). */
+    private val speech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        val js = "window.__bountyHeard && window.__bountyHeard(${org.json.JSONObject.quote(text ?: "")})"
+        web.evaluateJavascript(js, null)
+    }
+
+    private fun speechIntent(lang: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PROMPT, "Say the task, like \"call mom tomorrow 6pm 10 points\"")
+        if (lang.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -168,6 +185,28 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun checkForUpdate() = runOnUiThread { Updater.checkNow(this@MainActivity) }
+
+        /** Whether this phone has a speech recognizer to open. */
+        @JavascriptInterface
+        fun canListen(): Boolean = speechIntent("").resolveActivity(packageManager) != null
+
+        /** Open the system's speech sheet; the text comes back through window.__bountyHeard (empty: nothing heard). */
+        @JavascriptInterface
+        fun listen(lang: String) = runOnUiThread {
+            try { speech.launch(speechIntent(lang)) } catch (e: android.content.ActivityNotFoundException) {
+                web.evaluateJavascript("window.__bountyHeard && window.__bountyHeard('')", null)
+            }
+        }
+
+        /** A small bump under the finger: "tick" (a target sticks), "lift" (a row picked up), "drop". */
+        @JavascriptInterface
+        fun haptic(kind: String) = runOnUiThread {
+            web.performHapticFeedback(when (kind) {
+                "lift" -> HapticFeedbackConstants.LONG_PRESS
+                "drop" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+                else -> if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK
+            })
+        }
     }
 
     companion object {

@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- to find the system's speech recognizer (Android 11+ hides other apps' activities otherwise) -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Location reminders (Places.kt): geofences, asked for only once you have one -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
