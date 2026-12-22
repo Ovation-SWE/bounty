@@ -215,7 +215,9 @@ Bounty is built to get you going again, not to punish you.
 
 **Tasks you keep moving later** (twice in two weeks) are **postponed**; your partner sees them, with one note the third time. A move you take straight back with **Undo** doesn't count.
 
-CLI: `bounty replan 12 --to tomorrow --first-step "open the doc"`, `bounty failures`, `bounty postponed`.
+**How hard should a slip land?** At the top of [Settings › Pressure and recovery](#settings/recovery), one tap: **Gentle** (no penalty figure in the notice, 12 hours to re-plan, a nudge after 2 days away), **Standard** (the defaults) or **Firm** (plain notices, no rescue window, no nudges). The fields below still fine-tune it.
+
+CLI: `bounty replan 12 --to tomorrow --first-step "open the doc"`, `bounty failures`, `bounty postponed`, `bounty recovery preset gentle`.
 
 ## Getting started on hard things
 <!-- id=start check=work -->
@@ -441,7 +443,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
-- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
+- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at and suggests points "like last time"; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

@@ -59,7 +59,7 @@ CLI = {
     "/api/templates/{ref}/apply": "templates apply",
     "/api/allowance": "allowance show", "/api/allowance/usage": "allowance usage", "/api/pause": "pause",
     "/api/tasks/{task_id}/bundles": "bundle add", "/api/bundles/{bundle_id}": "bundle rm",
-    "/api/allowance/settings": "recovery set", "/api/tasks/{task_id}/replan": "replan",
+    "/api/allowance/settings": "recovery set", "/api/allowance/presets": "recovery preset", "/api/tasks/{task_id}/replan": "replan",
     "/api/comeback": "comeback show", "/api/comeback/fresh-start": "comeback fresh-start",
     "/api/week/plan": "week plan",
     "/api/tasks/{task_id}/start": "start", "/api/work/{session_id}/stop": "stop", "/api/work/current": "work",

@@ -128,3 +128,18 @@ def test_deleting_an_overdue_task_is_a_failure(owner, partner, store):
     owner.delete(f"/api/tasks/{u['id']}")
     assert [(f["title"], f["outcome"]) for f in owner.get("/api/failures").json()] == [("x", "gone")]
     assert [f["title"] for f in partner.get("/api/partner/failures").json()["members"][0]["failures"]] == ["x"]
+
+
+def test_presets_set_the_recovery_keys_in_one_go(owner, partner):
+    r = owner.get("/api/allowance/presets").json()
+    assert r["current"] == "standard" and [p["name"] for p in r["presets"]] == ["gentle", "standard", "firm"]
+    r = owner.put("/api/allowance/presets", json={"name": "gentle"}).json()
+    assert r["current"] == "gentle"
+    s = owner.get("/api/allowance/settings").json()
+    assert s["rescueHours"] == 12 and s["showPenaltyInNotice"] is False and s["allowanceMode"] is False  # allowance untouched
+    assert partner.get("/api/allowance/presets").json()["current"] == "standard"  # each member's own
+    owner.put("/api/allowance/settings", json={"rescueHours": 5})
+    assert owner.get("/api/allowance/presets").json()["current"] is None  # changed by hand
+    assert owner.put("/api/allowance/presets", json={"name": "firm"}).json()["current"] == "firm"
+    assert owner.get("/api/allowance/settings").json()["rescueHours"] == 0
+    assert owner.put("/api/allowance/presets", json={"name": "brutal"}).status_code == 400

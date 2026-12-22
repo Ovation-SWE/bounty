@@ -101,6 +101,38 @@ SETTINGS: dict[str, tuple[Any, Callable]] = {
 }
 
 
+# One tap instead of a form: how hard a slip lands. Only the recovery keys; the allowance's own constants (still being
+# tuned) are left as they are. Standard is the defaults.
+PRESETS: dict[str, dict] = {
+    "gentle": {"softFail": True, "showPenaltyInNotice": False, "rescueHours": 12, "comebackDays": 2, "nudgeDays": 2},
+    "standard": {k: SETTINGS[k][0] for k in ("softFail", "showPenaltyInNotice", "rescueHours", "comebackDays",
+                                             "nudgeDays")},
+    "firm": {"softFail": False, "showPenaltyInNotice": True, "rescueHours": 0, "comebackDays": 4, "nudgeDays": 0},
+}
+PRESET_TEXT = {
+    "gentle": "Soft notices without the penalty in them, 12 hours to re-plan a slipped task, a nudge after 2 days away.",
+    "standard": "Soft notices, 2 hours to re-plan a slipped task, a nudge after 3 days away.",
+    "firm": "Plain overdue notices, no rescue window: the penalty lands at the due time. No nudges.",
+}
+
+
+def preset_of(s: dict) -> str | None:
+    """The preset `s` matches, or None (some keys set by hand)."""
+    return next((name for name, p in PRESETS.items() if all(s.get(k) == v for k, v in p.items())), None)
+
+
+def presets(store: Store, user_id: int) -> dict:
+    return {"current": preset_of(settings(store, user_id)),
+            "presets": [{"name": n, "text": PRESET_TEXT[n], "settings": p} for n, p in PRESETS.items()]}
+
+
+def apply_preset(store: Store, user: dict, name: str) -> dict:
+    if name not in PRESETS:
+        raise SettingError(f"Unknown preset {name!r}: {', '.join(PRESETS)}.")
+    update_settings(store, user, dict(PRESETS[name]))
+    return presets(store, user["id"])
+
+
 def settings(store: Store, user_id: int) -> dict:
     rows = {r["key"]: r["value"] for r in store.all(
         f"SELECT key, value FROM user_settings WHERE user_id = ? AND key IN ({', '.join('?' * len(SETTINGS))})",
@@ -226,6 +258,16 @@ def router(store: Store, current_user: Callable) -> APIRouter:
         """Your settings ({key: value}, null resets one)."""
         update_settings(store, user, data, member)
         return settings(store, members.target(store, user, member))
+
+    @rt.get("/api/allowance/presets")
+    def get_presets(user: dict = Depends(current_user)):
+        """Gentle, Standard, Firm: which one your settings match (`current`, null if none) and what each sets."""
+        return presets(store, user["id"])
+
+    @rt.put("/api/allowance/presets")
+    def put_preset(name: str = Body(..., embed=True), user: dict = Depends(current_user)):
+        """Set the recovery settings to a preset."""
+        return apply_preset(store, user, name)
 
     @rt.get("/api/tasks/{task_id}/replan")
     def get_replan(task_id: int, user: dict = Depends(current_user)):

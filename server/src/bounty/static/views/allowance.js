@@ -155,8 +155,25 @@ const FIELDS = [
   ]],
 ];
 
+/** Gentle, Standard, Firm: one tap sets how hard a slip lands. The fields below stay for fine tuning. */
+function presetPicker(ps, el) {
+  const label = { gentle: "Gentle", standard: "Standard", firm: "Firm" };
+  return h("div", { class: "card" },
+    h("h3", {}, "How hard should a slip land?"),
+    h("div", { class: "chips pick-chips", role: "radiogroup", "aria-label": "How hard a slip lands" },
+      ps.presets.map((p) => h("button", { type: "button", role: "radio", "aria-checked": String(ps.current === p.name),
+        class: `chip${ps.current === p.name ? " on" : ""}`, title: p.text,
+        onclick: run(async () => {
+          await api("PUT", "/api/allowance/presets", { name: p.name });
+          toast(`${label[p.name]}: ${p.text}`);
+          await recoveryPage(el);
+        }) }, label[p.name] || p.name))),
+    h("p", { class: "muted small" }, ps.current ? ps.presets.find((p) => p.name === ps.current).text
+      : "Your own mix: some settings below were changed by hand. Pick one to start from it."));
+}
+
 export async function recoveryPage(el) {
-  const cur = await get("/api/allowance/settings");
+  const [cur, ps] = await Promise.all([get("/api/allowance/settings"), get("/api/allowance/presets")]);
   const form = h("form", { class: "card fields" });
   for (const [title, fields] of FIELDS) {
     form.append(h("h3", { class: "wide" }, title));
@@ -185,8 +202,9 @@ export async function recoveryPage(el) {
     Object.assign(cur, await api("PUT", "/api/allowance/settings", body));
     toast("Saved");
     await changed();
+    await recoveryPage(el); // the preset it now matches, if any
   }));
   fill(el, h("p", { class: "muted" }, "How Bounty handles slipping and coming back, and the daily app time. "
-    + "Points and penalties work as before."), form,
+    + "Points and penalties work as before."), presetPicker(ps, el), form,
     h("p", {}, h("a", { href: "#allowance" }, "See today's allowance")));
 }
