@@ -7,6 +7,7 @@ import { changed, onChange, state } from "../lib/store.js";
 import { $, announce, fill, h, icon, run, toast } from "../lib/ui.js";
 
 let tick = null;
+let drawn = null; // the session the bar shows, as it was: the state moves far more often than this
 
 /** Start a session on a task (5, 15 or 25 minutes). */
 export async function startWork(t, minutes = 5) {
@@ -44,6 +45,9 @@ function draw() {
   if (!bar) return;
   const w = state.summary?.work || null;
   if (state.summary) tellAndroid(w);
+  const key = JSON.stringify(w);
+  if (key === drawn) return;
+  drawn = key;
   clearInterval(tick);
   if (!w) { bar.hidden = true; bar.replaceChildren(); return; }
   bar.hidden = false;

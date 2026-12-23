@@ -40,6 +40,7 @@ from fastapi import APIRouter, Body, Depends
 
 from . import members, tasks
 from .db import Store, iso, now
+from .web import fast
 
 LAYOUTS = ("list", "board", "calendar")
 MAX_GROUPS = 10
@@ -408,7 +409,10 @@ def _compile(ctx: Ctx, node) -> tuple[str, list]:
 
 
 def has_fts(store: Store) -> bool:
-    return bool(store.one("SELECT 1 FROM sqlite_master WHERE name = 'task_fts'"))
+    # Kept once found: it's made when the database is and never dropped. (Asking costs a scan of the schema.)
+    if not store.__dict__.get("fts"):
+        store.fts = bool(store.one("SELECT 1 FROM sqlite_master WHERE name = 'task_fts'"))
+    return store.fts
 
 
 def context(store: Store, user_id: int, at: datetime | None = None) -> Ctx:
@@ -438,7 +442,8 @@ def run(store: Store, user_id: int, query: str, limit: int = 500, at: datetime |
     for text, tree in groups:
         where, args = compile_group(ctx, tree)
         rows = store.all(f"SELECT t.* FROM tasks t WHERE {where} {ORDER} LIMIT ?", *args, limit)
-        out.append({"name": text, "query": text, "tasks": [tasks.to_dict(r) for r in rows]})
+        at = now().isoformat()
+        out.append({"name": text, "query": text, "tasks": [tasks.to_dict(r, at) for r in rows]})
     return {"query": query, "groups": out}
 
 
@@ -602,7 +607,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     @r.get("/api/filter")
     def run_query(query: str, limit: int = 500, member: int | None = None, user: dict = Depends(current_user)):
         """Run a query: {query, groups: [{name, query, tasks}]}. A bad query is a 400 saying where."""
-        return run(store, target(user, member), query, limit)
+        return fast(run(store, target(user, member), query, limit))
 
     @r.get("/api/filter/check")
     def check_query(query: str = "", _: dict = Depends(current_user)):
@@ -612,7 +617,7 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     def search_tasks(q: str, status: str | None = None, limit: int = 50, member: int | None = None,
                      user: dict = Depends(current_user)):
         """Full-text search over title, notes and comments, best match first, each with a `snippet`."""
-        return search(store, target(user, member), q, status, limit)
+        return fast(search(store, target(user, member), q, status, limit))
 
     @r.get("/api/filters")
     def get_filters(member: int | None = None, user: dict = Depends(current_user)):
@@ -637,6 +642,6 @@ def router(store: Store, current_user: Callable) -> APIRouter:
     @r.get("/api/filters/{filter_id}/run")
     def run_saved(filter_id: int, limit: int = 500, user: dict = Depends(current_user)):
         f = _visible(store, user, filter_id)
-        return {**run(store, f["user_id"], f["query"], limit), "filter": to_dict(f)}
+        return fast({**run(store, f["user_id"], f["query"], limit), "filter": to_dict(f)})
 
     return r

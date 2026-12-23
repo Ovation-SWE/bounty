@@ -23,12 +23,12 @@ import { openDetail } from "../components/detail.js";
 import { openQuickAdd, presetFrom } from "../components/quickAdd.js";
 import { onDay } from "../components/pickers.js";
 import { upload } from "../components/taskExtras.js";
-import { complete, reschedule, save, undoable } from "./actions.js";
-import { del, post } from "./api.js";
+import { complete, reschedule, saveEach, undoable } from "./actions.js";
+import { del } from "./api.js";
 import { giveTask } from "./people.js";
 import { changed, state } from "./store.js";
 import { actions as bulkActions, bulk, clearSelection, isSelected, pressSelect, selectedIds } from "./select.js";
-import { dayKey, fmtPts, h, toast } from "./ui.js";
+import { dayKey, fmtDate, fmtPts, h, toast } from "./ui.js";
 
 const DRAGGABLE = "#view .task[data-id], #view .cal-chip[data-id], #view .task[data-capture], [data-add-ball]";
 const NO_DRAG = "input, textarea, select, a, .check, .fold, .cycler, .set-points";
@@ -179,11 +179,17 @@ function begin(el, x, y) {
   scrollLoop();
 }
 
+/** The pointer moved. A mouse can report many moves per frame: the page is measured and drawn once for all of them. */
 function move(x, y) {
   drag.x = x; drag.y = y;
-  drag.ghost.style.transform = `translate(${x - 22}px, ${y - 22}px)`;
-  const t0 = drag.tasks[0];
+  drag.raf ||= requestAnimationFrame(() => { if (drag) { drag.raf = 0; track(); } });
+}
+
+function track() {
+  const { x, y } = drag;
+  const t0 = drag.tasks[0]; // measure first, then change: the other way round lays the page out twice
   const hit = dockTarget(x, y, t0) || listTarget(x, y);
+  drag.ghost.style.transform = `translate(${x - 22}px, ${y - 22}px)`;
   const el = hit?.el || null;
   if (el !== drag.target) {
     drag.target?.classList.remove("drop-on", "nest-on");
@@ -196,9 +202,10 @@ function move(x, y) {
   if (drag.fresh && hit && hit.kind !== "drop") text = `New task: ${{ project: hit.value === "0" ? "Inbox" : text.replace(/^Move to /, "") }[hit.kind] ?? text}`;
   if (hit?.kind === "day" && hit.value !== "none") text += " · hold, then the clock for a time";
   if (hit?.kind === "clock" && dockState.field === "scheduledAt") text = `Plan for ${text}`;
-  drag.label.textContent = text;
+  if (text !== drag.said) drag.label.textContent = text;
   drag.label.classList.toggle("idle", !hit);
-  const lx = Math.min(x + 30, document.documentElement.clientWidth - drag.label.offsetWidth - 8);
+  if (text !== drag.said) { drag.said = text; drag.wide = drag.label.offsetWidth; }
+  const lx = Math.min(x + 30, document.documentElement.clientWidth - drag.wide - 8);
   drag.label.style.transform = `translate(${Math.max(8, lx)}px, ${y - 46}px)`;
 }
 
@@ -209,7 +216,7 @@ function dwell(hit) {
   if (hit?.kind === "pnav") { // the carousel's edges: turn a page soon, then keep turning while the ball stays
     const dir = Number(hit.value);
     drag.dwell = setTimeout(() => {
-      const turn = () => { flipProjects(dir); vibrate(6); if (drag) move(drag.x, drag.y); };
+      const turn = () => { flipProjects(dir); vibrate(6); if (drag) track(); };
       turn();
       drag.flip = setInterval(turn, 700);
     }, 280);
@@ -226,31 +233,36 @@ function dwell(hit) {
 
 /** Under the pointer in the page: a task to nest under, else a [data-drop] target (with a reorder line). */
 function listTarget(x, y) {
-  drag.line?.remove();
-  drag.line = null;
-  drag.index = null;
+  const noLine = () => { drag.line?.remove(); drag.line = null; drag.index = null; };
   const under = document.elementFromPoint(x, y);
   const row = drag.fresh || drag.capture ? null : under?.closest?.("#view .task[data-id]");
   if (row && !drag.ids.includes(Number(row.dataset.id)) && !drag.el.contains(row) && !drag.el.matches(".cal-chip")) {
     const b = row.getBoundingClientRect(), rel = (y - b.top) / b.height;
     if (rel > 0.25 && rel < 0.75) {
+      noLine();
       const title = row.querySelector(".title")?.textContent || "this task";
       return { kind: "nest", value: Number(row.dataset.id), el: row, label: `Make a sub-task of “${title}”` };
     }
   }
   const target = under?.closest?.("[data-drop]");
-  if (!target) return null;
+  if (!target) { noLine(); return null; }
   const [kind, a] = target.dataset.drop.split(":");
   if (kind === "section") {
     const ul = target.querySelector("ul.tasks");
     const rows = ul ? [...ul.children].filter((r) => r.matches(".task[data-id]") && r !== drag.el) : [];
-    let i = rows.findIndex((r) => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
-    if (i < 0) i = rows.length;
+    let i = 0; // the first row whose middle is below the pointer; rows run down the page, so halving finds it
+    for (let end = rows.length; i < end;) {
+      const m = (i + end) >> 1, b = rows[m].getBoundingClientRect();
+      if (y < b.top + b.height / 2) end = m; else i = m + 1;
+    }
     drag.index = i;
-    drag.line = h("li", { class: "drop-line", "aria-hidden": "true" });
-    if (ul) (rows[i] ? rows[i].before(drag.line) : ul.append(drag.line));
-  }
-  const day = kind === "day" ? new Date(`${a}T00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "";
+    if (ul) {
+      drag.line ||= h("li", { class: "drop-line", "aria-hidden": "true" });
+      const next = rows[i] || null;
+      if (drag.line.parentElement !== ul || drag.lineAt !== next) { ul.insertBefore(drag.line, next); drag.lineAt = next; }
+    } else { drag.line?.remove(); drag.line = null; }
+  } else noLine();
+  const day = kind === "day" ? fmtDate(new Date(`${a}T00:00`), { weekday: "short", day: "numeric", month: "short" }) : "";
   const label = drag.fresh
     ? { section: "Add a task here", project: "Add a task to this project", day: `Add a task for ${day}`, priority: "Add a task with this priority" }[kind]
     : { section: "Move here", project: "Move to this project", day: `Move to ${day}`, priority: a === "4" ? "No priority" : `Priority ${a}` }[kind];
@@ -278,6 +290,7 @@ function scrollLoop() {
 function end(apply) {
   const d = drag;
   if (!d) return;
+  if (d.raf) { cancelAnimationFrame(d.raf); if (apply) track(); } // the last move counts for where it lands
   drag = null;
   cancelAnimationFrame(scrollRaf);
   clearTimeout(d.dwell);
@@ -359,14 +372,15 @@ function freshPreset(hit, field) {
 
 /** Set the deadline or the planned time of each task. A deadline is never moved into the past. */
 async function setDates(tasks, field, at) {
-  for (const t of tasks) {
+  await saveEach(tasks, (t) => {
     let d = at(t);
     if (d && field === "due" && d < new Date()) d = new Date(Date.now() + 3600000);
-    await save(t, { [field]: d ? d.toISOString() : null }, { quiet: true });
-  }
+    return { [field]: d ? d.toISOString() : null };
+  });
+  await changed();
   const what = field === "due" ? "Deadline" : "Planned";
   const first = tasks.length === 1 ? at(tasks[0]) : null;
-  toast(tasks.length > 1 ? `${tasks.length} tasks changed` : first ? `${what}: ${first.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : `${what} cleared`);
+  toast(tasks.length > 1 ? `${tasks.length} tasks changed` : first ? `${what}: ${fmtDate(first, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : `${what} cleared`);
   if (tasks.length > 1) clearSelection();
 }
 
@@ -385,10 +399,11 @@ async function give(tasks, to) {
 
 /** Put each task under `parentId`. The server refuses a loop or a tree too deep, and says why. */
 async function nest(ids, parentId) {
-  for (const id of ids) await post(`/api/tasks/${id}/move`, { parentId });
+  const r = await bulk("move", ids, { parentId });
+  const no = r.results.find((x) => !x.ok);
+  if (no) throw new Error(no.error);
   toast(ids.length === 1 ? "Now a sub-task" : `${ids.length} tasks are now sub-tasks`);
   if (ids.length > 1) clearSelection();
-  await changed();
 }
 
 /** Do what a drop does: also used by keyboard moves. */

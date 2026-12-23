@@ -15,6 +15,7 @@ Download: only over /api/* with a member's session or user token, and only for s
 the app's origin.
 """
 
+import asyncio
 import hashlib
 import mimetypes
 import os
@@ -32,6 +33,7 @@ from .db import Store, iso
 SETTING = "attachmentMaxMB"
 DEFAULT_MAX_MB = 100
 CHUNK = 64 * 1024
+WRITE = 1024 * 1024  # an upload is hashed and written this much at a time, off the event loop
 MAX_NAME = 200
 SHARD = re.compile(r"^[0-9a-f]{2}$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -124,12 +126,15 @@ def list_for_task(store: Store, viewer: dict, task_id: int, _checked=None) -> li
 async def receive(store: Store, user: dict, task_id: int, name, mime, chunks: AsyncIterator[bytes],
                   length: int | None = None, comment_id: int | None = None) -> dict:
     """Stream an upload to disk and attach it to the task (and comment). Anyone who can see the task may."""
-    t = tasks.visible(store, user, task_id)
-    if comment_id is not None:
-        c = store.one("SELECT task_id FROM comments WHERE id = ?", comment_id)
-        if not c or c["task_id"] != task_id:
-            raise AttachmentError(f"No comment #{comment_id} on task #{task_id}.", 404)
-    cap = limits(store)["maxBytes"]
+    def begin():  # this runs on the event loop: what waits for the store or the disk goes to a thread
+        t = tasks.visible(store, user, task_id)
+        if comment_id is not None:
+            c = store.one("SELECT task_id FROM comments WHERE id = ?", comment_id)
+            if not c or c["task_id"] != task_id:
+                raise AttachmentError(f"No comment #{comment_id} on task #{task_id}.", 404)
+        return t, limits(store)["maxBytes"]
+
+    t, cap = await asyncio.to_thread(begin)
     if length is not None and length > cap:
         raise AttachmentError(f"That file is too big (the limit is {max_mb(store)} MB).", 413)
     d = folder(store)
@@ -141,18 +146,14 @@ async def receive(store: Store, user: dict, task_id: int, name, mime, chunks: As
     fd, tmp_name = tempfile.mkstemp(dir=d / "tmp", suffix=".part")
     tmp = Path(tmp_name)
     digest, size = hashlib.sha256(), 0
-    try:
-        with os.fdopen(fd, "wb") as f:
-            async for chunk in chunks:
-                size += len(chunk)
-                if size > cap:
-                    raise AttachmentError(f"That file is too big (the limit is {max_mb(store)} MB).", 413)
-                digest.update(chunk)
-                f.write(chunk)
-        if size == 0:
-            raise AttachmentError("That file is empty.")
-        sha = digest.hexdigest()
-        rel = f"{sha[:2]}/{sha}"
+    pending, held = [], 0
+
+    def put(f, parts: list[bytes]) -> None:
+        for p in parts:
+            digest.update(p)
+            f.write(p)
+
+    def finish(sha: str, rel: str) -> int:
         with store.tx():  # under the store's lock: `sweep` never sees the file without its row
             tasks.visible(store, user, task_id)  # still there?
             dest = d / rel
@@ -163,9 +164,27 @@ async def receive(store: Store, user: dict, task_id: int, name, mime, chunks: As
                             " path, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             t["user_id"], task_id, comment_id, user["id"], name, mime, size, sha, rel, iso())
             activity.record(store, t["user_id"], user["id"], "attached", task_id, attachmentId=cur.lastrowid, name=name)
+        return cur.lastrowid
+
+    try:
+        with os.fdopen(fd, "wb") as f:
+            async for chunk in chunks:
+                size += len(chunk)
+                if size > cap:
+                    raise AttachmentError(f"That file is too big (the limit is {max_mb(store)} MB).", 413)
+                pending.append(chunk)
+                held += len(chunk)
+                if held >= WRITE:
+                    await asyncio.to_thread(put, f, pending)
+                    pending, held = [], 0
+            await asyncio.to_thread(put, f, pending)
+        if size == 0:
+            raise AttachmentError("That file is empty.")
+        sha = digest.hexdigest()
+        row = await asyncio.to_thread(finish, sha, f"{sha[:2]}/{sha}")
     finally:
         tmp.unlink(missing_ok=True)
-    return to_dict(_get(store, cur.lastrowid))
+    return to_dict(_get(store, row))
 
 
 # --- download and delete -------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 // Settings as sub-pages: a list on a phone (tap in, back out), list and page side by side on a wide screen.
 
 import { api, del, get, patch, post } from "../lib/api.js";
+import { hooks } from "../lib/hooks.js";
 import { go, link } from "../lib/router.js";
 import { isAdmin, state } from "../lib/store.js";
 import { add, ask, autosave, fill, fmtWhen, h, icon, run, showOnce, toast } from "../lib/ui.js";
@@ -44,9 +45,6 @@ export default {
 };
 
 // --- account ------------------------------------------------------------------------------------------
-
-let hooks = { logout: async () => {}, restart: async () => {}, addAccount: async () => {}, flush: async () => {} };
-export const setSettingsHooks = (h_) => { hooks = { ...hooks, ...h_ }; };
 
 const passwordInput = (name, label, auto = "new-password") => h("label", { class: "field" }, h("span", {}, label),
   h("input", { name, type: "password", minlength: "8", required: true, autocomplete: auto }));

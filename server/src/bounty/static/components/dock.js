@@ -15,7 +15,7 @@
 
 import { projectTree, state } from "../lib/store.js";
 import { canGive, givable, givableNow } from "../lib/people.js";
-import { dayKey, fmtTime, h, icon } from "../lib/ui.js";
+import { dayKey, fmtDate, fmtTime, h, icon } from "../lib/ui.js";
 import { PRIORITY_NAMES, POINT_STEPS, atTime, clockFace, onDay, timeAt } from "./pickers.js";
 
 let dock = null, face = null;
@@ -87,7 +87,7 @@ function nextDays() {
   const now = new Date(), out = [];
   for (let i = 0; i < 8; i++) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    out.push([dayKey(d), i === 0 ? "Today" : i === 1 ? "Tmrw" : d.toLocaleDateString(undefined, { weekday: "short" }), String(d.getDate())]);
+    out.push([dayKey(d), i === 0 ? "Today" : i === 1 ? "Tmrw" : fmtDate(d, { weekday: "short" }), String(d.getDate())]);
   }
   return out;
 }
@@ -179,8 +179,8 @@ export function whenFor(task, { hh, mm }) {
 /** The date-time a day drop sets: that day, at the task's own time (6pm if it had none). */
 export const dayFor = (task, key) => onDay(task?.[dockState.field] || null, new Date(`${key}T00:00`));
 
-const dayLabel = (key) => new Date(`${key}T00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+const dayLabel = (key) => fmtDate(new Date(`${key}T00:00`), { weekday: "short", day: "numeric", month: "short" });
 const dayWord = (d) => {
   const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(new Date().toDateString())) / 86400000);
-  return diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+  return diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : fmtDate(d, { weekday: "short", day: "numeric" });
 };

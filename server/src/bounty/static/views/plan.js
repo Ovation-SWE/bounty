@@ -3,7 +3,7 @@
 
 import { get, post } from "../lib/api.js";
 import { changed } from "../lib/store.js";
-import { fill, fmtWhen, h, run, toast } from "../lib/ui.js";
+import { fill, fmtDate, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { movedText } from "../components/comeback.js";
 import { empty } from "./common.js";
 
@@ -32,7 +32,7 @@ export default {
       h("option", { value: "" }, `Leave the ${p.overdue} overdue where they are`),
       p.landmarks.map((m) => h("option", { value: m.key }, `Move the ${p.overdue} overdue to ${m.label.toLowerCase()}`))) : null;
     fill(main,
-      h("p", { class: "muted" }, `Week of ${new Date(`${p.week}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. Pick up to ${p.maxFocus}, and say when you'll do each.`),
+      h("p", { class: "muted" }, `Week of ${fmtDate(new Date(`${p.week}T12:00`), { day: "numeric", month: "long" })}. Pick up to ${p.maxFocus}, and say when you'll do each.`),
       p.candidates.length ? list : empty("Nothing open. A quiet week."),
       move, status,
       h("div", { class: "row end" }, h("button", { type: "button", class: "primary", onclick: run(async () => {

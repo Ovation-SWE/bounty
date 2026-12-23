@@ -190,6 +190,9 @@ def task_fields(args) -> dict:
 
 # --- commands --------------------------------------------------------------------------------------
 
+STOP = 3  # seconds to wait for open connections when stopping: /api/events ones never end by themselves
+
+
 def cmd_serve(args):
     import asyncio
 
@@ -205,12 +208,13 @@ def cmd_serve(args):
     app = create_app()
     note(args, f"Bounty on http://{args.host}:{args.port}")
     if not cal_port:
-        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning", timeout_graceful_shutdown=STOP)
         return
     # Two listeners in one process, sharing the one Store: the app, and the calendar feed alone (the only
     # port to expose to the internet, e.g. with Tailscale Funnel).
     note(args, f"Calendar feed on http://{args.host}:{cal_port}/cal/<token>.ics")
-    servers = [uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning")),
+    servers = [uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning",
+                                             timeout_graceful_shutdown=STOP)),
                uvicorn.Server(uvicorn.Config(create_calendar_app(app.state.store), host=args.host, port=cal_port,
                                              log_level="warning", lifespan="off"))]
 
@@ -690,6 +694,13 @@ def cmd_summary(args):
     parts = [f"{c['overdue']} overdue" if c["overdue"] else "", f"{c['today']} due today",
              f"{c['upcoming']} in the next 7 days", f"{c['needsYou']} need you" if c["needsYou"] else ""]
     out(args, s, _wallet_line(s["wallet"]) + "\n" + ", ".join(p for p in parts if p) + ".")
+
+
+def cmd_sync(args):
+    r = api(args)("GET", "/api/sync", params={k: v for k, v in (("since", args.since), ("structure", args.structure))
+                                              if v})
+    lines = [fmt_task(t) for t in r["tasks"]] + [f"#{i:<4} finished or gone" for i in r["gone"]]
+    out(args, r, "\n".join(lines) + ("\n" if lines else "Nothing changed. ") + f"token {r['token']}")
 
 
 def cmd_history(args):
@@ -1446,6 +1457,9 @@ def parser() -> argparse.ArgumentParser:
         .add_argument("text", nargs="+")
     cmd("balance", cmd_balance, "show your points")
     cmd("summary", cmd_summary, "points, what's due today and what needs you, in one line")
+    a = cmd("sync", cmd_sync, "your open tasks and summary, or only what changed since an earlier sync (for scripts)")
+    a.add_argument("--since", help="the token of an earlier sync: only tasks that changed after it")
+    a.add_argument("--structure", help="its structureTag: leaves out projects and labels if they're the same")
     cmd("history", cmd_history, "show point movements").add_argument("--limit", type=int, default=30)
     c = cmd("adjust", cmd_adjust, "correct your own points (+ or -), with a note")
     c.add_argument("points", type=float)

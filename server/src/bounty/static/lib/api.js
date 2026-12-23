@@ -4,12 +4,13 @@
 let onLoggedOut = () => {};
 export const setLoggedOutHandler = (fn) => { onLoggedOut = fn; };
 
-export async function api(method, path, body) {
+export async function api(method, path, body, timeout = 0) {
   const r = await fetch(path, {
+    signal: timeout && AbortSignal.timeout ? AbortSignal.timeout(timeout) : undefined,
     method, credentials: "same-origin", cache: method === "GET" ? "no-cache" : "no-store",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch((e) => { throw e instanceof TypeError ? e : new TypeError(e.message); }); // no answer: the same as no network
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
   if (r.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/setup") && !path.startsWith("/api/signup")) {
@@ -25,9 +26,9 @@ export async function api(method, path, body) {
 }
 
 const query = (params) => new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ""));
-export const get = (path, params) => {
+export const get = (path, params, timeout) => {
   const q = params ? query(params).toString() : "";
-  return api("GET", q ? `${path}?${q}` : path);
+  return api("GET", q ? `${path}?${q}` : path, undefined, timeout);
 };
 export const post = (path, body) => api("POST", path, body ?? {});
 export const patch = (path, body) => api("PATCH", path, body);

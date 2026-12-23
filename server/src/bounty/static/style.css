@@ -384,6 +384,8 @@ ul.tasks, ul.history, ul.apps, ul.plain, ul.streaks { list-style: none; padding:
 .task { display: flex; gap: var(--tui-gutter-xs); align-items: center; background: transparent; border-bottom: 1px solid var(--tui-outline-variant);
   padding: 0 var(--tui-gutter-sm) 0 var(--tui-gutter-md); position: relative; touch-action: pan-y;
   transition: background-color var(--tui-cursor-snap); }
+/* a row off the screen isn't laid out or painted until it comes near; until then its last size (or a guess) stands in */
+#view .task[data-id] { content-visibility: auto; contain-intrinsic-size: auto none auto 58px; overflow-clip-margin: 4px; }
 .task:hover { background: var(--tui-surface-hover); }
 /* the cursor: ">" on the focused or selected row */
 .task::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--tui-gutter-md); display: grid; place-items: center;

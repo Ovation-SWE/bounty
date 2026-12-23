@@ -22,6 +22,7 @@ CLI = {
     "/api/capture": "inbox add", "/api/capture/{item_id}": "inbox rm", "/api/capture/{item_id}/file": "inbox file",
     "/api/comments/{comment_id}": "comment edit", "/api/tasks/{task_id}/comments": "comment add",
     "/api/export": "export", "/api/import": "import",
+    "/api/sync": "sync",
     "/api/filter": "filter run", "/api/filter/check": "filter check", "/api/filters": "filter add",
     "/api/filters/{filter_id}": "filter edit", "/api/filters/{filter_id}/run": "filter run", "/api/search": "search",
     "/api/goals": "goals set", "/api/goals/vacations": "daysoff vacation",
@@ -81,6 +82,7 @@ CLI = {
 }
 
 NOT_CLI = {
+    "/api/events": "a stream that only says when to sync again; scripts run `bounty sync --since` when they want",
     "/api/hello": "the server's name and version, read by clients before they log in",
     "/api/signup/{token}": "the sign-up page checks a join link before you have an account; `bounty signup --join` "
                            "just uses it",

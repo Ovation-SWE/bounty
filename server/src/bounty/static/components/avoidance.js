@@ -34,8 +34,9 @@ export function avoidanceCard() {
           slot.replaceChildren();
         }) }, "Not now"))));
   };
-  if (cache.rev === rev) draw(cache.cards);
-  else get("/api/avoidance").then((cards) => { cache = { rev, cards }; draw(cards); }).catch(() => {});
+  // what it said last time shows until the answer is in, so the page doesn't jump
+  draw(cache.cards.filter((c) => state.tasks.some((t) => t.id === c.task.id)));
+  if (cache.rev !== rev) get("/api/avoidance").then((cards) => { cache = { rev, cards }; draw(cards); }).catch(() => {});
   return slot;
 }
 

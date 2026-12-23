@@ -40,6 +40,12 @@ The bell counts what **needs you**. The status bar at the bottom says in words w
 
 **On a phone**, the tab bar has **Today**, **Upcoming**, a **+** in the middle, **Browse** (everything else, the Guide included) and **Points**.
 
+**It keeps up by itself.** What you do shows at once, before the server has answered; if the server says no, it goes back to how it was and a message says why. What you do on another device (or with `bounty`) shows within a second or so, with nothing to refresh. Opened again within a day, the app starts with your lists as you left them, even without a connection, and catches up from there. Logging out removes them from the device.
+
+When Bounty itself was updated, a message at the bottom says **A new version of Bounty is ready**: press **Reload** when it suits you, or just open the app again later. For a script that follows your tasks, `bounty sync` gives everything once, and with `--since` and the token it printed only what changed.
+
+> **Try it:** open Bounty on two devices and finish a task on one: it leaves [Today](#today) on the other.
+
 > **Try it:** press `?` for every keyboard shortcut. `g t`, `g u` and `g n` jump to [Today](#today), [Upcoming](#upcoming) and [Needs you](#needs).
 
 ## Your first task
@@ -450,6 +456,7 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
+- **2026-12-22: Faster.** Finishing, moving and editing tasks shows at once, other devices follow within a second or so, and the app opens with your lists as you left them, also offline. `bounty sync` for scripts. [See how](#guide/around).
 - **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; settings that save themselves; a Capture tile in Android's Quick Settings, a Today widget and the work-session timer as a notification; **Add to Bounty** in the Mac's Services menu and a Today checklist in its menu bar; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).

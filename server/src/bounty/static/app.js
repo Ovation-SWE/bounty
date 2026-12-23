@@ -21,23 +21,15 @@ import { api, setLoggedOutHandler } from "./lib/api.js";
 import { capture, setNeedsLogin, sync } from "./lib/capture.js";
 import { applyPrefs, prefs, setPref } from "./lib/prefs.js";
 import { go, link, parse, register, route, setHashHandler, setRouteHandler, show } from "./lib/router.js";
-import { onChange, projectArg, projectTree, refresh, setAccount, startPolling, state } from "./lib/store.js";
-import { $, announce, fill, fmtPts, h, icon, runToastAction, showModal, toast } from "./lib/ui.js";
-import activity from "./views/activity.js";
+import { hooks } from "./lib/hooks.js";
+import { watchForUpdates } from "./lib/update.js";
+import { clearState, onChange, projectArg, projectCounts, projectTree, refresh, restore, setAccount, setOtherAccountHandler, startPolling, state } from "./lib/store.js";
+import { $, announce, dayKey, fill, fmtPts, h, icon, runToastAction, showModal, toast } from "./lib/ui.js";
 import { all, anytime, browse, finished, habits, inbox, project, tag } from "./views/lists.js";
 import { filter, query, search } from "./views/filter.js";
-import needs from "./views/needs.js";
-import partner from "./views/partner.js";
-import board from "./views/board.js";
-import focus from "./views/focus.js";
-import points from "./views/points.js";
-import settings, { setSettingsHooks } from "./views/settings.js";
 import today from "./views/today.js";
 import upcoming from "./views/upcoming.js";
-import insights from "./views/insights.js";
-import plan from "./views/plan.js";
-import allowance from "./views/allowance.js";
-import guide, { tourBar } from "./views/guide.js";
+import { tourBar } from "./components/guideCard.js";
 import { checkComeback } from "./components/comeback.js";
 
 applyPrefs();
@@ -45,8 +37,24 @@ initSelect();
 initDrag();
 initTaskMenu();
 initIntake((text) => openQuickAdd(text));
-const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, needs, partner, board, focus, points, settings, activity, filter, query, search, insights, plan, allowance, guide };
-for (const [n, v] of Object.entries(VIEWS)) register(n, v);
+// The lists are here from the start; the other screens load when first opened, or once the page has nothing to do.
+const VIEWS = { today, upcoming, browse, inbox, all, anytime, project, tag, finished, habits, filter, query, search };
+const LATER = {
+  needs: () => import("./views/needs.js"), partner: () => import("./views/partner.js"),
+  board: () => import("./views/board.js"), focus: () => import("./views/focus.js"),
+  points: () => import("./views/points.js"), settings: () => import("./views/settings.js"),
+  activity: () => import("./views/activity.js"), insights: () => import("./views/insights.js"),
+  plan: () => import("./views/plan.js"), allowance: () => import("./views/allowance.js"),
+  guide: () => import("./views/guide.js"),
+};
+for (const n of [...Object.keys(VIEWS), ...Object.keys(LATER)]) register(n, n);
+const load = async (name) => (VIEWS[name] ||= (await LATER[name]()).default);
+async function loadRest() {
+  for (const n of Object.keys(LATER)) {
+    await new Promise((ok) => (window.requestIdleCallback ? requestIdleCallback(ok, { timeout: 5000 }) : setTimeout(ok, 200)));
+    await load(n).catch(() => {});
+  }
+}
 
 // --- auth ---------------------------------------------------------------------------------------------
 
@@ -113,8 +121,15 @@ async function showAuth() {
   }
   setAuthMode(joinFrom !== null ? "signup" : "login");
 }
-setLoggedOutHandler(showAuth);
-setNeedsLogin(showAuth);
+/** The session is over: nothing of this member stays on the screen or on the device. */
+function loggedOut() {
+  state.me = null;
+  clearState();
+  return showAuth();
+}
+setLoggedOutHandler(loggedOut);
+setNeedsLogin(loggedOut);
+setOtherAccountHandler(() => start());
 
 $("#authSwitch").addEventListener("click", () => setAuthMode(authMode === "signup" ? "login" : "signup"));
 
@@ -144,11 +159,12 @@ $("#authForm").addEventListener("submit", async (e) => {
 
 $("#authCancel").addEventListener("click", () => { adding = false; start(); });
 
-setSettingsHooks({
+Object.assign(hooks, {
   logout: async () => {
     await sync().catch(() => {});
     const r = await api("POST", "/api/logout");
     state.me = null;
+    clearState();
     if (r?.switchedTo) { toast(`Switched to ${r.switchedTo.name}`); await start(); } else await showAuth();
   },
   restart: () => start(),
@@ -170,14 +186,20 @@ function navItems() {
   ];
 }
 
+let chromeKey = null;
 function drawChrome() {
+  const key = `${state.version} ${link(route().name, route().arg)}`;
+  if (key === chromeKey) return; // the same state on the same screen draws the same
+  chromeKey = key;
+  const per = projectCounts();
   const c = state.summary?.counts || {};
   const cur = route().name;
   const sr = (t) => h("span", { class: "sr-only" }, t); // so a link reads "Today, 2", not "Today2"
   // The inbox holds every task without a project plus the captured lines; "all" every open task and line.
-  const loose = state.tasks.filter((t) => t.status === "open" && !t.projectId).length;
+  const loose = per.get(null) || 0;
+  const openCount = [...per.values()].reduce((a, n) => a + n, 0);
   const lines = c.inbox || 0;
-  const counts = { ...c, lines, inbox: loose + lines, all: state.tasks.filter((t) => t.status === "open").length + lines };
+  const counts = { ...c, lines, inbox: loose + lines, all: openCount + lines };
   // No red counter for what's overdue: a calm one (a lapse shouldn't make the app something to avoid opening).
   const badge = (key) => (key && counts[key] ? h("span", { class: `count${key === "needsYou" ? " hot" : key === "overdue" ? " calm" : ""}` }, sr(key === "overdue" ? ", overdue " : ", "), String(counts[key])) : null);
 
@@ -186,7 +208,6 @@ function drawChrome() {
     href: link(name, arg), class: `side-link${cur === name && (route().arg || null) === arg ? " on" : ""}`, title: label,
     "aria-current": cur === name && (route().arg || null) === arg ? "page" : null,
   }, icon(ic), h("span", { class: "label" }, label), typeof key === "number" ? h("span", { class: "count" }, sr(", "), String(key)) : badge(key));
-  const projCount = (p) => state.tasks.filter((t) => t.status === "open" && t.projectId === p.id).length || null;
   const tree = projectTree();
   const favFilters = (state.structure.filters || []).filter((f) => f.favorite);
   fill($("#sideNav"),
@@ -199,7 +220,7 @@ function drawChrome() {
     state.summary?.allowance ? sideLink("allowance", "Allowance", "clock", state.summary.allowance.remainingMin) : null,
     tree.length ? h("h2", { class: "side-head label" }, "Projects") : null,
     ...tree.map(({ project: p, depth }) => {
-      const a = sideLink("project", p.name, p.shared ? "people" : "folder", projCount(p), projectArg(p));
+      const a = sideLink("project", p.name, p.shared ? "people" : "folder", per.get(p.id) || null, projectArg(p));
       if (depth) a.style.paddingLeft = `${0.75 + depth}rem`;
       a.dataset.drop = `project:${p.id}`; // drag a task here to move it
       return a;
@@ -273,26 +294,64 @@ document.addEventListener("focusin", (e) => {
   viewFocusAt = viewFocus ? viewRows().indexOf(e.target.closest(".task")?.querySelector(":scope > .body")) : -1;
 });
 document.addEventListener("pointerdown", () => { viewFocus = null; }, true); // a click elsewhere: nothing to restore
-async function render(view, name, arg, { keepScroll = false } = {}) {
-  if (!view || !state.me) return;
+
+/** The first row on the screen and where it is, so that a redraw can put the page back under the reader's eyes even
+ *  if something above it came or went. */
+function anchor() {
+  if (window.scrollY < 1) return null;
+  const box = $("#view").getBoundingClientRect();
+  const top = $("header.top").getBoundingClientRect().bottom;
+  for (let y = Math.max(top, 0) + 8; y < innerHeight; y += 24) {
+    const row = document.elementFromPoint(box.left + box.width / 2, y)?.closest("#view [id]");
+    if (row) return { id: row.id, top: row.getBoundingClientRect().top };
+  }
+  return null;
+}
+
+/** Rows off the screen aren't laid out (style.css: content-visibility), so a new row stands in at a guessed height
+ *  until it's near. Give it the height its old self had, or everything below would shift as the guesses are made good. */
+function keepSizes(nodes) {
+  const tall = new Map();
+  for (const el of $("#view").querySelectorAll(".task[id]")) tall.set(el.id, el.clientHeight);
+  for (const n of nodes) {
+    for (const el of n.querySelectorAll?.(".task[id]") || []) {
+      if (tall.get(el.id)) el.style.containIntrinsicHeight = `auto ${tall.get(el.id)}px`;
+    }
+  }
+}
+
+let last = null; // {name, key}: what's on the page, and the state it was drawn from
+const stateKey = () => `${state.version} ${dayKey(new Date())}`;
+
+async function render(name, arg, { keepScroll = false } = {}) {
+  if (!name || !state.me) return;
   const mine = ++renderSeq;
   const main = $("#view");
-  const y = keepScroll ? window.scrollY : 0;
-  cleanup?.();
-  cleanup = null;
-  tourBar(name); // while trying something from the guide: a way back to the part
-  $("#viewTitle").textContent = view.title(arg);
-  document.title = `${view.title(arg)} · Bounty`;
-  const back = view.back?.(arg) || (["project", "tag", "anytime", "inbox", "all", "habits", "finished"].includes(name) ? "#browse" : null);
-  $("#back").hidden = !back;
-  if (back) $("#back").href = back;
   drawChrome();
-  try {
-    const target = h("div");
-    const c = await view.render(target, arg);
-    if (mine !== renderSeq) return; // a newer navigation won
-    main.replaceChildren(...target.childNodes);
+  tourBar(name); // while trying something from the guide: a way back to the part
+  let c = null, at = null, y = 0;
+  const swap = (...nodes) => {
+    y = keepScroll ? window.scrollY : 0;
+    at = keepScroll ? anchor() : null;
+    cleanup?.();
     cleanup = typeof c === "function" ? c : null;
+    if (at) keepSizes(nodes);
+    main.replaceChildren(...nodes);
+  };
+  try {
+    const view = VIEWS[name] || await load(name);
+    if (mine !== renderSeq) return;
+    $("#viewTitle").textContent = view.title(arg);
+    document.title = `${view.title(arg)} · Bounty`;
+    const back = view.back?.(arg) || (["project", "tag", "anytime", "inbox", "all", "habits", "finished"].includes(name) ? "#browse" : null);
+    $("#back").hidden = !back;
+    if (back) $("#back").href = back;
+    const key = stateKey();
+    const target = h("div");
+    c = await view.render(target, arg, { again: keepScroll });
+    if (mine !== renderSeq) { if (typeof c === "function") c(); return; } // a newer navigation won
+    swap(...target.childNodes);
+    last = { name, key };
     // Keep keyboard focus from falling to the page when the list under it is redrawn (or a dialog that opened from
     // it closes): back to the same task, else to the view itself, so Tab carries on from here.
     const a = document.activeElement;
@@ -303,16 +362,46 @@ async function render(view, name, arg, { keepScroll = false } = {}) {
       (again?.querySelector(":scope > .body") || again || near || main).focus({ preventScroll: true });
     }
   } catch (e) {
-    if (mine === renderSeq) main.replaceChildren(h("p", { class: "empty" }, e instanceof TypeError ? "Can't reach Bounty right now." : e.message));
+    if (mine !== renderSeq) return;
+    last = null;
+    swap(h("p", { class: "empty" }, e instanceof TypeError ? "Can't reach Bounty right now." : e.message));
   }
-  window.scrollTo(0, keepScroll ? y : 0);
+  const row = at && document.getElementById(at.id);
+  window.scrollTo(0, row ? window.scrollY + row.getBoundingClientRect().top - at.top : y);
+}
+
+// Views drawn from the state alone, all of it covered by state.version: the same version draws the same page.
+const PURE = new Set(["today", "upcoming", "browse", "anytime", "tag"]);
+let owed = null;
+/** Draw the current view again. Not while a task is being dragged or its menu is open: then as soon as that's over. */
+function redraw() {
+  clearTimeout(owed);
+  owed = null;
+  if (document.body.classList.contains("is-dragging") || document.querySelector("#view .later-menu")) { owed = setTimeout(redraw, 250); return; }
+  const r = route();
+  // Don't redraw under someone's typing (settings forms, the inbox points box).
+  const a = document.activeElement;
+  const typing = a && $("#view").contains(a) && a.matches("input, textarea, select");
+  if (r.name === "settings" || typing) return;
+  if (PURE.has(r.name) && last?.name === r.name && last.key === stateKey()) return;
+  render(r.name, r.arg, { keepScroll: true });
+}
+
+// A view that asks the server itself can't show a change before it's there; a task that left the lists can go though.
+let had = new Set();
+function hideGone() {
+  const now = new Set(state.tasks.map((t) => t.id));
+  for (const el of document.querySelectorAll("#view .task[data-id]")) {
+    const id = Number(el.dataset.id);
+    if (now.has(id)) el.hidden = false; else if (had.has(id)) el.hidden = true;
+  }
 }
 
 setRouteHandler((view, name, arg) => {
   if (!view) return go("today", null, { replace: true });
   if (!matchMedia("(min-width: 1024px)").matches) closeDetail();
   clearSelection();
-  render(view, name, arg);
+  render(name, arg);
 });
 setHashHandler((p) => {
   if (p.name) show(p.name, p.arg);
@@ -323,18 +412,16 @@ setHashHandler((p) => {
 
 let widgetRev = null;  // the Android home-screen widget: refreshed when the data really moved (summary.rev)
 onChange((what) => {
-  if (!state.me) return;
+  if (!state.me || $("#app").hidden) return;
   drawChrome();
   if (window.BountyAndroid?.refreshWidget && state.summary?.rev != null && state.summary.rev !== widgetRev) {
     if (widgetRev !== null) window.BountyAndroid.refreshWidget();
     widgetRev = state.summary.rev;
   }
+  if (what === "local" && !VIEWS[route().name]?.local) hideGone();
+  else if (what !== "summary") redraw();
   if (what === "data") {
-    const r = route();
-    // Don't redraw under someone's typing (settings forms, the inbox points box).
-    const a = document.activeElement;
-    const typing = a && $("#view").contains(a) && a.matches("input, textarea, select");
-    if (r.name !== "settings" && !typing) render(VIEWS[r.name], r.name, r.arg, { keepScroll: true });
+    had = new Set(state.tasks.map((t) => t.id));
     refreshDetail();
   }
 });
@@ -460,22 +547,61 @@ async function takeShared() {
   await capture(text);
 }
 
-async function start() {
+const lastMe = () => { try { return JSON.parse(localStorage.getItem("bountyMe") || "null"); } catch { return null; } };
+
+function openApp() {
+  $("#auth").hidden = true;
+  $("#app").hidden = false;
+  document.body.dataset.role = state.me.role;
+}
+
+function openRoute() {
+  const p = parse(location.hash);
+  go(p.name || "today", p.arg, { replace: true });
+  if (p.open?.add) openQuickAdd();
+  if (p.open?.task) openDetail({ taskId: p.open.task }).catch(() => {});
+  if (p.open?.replan) openReplan(p.open.replan).catch(() => {});
+}
+
+let starting = Promise.resolve(), opened = false;
+/** Open the app as whoever is logged in now: at the start, after logging in, and after switching accounts. */
+function start() {
+  starting = starting.catch(() => {}).then(begin);
+  return starting;
+}
+
+async function begin() {
+  // This device was here in the last day: show what it showed then, and ask the server meanwhile.
+  const known = opened ? null : lastMe();
+  opened = true;
+  const early = Boolean(known && restore(known.user.id));
+  if (early) {
+    setAccount(known);
+    openApp();
+    openRoute();
+    refresh(true).catch(() => {});
+    checkComeback().catch(() => {});
+  }
   try {
-    const me = await api("GET", "/api/me");
+    const me = await api("GET", "/api/me", undefined, 15000);
     setAccount(me);
     localStorage.setItem("bountyMe", JSON.stringify(me));
   } catch (e) {
     // Can't reach the server (not logged out): carry on as the last known user so capture still works.
-    const cached = e instanceof TypeError ? JSON.parse(localStorage.getItem("bountyMe") || "null") : null;
-    if (!cached) return;
-    setAccount(cached);
+    if (!(e instanceof TypeError)) return;
+    if (!early) {
+      const me = lastMe();
+      if (!me) return;
+      setAccount(me);
+    }
   }
-  $("#auth").hidden = true;
-  $("#app").hidden = false;
-  document.body.dataset.role = state.me.role;
-  await checkComeback().catch(() => {}); // before anything else: opening the app counts as being back
-  await refresh(true).catch(() => {});
+  openApp();
+  if (!early) {
+    await checkComeback().catch(() => {}); // before anything else: opening the app counts as being back
+    await refresh(true).catch(() => {});
+    if (!state.me) return;
+    openRoute();
+  }
   startPolling();
   // Repeats and reminders follow each member's own timezone; save this device's the first time.
   api("GET", "/api/settings").then((s) => s.timezone || api("PATCH", "/api/settings", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }))
@@ -483,15 +609,10 @@ async function start() {
   sync().catch(() => {});
   loadAi(); // AI buttons appear only once the server says a key is set
   takeShared().catch(() => {});
-  const p = parse(location.hash);
-  const name = p.name || "today";
-  go(name, p.arg, { replace: true });
-  if (p.open?.add) openQuickAdd();
-  if (p.open?.task) openDetail({ taskId: p.open.task }).catch(() => {});
-  if (p.open?.replan) openReplan(p.open.replan).catch(() => {});
+  loadRest();
 }
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+watchForUpdates().catch(() => {});
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.me) { sync().catch(() => {}); refresh().catch(() => {}); }
 });

@@ -14,6 +14,7 @@ import gzip
 import json
 import random
 import resource
+import re
 import statistics
 import sys
 import tempfile
@@ -114,9 +115,11 @@ def time_calls(get, rounds: int) -> list[tuple[str, float, float]]:
 
 
 def shell_size() -> int:
-    """Gzipped bytes of what the first page load fetches: the HTML, every module it imports, the CSS."""
-    files = [STATIC / "index.html", STATIC / "style.css", *sorted(STATIC.rglob("*.js"))]
-    files = [f for f in files if f.name not in ("sw.js", "offer.js")]
+    """Gzipped bytes of what the first page needs: the HTML, the CSS and the modules it preloads (the other screens
+    load once the page is up; tests/test_static.py keeps that list right)."""
+    html = STATIC / "index.html"
+    modules = re.findall(r'rel="modulepreload" href="/([^"]+)"', html.read_text())
+    files = [html, STATIC / "style.css", *(STATIC / m for m in modules)]
     return sum(len(gzip.compress(f.read_bytes(), 6)) for f in files)
 
 

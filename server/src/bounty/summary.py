@@ -6,13 +6,10 @@ captures to file, and, as someone's accountability partner, their missed tasks y
 `board` (posts you could claim) and `focus` (focus-together groups you could join) are counted but don't need you.
 """
 
-import secrets
 from datetime import UTC, datetime, time, timedelta
 
 from . import allowance, apps, board, comeback, failures, goals, guide, ledger, tasks, work
-from .db import Store, iso, now as utcnow
-
-BOOT = secrets.token_hex(4)  # with Store.revision, tells a client the server restarted
+from .db import BOOT, Store, iso, now as utcnow
 
 
 def day_bounds(store: Store, user_id: int, when: datetime | None = None) -> tuple[str, str]:

@@ -50,7 +50,8 @@ def signals(store: Store, user_id: int, when: datetime | None = None) -> dict[in
     for r in store.all("""WITH rounds AS (
             SELECT COALESCE(series, id) AS s, penalized,
                    ROW_NUMBER() OVER (PARTITION BY COALESCE(series, id) ORDER BY due DESC) AS rn
-            FROM tasks WHERE user_id = ? AND rrule IS NOT NULL AND due < ? AND status != 'archived'),
+            FROM tasks WHERE user_id = ? AND (series IS NOT NULL OR rrule IS NOT NULL)
+              AND rrule IS NOT NULL AND due < ? AND status != 'archived'),
         slipped AS (SELECT s FROM rounds WHERE rn <= 2 GROUP BY s HAVING COUNT(*) = 2 AND SUM(penalized) = 2)
         SELECT t.id FROM tasks t JOIN slipped ON slipped.s = COALESCE(t.series, t.id)
         WHERE t.user_id = ? AND t.status = 'open' AND t.spawned = 0""", user_id, iso(t), user_id):

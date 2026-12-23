@@ -1,5 +1,7 @@
-// Bounty service worker: offline app shell and push notifications. The API is never cached.
-const CACHE = "bounty-v33";
+// Bounty service worker: the app's own files from the cache, and push notifications. The API is never cached.
+// CACHE is named after the files' content (web.py), so one worker serves one whole version, never a mix. A new one
+// is fetched in the background and waits; lib/update.js in the page decides when to change over.
+const CACHE = "bounty-__VERSION__";
 // The app shell, precached so a repeat visit (or no network) starts instantly. Keep in step with the modules.
 const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capture-queue.js", "/style.css", "/icon.svg",
   "/manifest.webmanifest", "/fonts/jetbrains-mono.woff2",
@@ -16,11 +18,14 @@ const SHELL = ["/", "/index.html", "/app.js", "/offer.html", "/offer.js", "/capt
   "/components/pickers.js", "/components/dock.js", "/lib/people.js",
   "/components/replan.js", "/components/comeback.js", "/components/work.js", "/components/avoidance.js",
   "/views/plan.js", "/views/allowance.js", "/components/bundles.js",
-  "/lib/theme.js", "/views/themes.js", "/lib/markdown.js", "/views/guide.js"];
+  "/lib/theme.js", "/views/themes.js", "/lib/markdown.js", "/views/guide.js",
+  "/components/goal.js", "/components/guideCard.js", "/lib/hooks.js", "/lib/update.js"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "no-cache" })))));
 });
+
+self.addEventListener("message", (e) => { if (e.data === "skipWaiting") self.skipWaiting(); });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
@@ -30,12 +35,11 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
-  // network first, so a new version shows up right away; the cache covers offline
-  e.respondWith(fetch(e.request).then((r) => {
-    const copy = r.clone();
-    caches.open(CACHE).then((c) => c.put(e.request, copy));
-    return r;
-  }).catch(() => caches.match(e.request).then((r) => r || caches.match("/"))));
+  if (SHELL.includes(url.pathname)) { // "/?text=..." (a share) is the same page as "/"
+    e.respondWith(caches.open(CACHE).then((c) => c.match(url.pathname)).then((r) => r || fetch(e.request)));
+  } else if (e.request.mode === "navigate") { // an invite link and the like: from the server; offline, the app
+    e.respondWith(fetch(e.request).catch(() => caches.open(CACHE).then((c) => c.match("/")).then((r) => r || Response.error())));
+  }
 });
 
 // A reminder carries {task, reminder, actions}: its buttons complete the task or snooze it from the notification.

@@ -134,9 +134,7 @@ def apply_preset(store: Store, user: dict, name: str) -> dict:
 
 
 def settings(store: Store, user_id: int) -> dict:
-    rows = {r["key"]: r["value"] for r in store.all(
-        f"SELECT key, value FROM user_settings WHERE user_id = ? AND key IN ({', '.join('?' * len(SETTINGS))})",
-        user_id, *SETTINGS)}
+    rows = store.user_settings(user_id)
     import json
     return {k: json.loads(rows[k]) if k in rows else d for k, (d, _) in SETTINGS.items()}
 

@@ -5,7 +5,7 @@
 import { api, del, get, post } from "../lib/api.js";
 import { link } from "../lib/router.js";
 import { changed, state } from "../lib/store.js";
-import { ask, autosave, fill, fmtWhen, h, run, toast } from "../lib/ui.js";
+import { ask, autosave, fill, fmtDate, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { startButton } from "../components/work.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -29,7 +29,7 @@ function figure(title, desc, svg, head, rows) {
 }
 
 const mins = (n) => (n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ""}` : `${n} min`);
-const dayName = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: "long" });
+const dayName = (iso) => fmtDate(new Date(iso), { weekday: "long" });
 
 /** Today as one bar: used, left from the budget, and the minutes given back. */
 function todayBar(a) {
@@ -65,7 +65,7 @@ function forecastChart(a) {
 }
 
 function sentence(a) {
-  if (a.pausedUntil) return `Paused until ${new Date(`${a.pausedUntil}T12:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}: the full allowance. Penalties and points are unchanged.`;
+  if (a.pausedUntil) return `Paused until ${fmtDate(new Date(`${a.pausedUntil}T12:00`), { weekday: "long", day: "numeric", month: "short" })}: the full allowance. Penalties and points are unchanged.`;
   if (!a.binding.length) return "Nothing pressing, so it's the full allowance.";
   const first = a.binding[0].title;
   const more = a.binding.length > 1 ? ` and ${a.binding.length - 1} more` : "";

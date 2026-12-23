@@ -24,6 +24,7 @@ The ramp differs from the spec's mean-of-ages: a mean can rise when a young unda
 something must never lower the allowance. A sum of capped ages only grows with more, older undated tasks.
 """
 
+import heapq
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -139,7 +140,7 @@ def _load(items: list[Item], settings: dict, now: datetime, cal: Calendar) -> di
     undated = [i for i in items if i.due is None]
     ramp = min(RAMP_MAX, RAMP_EACH * sum(min(1.0, max(0.0, (now - i.created).total_seconds() / 86400) / RAMP_AGE_DAYS)
                                          for i in undated))
-    best["reasons"] = sorted(dated[:best["upto"]], key=lambda i: (-i.raw, i.task_id))
+    best["reasons"] = heapq.nsmallest(REASONS, dated[:best["upto"]], key=lambda i: (-i.raw, i.task_id))
     best["ramp"] = ramp
     return best
 
@@ -157,7 +158,7 @@ def compute(items: list[Item], settings: dict, now: datetime, cal: Calendar, for
         "binding": None if b["deadline"] is None or paused else {
             "deadline": b["deadline"].isoformat(timespec="seconds"), "overdue": b["overdue"],
             "demandMin": int(round(b["demand"])), "capacityMin": int(round(b["capacity"])),
-            "items": [{"taskId": i.task_id, "title": i.title, "minutes": int(round(i.raw))} for i in b["reasons"][:REASONS]],
+            "items": [{"taskId": i.task_id, "title": i.title, "minutes": int(round(i.raw))} for i in b["reasons"]],
         },
     }
     if forecast:

@@ -3,7 +3,7 @@
 // the page. Columns and days are drop targets (see lib/dnd.js); with the keyboard, m moves the focused task (or the
 // selection) to another project or section and d reschedules it, on a board row or a calendar chip alike (app.js).
 
-import { addDays, dayKey, fill, fmtTime, h, icon, startOfDay } from "../lib/ui.js";
+import { addDays, dayKey, fill, fmtDate, fmtTime, h, icon, startOfDay } from "../lib/ui.js";
 import { empty, section, taskTree } from "../views/common.js";
 import { openDetail } from "./detail.js";
 
@@ -55,8 +55,8 @@ export function calendar(tasks, key) {
     const first = st.mode === "month" ? monday(new Date(st.anchor.getFullYear(), st.anchor.getMonth(), 1)) : monday(st.anchor);
     const n = st.mode === "month" ? 42 : 7;
     const today = dayKey(new Date());
-    const title = st.mode === "month" ? st.anchor.toLocaleDateString(undefined, { month: "long", year: "numeric" })
-      : `${first.toLocaleDateString(undefined, { day: "numeric", month: "short" })} – ${addDays(first, 6).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+    const title = st.mode === "month" ? fmtDate(st.anchor, { month: "long", year: "numeric" })
+      : `${fmtDate(first, { day: "numeric", month: "short" })} – ${fmtDate(addDays(first, 6), { day: "numeric", month: "short", year: "numeric" })}`;
     const step = (k) => () => {
       st.anchor = st.mode === "month" ? new Date(st.anchor.getFullYear(), st.anchor.getMonth() + k, 1) : addDays(st.anchor, 7 * k);
       draw();
@@ -68,7 +68,7 @@ export function calendar(tasks, key) {
       const out = st.mode === "month" && d.getMonth() !== st.anchor.getMonth();
       return h("div", { class: `cal-day${out ? " out" : ""}${k === today ? " today" : ""}${k === st.day ? " on" : ""}`,
         "data-drop": `day:${k}` },
-        h("button", { type: "button", class: "cal-num", "aria-label": `${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}, ${ts.length} task${ts.length === 1 ? "" : "s"}`,
+        h("button", { type: "button", class: "cal-num", "aria-label": `${fmtDate(d, { weekday: "long", day: "numeric", month: "long" })}, ${ts.length} task${ts.length === 1 ? "" : "s"}`,
           "aria-pressed": String(k === st.day), "aria-current": k === today ? "date" : null,
           onclick: () => { st.day = k; draw(); } }, String(d.getDate()), ts.length ? h("span", { class: "cal-dot", "aria-hidden": "true" }, String(ts.length)) : null),
         h("div", { class: "cal-chips" }, ts.slice(0, st.mode === "month" ? 3 : 50).map((t) => h("button", {
@@ -92,7 +92,7 @@ export function calendar(tasks, key) {
       // A plain grid of day buttons (each names its own weekday and count), not an ARIA grid: Tab walks the days.
       h("div", { class: `cal-grid ${st.mode}`, role: "group", "aria-label": title },
         WEEK.map((w) => h("div", { class: "cal-wd", "aria-hidden": "true" }, w)), cells),
-      section(pickedDate.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }), picked,
+      section(fmtDate(pickedDate, { weekday: "long", day: "numeric", month: "long" }), picked,
         { when: "time", empty: "Nothing on this day. Drag a task onto a day to move it there.", cls: "cal-list" }),
       undated.length ? section("No date", undated, { cls: "cal-list" }) : null,
       !tasks.length ? empty("Nothing to show.") : null);

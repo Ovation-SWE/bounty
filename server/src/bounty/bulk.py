@@ -6,7 +6,7 @@
     move         projectId, sectionId, parentId, index      edits.edit, like POST /api/tasks/{id}/move
     priority     priority    edits.edit
     label / unlabel  label   edits.edit of the task's labels
-    edit         fields      edits.edit with any task fields
+    edit         fields      edits.edit with any task fields; or `fieldsById` {id: fields}, each task its own
     delete                   edits.delete
 
 A failed task doesn't stop the others. With an `idem_key`, a retry returns the first answer and does nothing again.
@@ -73,7 +73,8 @@ def _one(store: Store, user: dict, action: str, task_id: int, data: dict) -> dic
         else:
             fields = {"labels": [x for x in have if x.lower() != name.lower()]}
     else:  # edit
-        fields = data.get("fields") or {}
+        each = data.get("fieldsById")
+        fields = (each.get(str(task_id)) if isinstance(each, dict) else data.get("fields")) or {}
         if not isinstance(fields, dict) or not fields:
             raise BulkError("edit needs fields to change.")
     out: dict = {}

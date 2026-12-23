@@ -3,8 +3,8 @@
 // Every bulk action is one POST /api/tasks/bulk: the server applies each task through its normal path.
 
 import { post } from "./api.js";
-import { undoable } from "./actions.js";
-import { changed, projectTree, sectionsOf, state } from "./store.js";
+import { movedDue, onceKey, undoable } from "./actions.js";
+import { act, byPosition, changed, projectTree, sectionsOf, shown, state } from "./store.js";
 import { addDays, announce, ask, dayKey, fill, h, icon, run, showModal, toast } from "./ui.js";
 
 const sel = new Set();
@@ -54,12 +54,37 @@ function range(to) {
   sync();
 }
 
-/** A one-use key, so a retried request counts once. */
-const key = (what) => `${what}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+/** What a bulk action will do to task `t`, as patches to show before the server answers. None when only it knows. */
+function preview(action, t, { index, ...extra }) {
+  switch (action) {
+    case "complete": case "delete": return [[t.id, null]];
+    case "priority": return shown(t, { priority: extra.priority });
+    case "edit": return extra.fields ? shown(t, extra.fields) : [];
+    case "reschedule": {
+      if (!extra.date) return shown(t, { due: extra.due ?? null });
+      const field = extra.field || "due";
+      return shown(t, { [field]: movedDue({ due: t[field] }, new Date(`${extra.date}T00:00`)).toISOString() });
+    }
+    case "move": {
+      const out = shown(t, extra);
+      if (index == null) return out;
+      // dropped at a place in the list: a position between its new neighbours, until the server numbers them
+      const to = { ...t, ...out[0][1] };
+      const sibs = state.tasks.filter((x) => x.id !== t.id && x.status === "open" && x.projectId === to.projectId
+        && x.sectionId === to.sectionId && x.parentId === to.parentId).sort(byPosition);
+      const before = sibs[index - 1]?.position, after = sibs[index]?.position;
+      out[0][1].position = before == null ? (after ?? 0) - 1 : after == null ? before + 1 : (before + after) / 2;
+      return out;
+    }
+    default: return [];
+  }
+}
 
 /** Run one bulk action and say what happened. Returns the server's answer. */
 export async function bulk(action, ids, extra = {}) {
-  const r = await post("/api/tasks/bulk", { action, ids, idem_key: key(action), ...extra });
+  const patches = ids.map((id) => state.tasks.find((t) => t.id === id)).filter(Boolean)
+    .flatMap((t) => preview(action, t, extra));
+  const r = await act(patches, () => post("/api/tasks/bulk", { action, ids, idem_key: onceKey(action), ...extra }));
   const failed = r.results.filter((x) => !x.ok);
   const bits = [`${r.ok} of ${r.results.length} ${verb[action] || "changed"}`];
   if (failed.length) bits.push(`${failed.length} failed: ${failed[0].error}`);

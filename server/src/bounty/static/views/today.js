@@ -2,14 +2,15 @@
 
 import { reschedule } from "../lib/actions.js";
 import { byDue, openTasks, state } from "../lib/store.js";
-import { dayDiff, dayKey, fill, h, run } from "../lib/ui.js";
+import { dayDiff, dayKey, fill, fmtDate, h, run } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { avoidanceCard } from "../components/avoidance.js";
-import { todayGoal } from "./insights.js";
-import { guideCard } from "./guide.js";
+import { todayGoal } from "../components/goal.js";
+import { guideCard } from "../components/guideCard.js";
 import { gestureCard } from "../components/gestures.js";
 
 export default {
+  local: true, // drawn from the state alone (lib/store.js): redrawn at once for a change of this device's
   title: () => "Today",
   render(main) {
     const open = openTasks().sort(byDue);
@@ -25,7 +26,7 @@ export default {
         await reschedule(overdue, new Date());
       }) }, "Move all to today") : null;
 
-    const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    const date = fmtDate(new Date(), { weekday: "long", day: "numeric", month: "long" });
     fill(main, 
       h("div", { class: "today-head" }, h("p", { class: "subtitle muted" }, date), todayGoal()),
       c.needsYou ? linkRow("#needs", c.needsYou === 1 ? "1 thing needs you" : `${c.needsYou} things need you`,

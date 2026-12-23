@@ -146,6 +146,16 @@ def create(store: Store, user: dict, data: dict, source_task_id: int | None = No
     return post
 
 
+def _open_for(store: Store, uid: int) -> list:
+    """Open posts from other members that `uid` may see."""
+    return store.all(SELECT + " WHERE p.status = 'open' AND p.user_id != ? AND ("
+                     " (p.project_id IS NULL AND (p.user_id IN (SELECT contact_id FROM contacts WHERE user_id = ?)"
+                     "   OR p.user_id = (SELECT partner_id FROM partners WHERE user_id = ? AND accepted IS NOT NULL)))"
+                     " OR p.project_id IN (SELECT id FROM projects WHERE user_id = ?"
+                     "   UNION SELECT project_id FROM project_members WHERE user_id = ?))"
+                     " ORDER BY p.due IS NULL, p.due, p.id", uid, uid, uid, uid, uid)
+
+
 def list_posts(store: Store, user: dict, project_id: int | None = None) -> dict:
     """{open: posts you may claim (not yours), mine: your own posts, newest first}."""
     uid = user["id"]
@@ -155,12 +165,7 @@ def list_posts(store: Store, user: dict, project_id: int | None = None) -> dict:
         rows = store.all(SELECT + " WHERE p.project_id = ? AND p.status = 'open' ORDER BY p.due IS NULL, p.due, p.id",
                          project_id)
     else:
-        rows = store.all(SELECT + " WHERE p.status = 'open' AND p.user_id != ? AND ("
-                         " (p.project_id IS NULL AND (p.user_id IN (SELECT contact_id FROM contacts WHERE user_id = ?)"
-                         "   OR p.user_id = (SELECT partner_id FROM partners WHERE user_id = ? AND accepted IS NOT NULL)))"
-                         " OR p.project_id IN (SELECT id FROM projects WHERE user_id = ?"
-                         "   UNION SELECT project_id FROM project_members WHERE user_id = ?))"
-                         " ORDER BY p.due IS NULL, p.due, p.id", uid, uid, uid, uid, uid)
+        rows = _open_for(store, uid)
     own = store.all(SELECT + " WHERE p.user_id = ? ORDER BY p.status != 'open', p.id DESC LIMIT 50", uid)
     return {"open": [for_viewer(store, uid, r) for r in rows if r["user_id"] != uid or project_id is not None],
             "mine": [for_viewer(store, uid, r) for r in own]}
@@ -168,7 +173,7 @@ def list_posts(store: Store, user: dict, project_id: int | None = None) -> dict:
 
 def open_count(store: Store, user_id: int) -> int:
     """Posts this member could claim now (not their own)."""
-    return sum(1 for p in list_posts(store, {"id": user_id})["open"] if p["canClaim"])
+    return sum(why_not(store, user_id, r) is None for r in _open_for(store, user_id))
 
 
 def claim(store: Store, user: dict, post_id: int, changes: dict | None = None) -> dict:

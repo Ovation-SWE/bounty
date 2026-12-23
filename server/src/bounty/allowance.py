@@ -72,9 +72,15 @@ def open_tasks(store: Store, uid: int) -> list[dict]:
 
 def model(store: Store, uid: int, when: datetime | None = None, forecast: bool = True) -> dict:
     """The pressure model's answer for this member now (pure compute over their tasks, settings and calendar)."""
-    s = recovery.settings(store, uid)
-    return pressure.compute(pressure.items_of(open_tasks(store, uid), s), s, when or utcnow(), calendar(store, uid),
-                            forecast=forecast)
+    t = when or utcnow()
+
+    def make() -> dict:
+        s = recovery.settings(store, uid)
+        return pressure.compute(pressure.items_of(open_tasks(store, uid), s), s, t, calendar(store, uid),
+                                forecast=forecast)
+
+    # Every summary asks for this. It moves with the data and the clock, so between writes it's worked out once a minute.
+    return store.keep(("pressure", uid, forecast, int(t.timestamp()) // 60), make)
 
 
 # --- today's budget -----------------------------------------------------------------------------------------
@@ -93,6 +99,9 @@ def today(store: Store, uid: int, when: datetime | None = None, forecast: bool =
     day = t.astimezone(goals.zone(store, uid)).date().isoformat()
     m = model(store, uid, t, forecast)
     raw = m["allowanceMin"]
+    row = store.one("SELECT * FROM allowance_days WHERE user_id = ? AND day = ?", uid, day)
+    if row is not None and raw <= row["budget_min"]:  # nothing to write, as on nearly every read
+        return row, m
     with store.tx():
         row = store.one("SELECT * FROM allowance_days WHERE user_id = ? AND day = ?", uid, day)
         if row is None:
@@ -365,9 +374,7 @@ def heads_up(store: Store, when: datetime | None = None) -> int:
             if f["inDays"] > HEADS_UP_DAYS or not f["because"]:
                 continue
             if f["allowanceMin"] <= base * (1 - HEADS_UP_DROP):
-                fm = pressure.compute(pressure.items_of(open_tasks(store, uid), recovery.settings(store, uid)),
-                                      recovery.settings(store, uid), t + timedelta(days=f["inDays"]),
-                                      calendar(store, uid), forecast=False)
+                fm = model(store, uid, t + timedelta(days=f["inDays"]), forecast=False)
                 deadline = fm["binding"]["deadline"] if fm["binding"] else None
                 if deadline and store.user_setting(uid, "headsUpFor") != deadline:
                     store.set_user_setting(uid, "headsUpFor", deadline)
