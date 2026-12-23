@@ -36,7 +36,8 @@ class TaskError(ValueError):
         self.status = status
 
 
-def to_dict(r) -> dict:
+def to_dict(r, at: str | None = None) -> dict:
+    """`at`: the time now as `now().isoformat()`, when there are many rows to convert."""
     due = r["due"]
     tags = json.loads(r["tags"])
     return {
@@ -44,7 +45,9 @@ def to_dict(r) -> dict:
         "penalty": points(r["penalty"]), "project": r["project"], "tags": tags,
         "due": due, "repeat": r["rrule"], "status": r["status"], "created": r["created"],
         "doneAt": r["done_at"], "reviewedAt": r["reviewed_at"], "reviewNote": r["review_note"],
-        "overdue": bool(due and r["status"] == "open" and parse_time(due) < now()),
+        # stored times are UTC in one format, so they compare as text (as every query does)
+        "overdue": bool(due and r["status"] == "open" and (
+            due < (at or now().isoformat()) if due.endswith("+00:00") else parse_time(due) < now())),
         "penalized": bool(r["penalized"]), "series": r["series"], "offeredBy": r["offered_by"],
         "userId": r["user_id"], "projectId": r["project_id"], "sectionId": r["section_id"], "parentId": r["parent_id"],
         "labels": list(tags), "priority": r["priority"], "scheduledAt": r["scheduled_at"],
@@ -101,10 +104,11 @@ def zone(store: Store, user_id: int | None):
 
 
 def list_tasks(store: Store, user_id: int, status: str | None = None, project: str | None = None,
-               tag: str | None = None, q: str | None = None, limit: int = 500, offset: int = 0,
+               tag: str | None = None, q: str | None = None, limit: int | None = 500, offset: int = 0,
                project_id: int | None = None, section_id: int | None = None, parent_id: int | None = None,
                priority: int | None = None, sort: str | None = None) -> list[dict]:
-    """`project_id` 0 means no project. `sort`: due (default), position (by hand) or priority."""
+    """`project_id` 0 means no project. `sort`: due (default), position (by hand) or priority. `limit`: at most 1000,
+    or None for all of them (sync.py; not offered over HTTP)."""
     sql, args = f"SELECT *, {GIVEN_SQL} FROM tasks WHERE user_id = ?", [user_id]
     if status == "active":
         sql += " AND status IN ('open', 'done')"
@@ -141,8 +145,21 @@ def list_tasks(store: Store, user_id: int, status: str | None = None, project: s
     order = {"position": "position, id", "priority": "priority, due IS NULL, due, id"}.get(sort or "",
                                                                                          "due IS NULL, due, id DESC")
     sql += f" ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'done' THEN 1 ELSE 2 END, {order} LIMIT ? OFFSET ?"
-    args += [max(1, min(limit, 1000)), max(0, offset)]
-    return [to_dict(r) for r in store.all(sql, *args)]
+    args += [-1 if limit is None else max(1, min(limit, 1000)), max(0, offset)]
+    at = now().isoformat()
+    return [to_dict(r, at) for r in store.all(sql, *args)]
+
+
+def changed_since(store: Store, user_id: int, seq: int) -> tuple[list[dict], list[int]]:
+    """(the member's active tasks changed after change number `seq`, ids of changed ones no longer active): sync.py."""
+    ids = [r["task_id"] for r in store.all("SELECT task_id FROM task_log WHERE user_id = ? AND seq > ? ORDER BY seq",
+                                           user_id, seq)]
+    at = now().isoformat()
+    rows = [to_dict(r, at) for r in store.all(
+        f"SELECT *, {GIVEN_SQL} FROM tasks WHERE user_id = ? AND status IN ('open', 'done')"
+        " AND id IN (SELECT task_id FROM task_log WHERE user_id = ? AND seq > ?)", user_id, user_id, seq)]
+    active = {t["id"] for t in rows}
+    return rows, [i for i in ids if i not in active]
 
 
 def facets(store: Store, user_id: int) -> dict:
@@ -425,6 +442,8 @@ def update(store: Store, task_id: int, data: dict) -> dict:
             labels.set_for_task(store, task_id, r["user_id"], json.loads(d["tags"]))
         if cols.get("due") and r["due"] and parse_time(cols["due"]) > parse_time(r["due"]):
             activity.record(store, r["user_id"], None, "postponed", task_id, **{"from": r["due"], "to": cols["due"]})
+        elif cols.get("due") and r["due"] and parse_time(cols["due"]) < parse_time(r["due"]):
+            activity.unpostpone(store, r["user_id"], task_id, r["due"], cols["due"])
         if {"due", "scheduled_at"} & cols.keys():
             from . import reminders
             reminders.retime_task(store, task_id)  # relative reminders follow the task's time

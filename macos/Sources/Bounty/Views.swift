@@ -188,6 +188,33 @@ struct MenuBarView: View {
                     Stat(label: "Today", value: s.today, alert: false) { open("/#today") }
                     Stat(label: "Needs you", value: s.needsYou, alert: s.needsYou > 0) { open("/#needs") }
                 }
+                if !model.dueTasks.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(model.dueTasks) { t in
+                            HStack(spacing: 8) {
+                                Button { Task { await model.finish(t) } } label: {
+                                    Image(systemName: "circle").foregroundStyle(t.overdue ? Color.red : Color.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Finish \(t.title)")
+                                .accessibilityLabel("Finish \(t.title)")
+                                Button { open("/#task-\(t.id)") } label: {
+                                    Text(t.title).lineLimit(1).truncationMode(.tail)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                                .help(t.overdue ? "Overdue. Open it" : "Open it")
+                                if t.points > 0 {
+                                    Text("\(formatPoints(t.points)) pts").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        if s.overdue + s.today > model.dueTasks.count {
+                            Button("\(s.overdue + s.today - model.dueTasks.count) more…") { open("/#today") }
+                                .buttonStyle(.link).font(.caption)
+                        }
+                    }
+                }
                 if let goal = s.goal, goal > 0 {
                     ProgressView(value: Double(min(s.doneToday, goal)), total: Double(goal)) {
                         Text("Daily goal: \(s.doneToday) of \(goal)").font(.caption)

@@ -610,13 +610,46 @@ def _multi_claim(conn: sqlite3.Connection) -> None:
                  " COALESCE(decided_at, created) FROM posts WHERE claimed_by IS NOT NULL")
 
 
+def _speed(conn: sqlite3.Connection) -> None:
+    """An index for repeating tasks (streaks, avoidance) and the change log behind GET /api/sync (sync.py).
+
+    A later step that rebuilds `tasks`, `offers` or `posts` drops these triggers with the table: make them again."""
+    conn.execute("CREATE INDEX tasks_user_repeating ON tasks(user_id, id)"
+                 " WHERE series IS NOT NULL OR rrule IS NOT NULL")
+    conn.execute("CREATE TABLE task_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,"
+                 " task_id INTEGER NOT NULL)")
+    conn.execute("CREATE UNIQUE INDEX task_log_task ON task_log(task_id, user_id)")
+    conn.execute("CREATE INDEX task_log_user ON task_log(user_id, seq)")
+    # Delete then insert, not REPLACE: a trigger takes the conflict rule of the statement that fired it.
+    log = ("DELETE FROM task_log WHERE task_id = {t} AND user_id = {u};"
+           " INSERT INTO task_log (user_id, task_id) VALUES ({u}, {t});")
+    new, old = log.format(t="NEW.id", u="NEW.user_id"), log.format(t="OLD.id", u="OLD.user_id")
+    conn.execute(f"CREATE TRIGGER task_log_insert AFTER INSERT ON tasks BEGIN {new} END")
+    conn.execute(f"CREATE TRIGGER task_log_update AFTER UPDATE ON tasks BEGIN {new} END")
+    conn.execute(f"CREATE TRIGGER task_log_moved AFTER UPDATE OF user_id ON tasks WHEN OLD.user_id != NEW.user_id"
+                 f" BEGIN {old} END")
+    conn.execute(f"CREATE TRIGGER task_log_delete AFTER DELETE ON tasks BEGIN {old} END")
+    # What a task's `given` shows (tasks.GIVEN_SQL): the offer or post giving it away, and the other member's name.
+    given = ("DELETE FROM task_log WHERE task_id = {r}.source_task_id;"
+             " INSERT INTO task_log (user_id, task_id) SELECT user_id, id FROM tasks WHERE id = {r}.source_task_id;")
+    for table in ("offers", "posts"):
+        for event, rows in (("INSERT", ("NEW",)), ("UPDATE", ("OLD", "NEW")), ("DELETE", ("OLD",))):
+            for r in rows:
+                conn.execute(f"CREATE TRIGGER task_log_{table}_{event.lower()}_{r.lower()} AFTER {event} ON {table}"
+                             f" WHEN {r}.source_task_id IS NOT NULL BEGIN {given.format(r=r)} END")
+    named = "SELECT source_task_id FROM offers WHERE user_id = NEW.id AND status = 'pending' AND source_task_id IS NOT NULL"
+    conn.execute(f"CREATE TRIGGER task_log_renamed AFTER UPDATE OF name ON users BEGIN"
+                 f" DELETE FROM task_log WHERE task_id IN ({named});"
+                 f" INSERT INTO task_log (user_id, task_id) SELECT user_id, id FROM tasks WHERE id IN ({named}); END")
+
+
 STEPS: list[Callable[[sqlite3.Connection], None]] = [_base, _indexes, _members, _data_and_calendar,
                                                      _projects_sections_labels, _comments_attachments_activity,
                                                      _reminders, _goals_days_off,
                                                      _filters_search, _notification_extra,
                                                      _pressure_foundation, _rescue, _work_sessions, _stuck,
                                                      _allowance, _bundles, _partners, _together, _join_links,
-                                                     _accounts, _give, _multi_claim]
+                                                     _accounts, _give, _multi_claim, _speed]
 LATEST = len(STEPS)
 
 

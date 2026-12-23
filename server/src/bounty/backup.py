@@ -1,9 +1,8 @@
 """Daily backups: `<data>/backups/bounty-YYYYMMDD.db`, the newest KEEP kept.
 
 SQLite's online backup API copies the live database page by page into a new file, consistent even while
-the server runs. It runs on the store's own connection under the store's lock, so no write lands half way;
-a household's database is a few MB, so that takes milliseconds. It writes to a temporary file and renames
-it, so a backup that exists is complete.
+the server runs. It reads through a connection of its own, in one step, so it sees one moment of the database (WAL)
+and nobody waits for it. It writes to a temporary file and renames it, so a backup that exists is complete.
 
 The scheduler calls `daily()` every minute; it makes at most one backup per day (in the owner's timezone).
 To restore, stop Bounty and copy a backup over `<data>/bounty.db` (and delete any bounty.db-wal next to it).
@@ -47,13 +46,14 @@ def make(store: Store, at: datetime | None = None, name: str | None = None) -> d
     path = d / (name or f"bounty-{_day(store, at)}.db")
     tmp = path.with_suffix(".db.part")
     tmp.unlink(missing_ok=True)
-    dst = sqlite3.connect(tmp)
+    src, dst = sqlite3.connect(store.path), sqlite3.connect(tmp)
     try:
-        with store.lock:
-            store.conn.backup(dst, pages=-1)
+        src.execute("PRAGMA busy_timeout = 5000")
+        src.backup(dst, pages=-1)
         dst.execute("PRAGMA journal_mode = DELETE")  # one self-contained file, no -wal beside it
     finally:
         dst.close()
+        src.close()
     tmp.replace(path)
     prune(store)
     return info(path)
@@ -74,6 +74,9 @@ def daily(store: Store, at: datetime | None = None) -> dict | None:
     at = at or utcnow()
     if (d / f"bounty-{_day(store, at)}.db").exists():
         return None
+    # Once a day, let SQLite refresh the statistics it plans queries with, where they've gone stale (a bounded look).
+    store.run("PRAGMA analysis_limit = 400")
+    store.run("PRAGMA optimize")
     return make(store, at)
 
 

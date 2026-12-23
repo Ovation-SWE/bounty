@@ -7,6 +7,7 @@ import { changed, onChange, state } from "../lib/store.js";
 import { $, announce, fill, h, icon, run, toast } from "../lib/ui.js";
 
 let tick = null;
+let drawn = null; // the session the bar shows, as it was: the state moves far more often than this
 
 /** Start a session on a task (5, 15 or 25 minutes). */
 export async function startWork(t, minutes = 5) {
@@ -31,10 +32,22 @@ async function stop(w, outcome) {
   await changed();
 }
 
+let told;  // what the Android app last heard: it shows the session as an ongoing notification (WorkSession.kt)
+function tellAndroid(w) {
+  const key = w ? `${w.id}:${w.endsAt}` : "";
+  if (key === told || !window.BountyAndroid?.workSession) return;
+  told = key;
+  window.BountyAndroid.workSession(w ? JSON.stringify(w) : "");
+}
+
 function draw() {
   const bar = $("#workBar");
   if (!bar) return;
   const w = state.summary?.work || null;
+  if (state.summary) tellAndroid(w);
+  const key = JSON.stringify(w);
+  if (key === drawn) return;
+  drawn = key;
   clearInterval(tick);
   if (!w) { bar.hidden = true; bar.replaceChildren(); return; }
   bar.hidden = false;

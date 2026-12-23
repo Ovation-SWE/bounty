@@ -37,6 +37,17 @@ def cmd_recovery_set(args):
     out(args, s, f"{args.key} = {json.dumps(s[args.key])}")
 
 
+def cmd_recovery_preset(args):
+    if args.name:
+        r = api(args)("PUT", "/api/allowance/presets", json={"name": args.name})
+    else:
+        r = api(args)("GET", "/api/allowance/presets")
+    lines = [f"{'*' if p['name'] == r['current'] else ' '} {p['name']:9} {p['text']}" for p in r["presets"]]
+    if not r["current"]:
+        lines.append("  (your settings match none of them: some were set by hand)")
+    out(args, r, "\n".join(lines))
+
+
 def cmd_replan(args):
     a = api(args)
     if not (args.to or args.due or args.first_step is not None or args.cue is not None):
@@ -307,6 +318,8 @@ def add_recovery_commands(cmd, actions) -> None:
     a = act("set", cmd_recovery_set, "change one (null resets it)")
     a.add_argument("key")
     a.add_argument("value")
+    act("preset", cmd_recovery_preset, "gentle, standard or firm: how hard a slip lands (without a name: list them)")\
+        .add_argument("name", nargs="?", choices=["gentle", "standard", "firm"])
     c = cmd("replan", cmd_replan, "give a task a fresh start: a new time, the smallest next step, a cue "
                                   "(without options: show the choices)")
     c.add_argument("id", type=int)

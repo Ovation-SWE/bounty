@@ -14,10 +14,11 @@ Task placement (which project, section and parent a task has) lives in tasks.py;
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Request
 
 from . import members
 from .db import Store, iso
+from .web import answer
 
 MAX_DEPTH = 4
 COLORS = ("", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "grey")
@@ -290,6 +291,14 @@ def delete_section(store: Store, user: dict, section_id: int) -> dict:
 
 # --- routes -------------------------------------------------------------------------------------------
 
+def structure(store: Store, uid: int) -> dict:
+    """What the web app draws its lists from: projects (archived and joined ones too), sections, labels, filters."""
+    from . import filters, labels, sharing
+    ps = sharing.annotate(store, uid, list_projects(store, uid, archived=True) + sharing.joined(store, uid))
+    return {"projects": ps, "sections": list_sections(store, uid) + sharing.sections_of_joined(store, uid),
+            "labels": labels.list_labels(store, uid), "filters": filters.list_filters(store, uid)}
+
+
 def router(store: Store, current_user: Callable) -> APIRouter:
     from . import edits, filters, labels, tasks  # tasks.py imports this module
 
@@ -299,13 +308,10 @@ def router(store: Store, current_user: Callable) -> APIRouter:
         return members.target(store, user, member)
 
     @r.get("/api/structure")
-    def structure(member: int | None = None, user: dict = Depends(current_user)):
+    def get_structure(request: Request, member: int | None = None, user: dict = Depends(current_user)):
         """Projects (archived too), sections and labels in one call: what the web app draws its lists from."""
-        from . import sharing
         uid = target(user, member)
-        ps = sharing.annotate(store, uid, list_projects(store, uid, archived=True) + sharing.joined(store, uid))
-        return {"projects": ps, "sections": list_sections(store, uid) + sharing.sections_of_joined(store, uid),
-                "labels": labels.list_labels(store, uid), "filters": filters.list_filters(store, uid)}
+        return answer(request, store, uid, lambda: structure(store, uid))
 
     @r.get("/api/projects")
     def get_projects(archived: bool = False, member: int | None = None, user: dict = Depends(current_user)):

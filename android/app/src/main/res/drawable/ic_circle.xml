@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A task's finish circle on the widget -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="@color/widget_muted" android:strokeWidth="2"
+        android:pathData="M12,3 A9,9 0 1,1 11.99,3 Z" />
+</vector>

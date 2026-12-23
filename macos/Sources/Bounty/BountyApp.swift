@@ -79,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppModel.shared.start()
             QuickCapture.shared.registerHotKey()
         }
+        NSApp.servicesProvider = CaptureService.shared  // "Add to Bounty" in Services, and text dropped on the Dock icon
+        NSUpdateDynamicServices()
         // Catch up after sleep: reminders that came due meanwhile, captures typed offline.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
                                                           queue: .main) { _ in

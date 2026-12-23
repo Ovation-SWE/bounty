@@ -35,7 +35,9 @@ def test_whats_new_is_dated_newest_first_and_each_line_points_into_the_guide():
 
 def _views() -> set[str]:
     src = (STATIC / "app.js").read_text()
-    return set(re.search(r"const VIEWS = \{([^}]*)\}", src).group(1).replace(" ", "").split(","))
+    here = re.search(r"const VIEWS = \{([^}]*)\}", src).group(1).replace(" ", "").split(",")
+    later = re.search(r"const LATER = \{(.*?)\n\};", src, re.S).group(1)
+    return {*here, *re.findall(r"(\w+): \(\) => import\(", later)}
 
 
 def _settings_pages() -> set[str]:

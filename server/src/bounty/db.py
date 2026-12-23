@@ -4,6 +4,7 @@ Points are stored as integer hundredths ("cents") so metered spends of 0.37 pt a
 """
 
 import json
+import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -11,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import migrations
+
+BOOT = secrets.token_hex(4)  # with Store.revision, tells a client the server restarted
 
 
 def now() -> datetime:
@@ -47,7 +50,11 @@ class Store:
         # Safe with WAL (a power cut can lose the last commits, never corrupt), and far fewer fsyncs on a NAS.
         self.conn.execute("PRAGMA synchronous = NORMAL")
         self.conn.execute("PRAGMA busy_timeout = 5000")
+        self.conn.execute("PRAGMA cache_size = -65536")  # up to 64 MB: a household's whole database stays in memory
+        self.conn.execute("PRAGMA temp_store = MEMORY")
         self.lock = threading.RLock()
+        self._kept: dict = {}
+        self._kept_at: tuple | None = None
         with self.lock:
             migrations.migrate(self.conn)
 
@@ -73,6 +80,23 @@ class Store:
         with self.lock:
             return self.conn.total_changes
 
+    def keep(self, key, make):
+        """`make()`, kept until anything is written: for answers read many times between writes. The caller must not
+        change what it gets. Inside a transaction nothing is kept: it could still be rolled back."""
+        with self.lock:
+            if self.conn.in_transaction:
+                return make()
+            # data_version covers another process writing to the same file (`bounty recover`)
+            at = (self.conn.total_changes, self.conn.execute("PRAGMA data_version").fetchone()[0])
+            if at != self._kept_at:
+                self._kept, self._kept_at = {}, at
+            if key not in self._kept:
+                value = make()
+                if self.conn.total_changes != at[0]:  # making it wrote something: don't keep it under the old revision
+                    return value
+                self._kept[key] = value
+            return self._kept[key]
+
     def one(self, sql: str, *args) -> sqlite3.Row | None:
         with self.lock:
             return self.conn.execute(sql, args).fetchone()
@@ -86,8 +110,8 @@ class Store:
             return self.conn.execute(sql, args)
 
     def setting(self, key: str, default=None):
-        row = self.one("SELECT value FROM settings WHERE key = ?", key)
-        return json.loads(row["value"]) if row else default
+        rows = self.keep("settings", lambda: {r["key"]: r["value"] for r in self.all("SELECT key, value FROM settings")})
+        return json.loads(rows[key]) if key in rows else default
 
     def set_setting(self, key: str, value) -> None:
         if value is None:
@@ -104,8 +128,13 @@ class Store:
     def user_setting(self, user_id: int | None, key: str, default=None):
         if user_id is None:
             return default
-        row = self.one("SELECT value FROM user_settings WHERE user_id = ? AND key = ?", user_id, key)
-        return json.loads(row["value"]) if row else default
+        rows = self.user_settings(user_id)
+        return json.loads(rows[key]) if key in rows else default
+
+    def user_settings(self, user_id: int) -> dict[str, str]:
+        """All of one member's settings, each still as JSON text. One query between writes, however many are read."""
+        return self.keep(("user_settings", user_id), lambda: {r["key"]: r["value"] for r in self.all(
+            "SELECT key, value FROM user_settings WHERE user_id = ?", user_id)})
 
     def set_user_setting(self, user_id: int, key: str, value) -> None:
         if value is None:

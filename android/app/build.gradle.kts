@@ -66,4 +66,6 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.work:work-runtime:2.10.1")  // polls for notifications with the app closed
     implementation("com.google.android.gms:play-services-location:21.3.0")  // geofences for location reminders
+    // Play Services brings Fragment 1.1; the speech sheet's registerForActivityResult needs 1.3 or later
+    implementation("androidx.fragment:fragment:1.8.9")
 }

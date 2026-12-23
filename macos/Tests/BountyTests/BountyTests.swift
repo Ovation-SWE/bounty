@@ -24,6 +24,27 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(describe(["title": "call mom"]), "call mom · no points yet (Inbox)")
     }
 
+    func testCaptureLines() {
+        XCTAssertEqual(CaptureQueue.lines(from: "- milk\n2. eggs\n\n[x] bread\n  * [ ] jam  "), ["milk", "eggs", "bread", "jam"])
+        XCTAssertEqual(CaptureQueue.lines(from: "call mom tomorrow 6pm 10p"), ["call mom tomorrow 6pm 10p"])
+        XCTAssertEqual(CaptureQueue.lines(from: " \n "), [])
+        XCTAssertEqual(CaptureQueue.lines(from: (1...150).map(String.init).joined(separator: "\n")).count, 100)
+    }
+
+    func testChecklistRows() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-21T18:00:00Z")!
+        let rows: [[String: Any]] = [
+            ["id": 1, "title": "Pay rent", "points": 20, "due": "2026-12-20T17:00:00+00:00"],
+            ["id": 2, "title": "Gym", "points": 12.5, "due": "2026-12-21T23:00:00Z"],
+            ["id": 3, "title": "No points", "due": NSNull()],
+            ["title": "no id"],
+        ]
+        let list = AppModel.dueTasks(from: rows, now: now)
+        XCTAssertEqual(list.map(\.id), [1, 2, 3])
+        XCTAssertEqual(list.map(\.overdue), [true, false, false])
+        XCTAssertEqual(list[1].points, 12.5)
+    }
+
     func testPoints() {
         XCTAssertEqual(formatPoints(40), "40")
         XCTAssertEqual(formatPoints(12.5), "12.5")

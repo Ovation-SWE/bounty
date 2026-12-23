@@ -1,9 +1,10 @@
 // Settings as sub-pages: a list on a phone (tap in, back out), list and page side by side on a wide screen.
 
 import { api, del, get, patch, post } from "../lib/api.js";
+import { hooks } from "../lib/hooks.js";
 import { go, link } from "../lib/router.js";
 import { isAdmin, state } from "../lib/store.js";
-import { add, ask, fill, fmtWhen, h, icon, run, showOnce, toast } from "../lib/ui.js";
+import { add, ask, autosave, fill, fmtWhen, h, icon, run, showOnce, toast } from "../lib/ui.js";
 import { calendar, data } from "./settingsData.js";
 import { aiPage } from "./ai.js";
 import { goalsPage } from "./insights.js";
@@ -44,9 +45,6 @@ export default {
 };
 
 // --- account ------------------------------------------------------------------------------------------
-
-let hooks = { logout: async () => {}, restart: async () => {}, addAccount: async () => {}, flush: async () => {} };
-export const setSettingsHooks = (h_) => { hooks = { ...hooks, ...h_ }; };
 
 const passwordInput = (name, label, auto = "new-password") => h("label", { class: "field" }, h("span", {}, label),
   h("input", { name, type: "password", minlength: "8", required: true, autocomplete: auto }));
@@ -163,16 +161,16 @@ async function serverSettings(keys, title) {
   const s = await get("/api/settings");
   const f = h("form", { class: "card fields" }, h("h3", { class: "wide" }, title),
     ...keys.map((k) => h("label", { class: "field" }, h("span", {}, LABELS[k][0]),
-      h("input", { name: k, value: s[k] ?? "", placeholder: LABELS[k][1], autocomplete: "off",
+      h("input", { name: k, value: s[k] ?? "", placeholder: LABELS[k][1], autocomplete: "off", list: k === "timezone" ? "zoneNames" : null,
         ...(k === "ntfyToken" ? { type: "password" } : k === "reminderMinutes" ? { type: "number", min: "0", max: "10080" } : {}) }))),
-    h("div", { class: "row wide" }, h("button", { class: "primary" }, "Save")));
-  f.addEventListener("submit", run(async () => {
-    const body = {};
-    for (const [k, v] of new FormData(f)) body[k] = k === "reminderMinutes" ? (v === "" ? null : Number(v)) : v;
-    await patch("/api/settings", body);
-    toast("Saved");
-  }));
-  return f;
+    keys.includes("timezone") ? h("datalist", { id: "zoneNames" }, (Intl.supportedValuesOf?.("timeZone") || []).map((z) => h("option", { value: z }))) : null,
+    keys.includes("timezone") ? h("div", { class: "row wide" }, h("button", { type: "button", class: "ghost small", onclick: () => {
+      const tz = f.elements.timezone;
+      tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      tz.dispatchEvent(new Event("change", { bubbles: true }));
+    } }, `Use this device's (${Intl.DateTimeFormat().resolvedOptions().timeZone})`)) : null,
+    h("p", { class: "muted small wide" }, "Changes save as you go."));
+  return autosave(f, (el) => patch("/api/settings", { [el.name]: el.name === "reminderMinutes" ? (el.value === "" ? null : Number(el.value)) : el.value }));
 }
 
 // --- your partner, your contacts, members, invites ------------------------------------------------------

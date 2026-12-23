@@ -384,6 +384,8 @@ ul.tasks, ul.history, ul.apps, ul.plain, ul.streaks { list-style: none; padding:
 .task { display: flex; gap: var(--tui-gutter-xs); align-items: center; background: transparent; border-bottom: 1px solid var(--tui-outline-variant);
   padding: 0 var(--tui-gutter-sm) 0 var(--tui-gutter-md); position: relative; touch-action: pan-y;
   transition: background-color var(--tui-cursor-snap); }
+/* a row off the screen isn't laid out or painted until it comes near; until then its last size (or a guess) stands in */
+#view .task[data-id] { content-visibility: auto; contain-intrinsic-size: auto none auto 58px; overflow-clip-margin: 4px; }
 .task:hover { background: var(--tui-surface-hover); }
 /* the cursor: ">" on the focused or selected row */
 .task::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--tui-gutter-md); display: grid; place-items: center;
@@ -496,6 +498,9 @@ textarea.detail-title:hover, textarea.detail-title:focus { background: var(--tui
   border-color: var(--tui-outline); }
 .detail .notes { white-space: pre-wrap; }
 .detail-actions { margin: var(--tui-gutter-lg) 0 var(--tui-gutter-sm); }
+.detail-actions.top { margin: var(--tui-gutter-xs) 0 var(--tui-gutter-md); gap: var(--tui-gutter-sm); align-items: center; }
+.detail .coach { margin: var(--tui-gutter-md) 0; }
+.detail .coach summary { cursor: pointer; color: var(--tui-on-surface-variant); }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--tui-gutter-xs) var(--tui-gutter-lg); margin: var(--tui-gutter-sm) 0 var(--tui-gutter-lg); }
 .facts dt { color: var(--tui-on-surface-variant); font-size: var(--tui-label-sm); text-transform: uppercase; letter-spacing: .04em; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -539,17 +544,18 @@ span.qa-pill-main { padding-right: var(--tui-gutter-xs); }
 .qa-pill-x:hover { color: var(--tui-on-surface); }
 .qa-pill.accent { border-color: var(--tui-primary); color: var(--tui-primary); font-weight: 700; }
 .qa-pill.accent .qa-pill-x { color: inherit; }
+button.qa-pill.suggested { border-style: dashed; color: var(--tui-tertiary); min-height: 26px; padding: 0 var(--tui-gutter-sm); font: inherit; cursor: pointer; }
 .qa-pill.p1 { color: var(--p1); border-color: var(--p1); }
 .qa-pill.p2 { color: var(--p2); border-color: var(--p2); }
 .qa-pill.p3 { color: var(--p3); border-color: var(--p3); }
 .qa-help { margin: 0 var(--tui-gutter-xs); }
+.qa-help .qa-late { background: none; border: 1px dashed var(--tui-tertiary); color: var(--tui-tertiary); font: inherit; padding: 0 var(--tui-gutter-sm); min-height: 26px; cursor: pointer; }
 .qa-tools { display: flex; flex-wrap: wrap; gap: 0; padding: 0; margin: 0; }
 .qa-tools > .qa-tool { margin: 0 -1px -1px 0; }
-/* a phone: one row that scrolls sideways */
+/* a phone: the buttons wrap onto a second row rather than scroll out of sight, so For and More are always there */
 @media (max-width: 639px) {
-  .qa-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .qa-tools > .qa-tool { flex: 1 0 auto; justify-content: center; }
 }
-.qa-tools::-webkit-scrollbar { display: none; }
 .qa-tool { flex: none; min-height: 32px; padding: 0 var(--tui-gutter-md); font-size: var(--tui-label-sm); background: transparent;
   color: var(--tui-on-surface-variant); gap: var(--tui-gutter-xs); position: relative; }
 .qa-tool:hover { color: var(--tui-on-surface); background: var(--tui-surface-hover); }
@@ -982,10 +988,13 @@ body { overflow-x: clip; }
 
 /* quick add's points row, and a captured line's points chips in the inbox */
 .quick-points { display: flex; align-items: center; gap: var(--tui-gutter-sm); flex-wrap: wrap; margin-top: var(--tui-gutter-xs); }
-.task.capture { flex-wrap: wrap; padding: var(--tui-gutter-xs) var(--tui-gutter-sm) var(--tui-gutter-sm) var(--tui-gutter-md); }
-.task.capture .body { flex: 1 1 60%; }
-.capture-points { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--tui-gutter-xs); }
-.capture-points .pts { width: 6rem; min-height: 28px; padding: 0 var(--tui-gutter-sm); }
+.task.capture { align-items: center; gap: var(--tui-gutter-sm); padding: var(--tui-gutter-xs) var(--tui-gutter-sm) var(--tui-gutter-xs) var(--tui-gutter-md); cursor: grab; }
+.task.capture .body { flex: 1 1 auto; }
+.task.capture .set-points { flex: none; }
+/* the member's usual value: marked, never chosen for them */
+.chip.suggested, .dock-pad.suggested { outline: 1px dashed var(--tui-tertiary); outline-offset: 2px; }
+.points-sheet .num-exact { width: 7rem; }
+.dock-row.pts .dock-pad { min-width: 0; flex: 1 1 0; justify-content: center; }
 
 /* the keybindings dialog's off switch for single-key shortcuts (WCAG 2.1.4) */
 .keys-switch input { width: 16px; height: 16px; flex: none; }
@@ -1141,6 +1150,8 @@ label.invite { display: inline-flex; align-items: center; gap: .3rem; }
 .guide-card { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tui-gutter-md); margin: 0 0 var(--tui-gutter-md); }
 .guide-card h2 { margin: 0; font-size: inherit; }
 .guide-card .grow { flex: 1 1 16rem; }
+.gesture-card ul { margin: var(--tui-gutter-xs) 0 0; padding-left: 1.2em; }
+.gesture-card strong { color: var(--tui-on-surface); }
 .tag-new { color: var(--tui-primary); font-weight: 700; }
 .md-list { padding-left: 2.5ch; }
 .md-list li { margin: var(--tui-gutter-xs) 0; }
@@ -1158,3 +1169,15 @@ label.invite { display: inline-flex; align-items: center; gap: .3rem; }
   padding: var(--tui-gutter-xs) var(--tui-gutter-md); background: var(--tui-surface-container-high); border: 1px solid var(--tui-primary); }
 .tour-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 640px) { .tour-bar { bottom: calc(var(--tui-gutter-md) + 28px); left: auto; max-width: 32rem; } }
+
+/* the task menu (right-click or Shift+F10 on a task): what the drag dock does, as buttons */
+.ctx-menu { position: fixed; z-index: 60; min-width: 15rem; max-width: min(22rem, calc(100vw - 8px)); display: flex; flex-direction: column;
+  gap: var(--tui-gutter-xs); padding: var(--tui-gutter-sm); background: var(--tui-surface-container); border: 1px solid var(--tui-outline);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35); }
+.ctx-menu .ctx-row { display: flex; flex-wrap: wrap; gap: var(--tui-gutter-xs); }
+.ctx-menu .ctx-label { display: block; margin-bottom: 2px; }
+.ctx-menu button { min-height: 30px; padding: 0 var(--tui-gutter-sm); font: inherit; display: inline-flex; align-items: center; gap: 4px; }
+.ctx-menu button.on { border-color: currentColor; font-weight: 700; }
+.ctx-menu button.good { color: var(--tui-primary); }
+.ctx-menu button.bad { color: var(--tui-error); }
+.ctx-menu button.p1 { color: var(--p1); } .ctx-menu button.p2 { color: var(--p2); } .ctx-menu button.p3 { color: var(--p3); }

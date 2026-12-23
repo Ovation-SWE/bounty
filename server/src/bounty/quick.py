@@ -401,6 +401,13 @@ def parse_line(text: str, now: datetime, tz: tzinfo | None = None) -> dict:
             elif monthly_word:
                 rule = f"monthly:{due.day}"
     out["due"] = iso(due.astimezone(UTC)) if due else None
+    if due is not None and due < local_now:  # "today 9am" said at 3pm: say so, and offer the next time it comes round
+        nxt = None
+        if rel is None:
+            nxt = next(c for k in range(3) if (c := datetime.combine(local_now.date() + timedelta(days=k),
+                                                                     due.time(), tzinfo=tz)) > local_now)
+        out["duePast"] = True
+        out["dueSuggest"] = iso(nxt.astimezone(UTC)) if nxt else None
     out["repeat"] = rule if (rule and out["due"]) else None
     out["title"] = " ".join(t for t, u in zip(toks, used) if not u)
     out["recognized"] = recognized

@@ -8,7 +8,6 @@ The calendar feed (/cal/<token>.ics) is not served here: it has its own listener
 """
 
 import asyncio
-import hashlib
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,10 +16,9 @@ from typing import Any
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import accounts, ai, apps, auth, bulk, comeback, data_api, edits, extras_api, failures, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, signup, streaks, summary, tasks
+from . import accounts, ai, apps, auth, bulk, comeback, data_api, edits, extras_api, failures, filters, inbox, labels, ledger, members, notify, offers, projects, recur, reminders, scheduler, signup, streaks, summary, sync, tasks, web
 from .db import Store
 from .throttle import Limits
 from .version import API_VERSION, build
@@ -32,17 +30,6 @@ STATIC = Path(__file__).parent / "static"
 SERVER_SETTINGS = ("ntfyServer", "ntfyToken", "publicUrl", "vapidSubject", "calendarUrl", "signup",
                    "memberList")  # the admin changes these
 PERSONAL_SETTINGS = ("timezone", "reminderMinutes", "ntfyTopic")  # each member's own
-
-
-class Static(StaticFiles):
-    """The web app's files. There is no build step to put hashes in file names, so every file is revalidated
-    (a 304 costs a few bytes on the LAN) and an upgrade shows up on the next load, never a mix of old and new
-    modules. The service worker keeps the shell for offline use."""
-
-    def file_response(self, *args, **kwargs):
-        resp = super().file_response(*args, **kwargs)
-        resp.headers["cache-control"] = "no-cache"
-        return resp
 
 
 def data_dir() -> Path:
@@ -66,23 +53,8 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
                        allow_credentials=False)
 
-    # Answers to GET /api/* carry an ETag; a client that sends it back gets 304 and no body. Phones on
-    # cellular and the poller then pay only for what changed.
-    @app.middleware("http")
-    async def etag(request: Request, call_next):
-        resp = await call_next(request)
-        if (request.method != "GET" or not request.url.path.startswith("/api/") or resp.status_code != 200
-                or resp.headers.get("content-type", "") != "application/json"):
-            return resp
-        body = b"".join([chunk async for chunk in resp.body_iterator])
-        tag = '"' + hashlib.blake2b(body, digest_size=12).hexdigest() + '"'
-        headers = {k: v for k, v in resp.headers.items() if k.lower() != "content-length"}
-        headers.update({"etag": tag, "cache-control": "no-cache"})
-        if tag in request.headers.get("if-none-match", ""):
-            return Response(status_code=304, headers={"etag": tag, "cache-control": "no-cache"})
-        return Response(body, status_code=200, headers=headers, media_type="application/json")
-
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.add_middleware(web.Etags)
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)  # 9 takes far longer for 1% less
 
     @app.exception_handler(ValueError)
     async def value_error(_: Request, e: ValueError):
@@ -497,27 +469,38 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return ledger.wallet(store, uid)
 
     @app.get("/api/summary")
-    def get_summary(member: int | None = None, user: dict = Depends(current_user)):
+    def get_summary(request: Request, member: int | None = None, user: dict = Depends(current_user)):
         """Wallet, counts and badges in one call. `rev` moves on any write: poll it, refetch when it moves."""
-        return summary.summary(store, user, member=member_of(user, member))
+        uid = member_of(user, member)
+        return web.answer(request, store, uid, lambda: summary.summary(store, user, member=uid))
+
+    @app.get("/api/events")
+    def events(request: Request, user: dict = Depends(current_user)):
+        """Server-sent events: the revision, now and whenever it moves. Then ask /api/sync what changed."""
+        token = bearer(request) or request.cookies.get(COOKIE)
+        return StreamingResponse(web.changes(store, lambda: auth.user_for(store, token) is not None),
+                                 media_type="text/event-stream",
+                                 headers={"cache-control": "no-cache", "x-accel-buffering": "no"})
 
     @app.get("/api/tasks")
-    def list_tasks(status: str | None = None, project: str | None = None, tag: str | None = None,
+    def list_tasks(request: Request, status: str | None = None, project: str | None = None, tag: str | None = None,
                    q: str | None = None, limit: int = 500, offset: int = 0, member: int | None = None,
                    projectId: int | None = None, sectionId: int | None = None, parentId: int | None = None,
                    priority: int | None = None, sort: str | None = None, user: dict = Depends(current_user)):
         """projectId=0 means tasks with no project; sort is due (default), position or priority."""
-        return tasks.list_tasks(store, member_of(user, member), status, project, tag, q, limit, offset,
-                                projectId, sectionId, parentId, priority, sort)
+        uid = member_of(user, member)
+        return web.answer(request, store, uid, lambda: tasks.list_tasks(
+            store, uid, status, project, tag, q, limit, offset, projectId, sectionId, parentId, priority, sort))
 
     @app.get("/api/streaks")
     def list_streaks(ended: bool = False, member: int | None = None, user: dict = Depends(current_user)):
         """One entry per repeating task: streak, best, "N of the last 10" and recent outcomes."""
-        return streaks.list_streaks(store, member_of(user, member), ended)
+        return web.fast(streaks.list_streaks(store, member_of(user, member), ended))
 
     @app.get("/api/facets")
-    def facets(member: int | None = None, user: dict = Depends(current_user)):
-        return tasks.facets(store, member_of(user, member))
+    def facets(request: Request, member: int | None = None, user: dict = Depends(current_user)):
+        uid = member_of(user, member)
+        return web.answer(request, store, uid, lambda: tasks.facets(store, uid))
 
     @app.post("/api/tasks")
     def create_task(data: dict[str, Any] = Body(...), member: int | None = None, user: dict = Depends(current_user)):
@@ -746,6 +729,7 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
         return apps.spend(store, app_, spends)
 
     app.include_router(data_api.router(store, current_user))  # export, import, templates, backups, feed links
+    app.include_router(sync.router(store, current_user))  # /api/sync: what the web app keeps, and what changed in it
     app.include_router(projects.router(store, current_user))  # projects, sections, /api/structure, task move
     app.include_router(labels.router(store, current_user))
     app.include_router(extras_api.router(store, current_user))  # comments, attachments, activity
@@ -772,5 +756,5 @@ def create_app(db_path: str | Path | None = None, run_scheduler: bool = True) ->
     app.include_router(allowance.router(store, current_user, current_app))  # /api/allowance, /api/pause, /api/v1/allowance, /api/v1/usage
 
     if STATIC.is_dir():
-        app.mount("/", Static(directory=STATIC, html=True), name="web")
+        app.mount("/", web.Static(directory=STATIC, html=True), name="web")
     return app

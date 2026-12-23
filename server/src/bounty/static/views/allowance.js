@@ -5,7 +5,7 @@
 import { api, del, get, post } from "../lib/api.js";
 import { link } from "../lib/router.js";
 import { changed, state } from "../lib/store.js";
-import { ask, fill, fmtWhen, h, run, toast } from "../lib/ui.js";
+import { ask, autosave, fill, fmtDate, fmtWhen, h, run, toast } from "../lib/ui.js";
 import { startButton } from "../components/work.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -29,7 +29,7 @@ function figure(title, desc, svg, head, rows) {
 }
 
 const mins = (n) => (n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ""}` : `${n} min`);
-const dayName = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: "long" });
+const dayName = (iso) => fmtDate(new Date(iso), { weekday: "long" });
 
 /** Today as one bar: used, left from the budget, and the minutes given back. */
 function todayBar(a) {
@@ -65,7 +65,7 @@ function forecastChart(a) {
 }
 
 function sentence(a) {
-  if (a.pausedUntil) return `Paused until ${new Date(`${a.pausedUntil}T12:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}: the full allowance. Penalties and points are unchanged.`;
+  if (a.pausedUntil) return `Paused until ${fmtDate(new Date(`${a.pausedUntil}T12:00`), { weekday: "long", day: "numeric", month: "short" })}: the full allowance. Penalties and points are unchanged.`;
   if (!a.binding.length) return "Nothing pressing, so it's the full allowance.";
   const first = a.binding[0].title;
   const more = a.binding.length > 1 ? ` and ${a.binding.length - 1} more` : "";
@@ -155,8 +155,25 @@ const FIELDS = [
   ]],
 ];
 
+/** Gentle, Standard, Firm: one tap sets how hard a slip lands. The fields below stay for fine tuning. */
+function presetPicker(ps, el) {
+  const label = { gentle: "Gentle", standard: "Standard", firm: "Firm" };
+  return h("div", { class: "card" },
+    h("h3", {}, "How hard should a slip land?"),
+    h("div", { class: "chips pick-chips", role: "radiogroup", "aria-label": "How hard a slip lands" },
+      ps.presets.map((p) => h("button", { type: "button", role: "radio", "aria-checked": String(ps.current === p.name),
+        class: `chip${ps.current === p.name ? " on" : ""}`, title: p.text,
+        onclick: run(async () => {
+          await api("PUT", "/api/allowance/presets", { name: p.name });
+          toast(`${label[p.name]}: ${p.text}`);
+          await recoveryPage(el);
+        }) }, label[p.name] || p.name))),
+    h("p", { class: "muted small" }, ps.current ? ps.presets.find((p) => p.name === ps.current).text
+      : "Your own mix: some settings below were changed by hand. Pick one to start from it."));
+}
+
 export async function recoveryPage(el) {
-  const cur = await get("/api/allowance/settings");
+  const [cur, ps] = await Promise.all([get("/api/allowance/settings"), get("/api/allowance/presets")]);
   const form = h("form", { class: "card fields" });
   for (const [title, fields] of FIELDS) {
     form.append(h("h3", { class: "wide" }, title));
@@ -169,24 +186,20 @@ export async function recoveryPage(el) {
         kind === "bool" ? input : null, h("span", {}, label), kind === "bool" ? null : input));
     }
   }
-  form.append(h("div", { class: "row wide" }, h("button", { class: "primary" }, "Save")));
-  form.addEventListener("submit", run(async (e) => {
-    e?.preventDefault?.();
-    const body = {};
-    for (const [, fields] of FIELDS) {
-      for (const [key, , kind] of fields) {
-        const input = form.elements[key];
-        if (!input) continue;
-        const v = kind === "bool" ? input.checked : kind === "text" ? input.value.trim() : input.value === "" ? null : Number(input.value);
-        if (v !== cur[key]) body[key] = v;
-      }
-    }
-    if (!Object.keys(body).length) { toast("Nothing changed"); return; }
-    Object.assign(cur, await api("PUT", "/api/allowance/settings", body));
-    toast("Saved");
+  form.append(h("p", { class: "muted small wide" }, "Changes save as you go."));
+  const kinds = Object.fromEntries(FIELDS.flatMap(([, fields]) => fields.map(([key, , kind]) => [key, kind])));
+  let picker = presetPicker(ps, el);
+  autosave(form, async (input) => {
+    const kind = kinds[input.name];
+    const v = kind === "bool" ? input.checked : kind === "text" ? input.value.trim() : input.value === "" ? null : Number(input.value);
+    if (v === cur[input.name]) return;
+    Object.assign(cur, await api("PUT", "/api/allowance/settings", { [input.name]: v }));
     await changed();
-  }));
+    const fresh = presetPicker(await get("/api/allowance/presets"), el); // the preset it now matches, if any
+    picker.replaceWith(fresh);
+    picker = fresh;
+  });
   fill(el, h("p", { class: "muted" }, "How Bounty handles slipping and coming back, and the daily app time. "
-    + "Points and penalties work as before."), form,
+    + "Points and penalties work as before."), picker, form,
     h("p", {}, h("a", { href: "#allowance" }, "See today's allowance")));
 }

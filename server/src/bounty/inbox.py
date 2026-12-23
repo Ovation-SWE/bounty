@@ -28,6 +28,8 @@ def read_line(store: Store, user: dict, text: str, when: datetime | None = None)
     """What `quick.parse_line` makes of `text`, in the member's timezone, as of `when` (default: now). A `+Name`
     is looked up (give.who): `toId` and `toName`, or `toError` saying why it can't go to them."""
     out = quick.parse_line(text, when or now(), tasks.zone(store, user["id"]))
+    from . import suggest
+    out["suggested"] = None if out.get("points") else suggest.like(store, user["id"], out.get("title") or "")
     if out.get("to"):
         from . import give
         out.update(give.who(store, user, out["to"]))
@@ -101,9 +103,16 @@ def add(store: Store, user: dict, text: str, idem_key: str | None = None, parse:
 def list_items(store: Store, user_id: int, status: str = "open") -> list[dict]:
     if status not in ("open", "filed", "discarded"):
         raise TaskError("status must be open, filed or discarded.")
-    return [to_dict(r) for r in store.all(
+    items = [to_dict(r) for r in store.all(
         "SELECT * FROM inbox WHERE user_id = ? AND status = ? ORDER BY id" if status == "open"
         else "SELECT * FROM inbox WHERE user_id = ? AND status = ? ORDER BY id DESC LIMIT 100", user_id, status)]
+    if status == "open":  # each line's suggested points, from the member's own past tasks (suggest.py)
+        from . import suggest
+        tz = tasks.zone(store, user_id)
+        titles = [quick.parse_line(i["text"], now(), tz).get("title") or i["text"] for i in items]
+        for i, s in zip(items, suggest.like_many(store, user_id, titles)):
+            i["suggested"] = s
+    return items
 
 
 def file(store: Store, user: dict, item_id: int, data: dict, parse: bool = True) -> dict:

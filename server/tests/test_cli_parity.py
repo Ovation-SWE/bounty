@@ -22,6 +22,7 @@ CLI = {
     "/api/capture": "inbox add", "/api/capture/{item_id}": "inbox rm", "/api/capture/{item_id}/file": "inbox file",
     "/api/comments/{comment_id}": "comment edit", "/api/tasks/{task_id}/comments": "comment add",
     "/api/export": "export", "/api/import": "import",
+    "/api/sync": "sync",
     "/api/filter": "filter run", "/api/filter/check": "filter check", "/api/filters": "filter add",
     "/api/filters/{filter_id}": "filter edit", "/api/filters/{filter_id}/run": "filter run", "/api/search": "search",
     "/api/goals": "goals set", "/api/goals/vacations": "daysoff vacation",
@@ -59,7 +60,7 @@ CLI = {
     "/api/templates/{ref}/apply": "templates apply",
     "/api/allowance": "allowance show", "/api/allowance/usage": "allowance usage", "/api/pause": "pause",
     "/api/tasks/{task_id}/bundles": "bundle add", "/api/bundles/{bundle_id}": "bundle rm",
-    "/api/allowance/settings": "recovery set", "/api/tasks/{task_id}/replan": "replan",
+    "/api/allowance/settings": "recovery set", "/api/allowance/presets": "recovery preset", "/api/tasks/{task_id}/replan": "replan",
     "/api/comeback": "comeback show", "/api/comeback/fresh-start": "comeback fresh-start",
     "/api/week/plan": "week plan",
     "/api/tasks/{task_id}/start": "start", "/api/work/{session_id}/stop": "stop", "/api/work/current": "work",
@@ -81,6 +82,7 @@ CLI = {
 }
 
 NOT_CLI = {
+    "/api/events": "a stream that only says when to sync again; scripts run `bounty sync --since` when they want",
     "/api/hello": "the server's name and version, read by clients before they log in",
     "/api/signup/{token}": "the sign-up page checks a join link before you have an account; `bounty signup --join` "
                            "just uses it",

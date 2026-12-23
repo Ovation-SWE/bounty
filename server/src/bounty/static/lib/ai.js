@@ -60,5 +60,24 @@ function confirmPreview(pv) {
   });
 }
 
-/** The browser's speech recognition, or null where there is none (then no microphone is shown). */
-export const Speech = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
+/** In the Android app: the system's speech sheet, behind the bit of SpeechRecognition quick add uses. One result,
+ *  no interim ones; the sheet ends by itself. */
+class AndroidSpeech {
+  constructor() { this.lang = ""; this.interimResults = false; this.continuous = false; this.onresult = this.onerror = this.onend = null; }
+  start() {
+    window.__bountyHeard = (text) => {
+      window.__bountyHeard = null;
+      if (text) this.onresult?.({ results: [[{ transcript: text }]] });
+      else this.onerror?.({ error: "no-speech" });
+      this.onend?.();
+    };
+    window.BountyAndroid.listen(this.lang || "");
+  }
+  stop() { /* the sheet closes itself */ }
+}
+const android = typeof window !== "undefined" && window.BountyAndroid?.canListen?.() ? AndroidSpeech : null;
+
+/** The browser's speech recognition (the Mac app's, the Android app's), or null where there is none (then no
+ *  microphone is shown). */
+export const Speech = typeof window !== "undefined"
+  ? (android || window.SpeechRecognition || (window.BountyAndroid ? null : window.webkitSpeechRecognition) || null) : null;

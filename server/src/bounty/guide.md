@@ -40,6 +40,12 @@ The bell counts what **needs you**. The status bar at the bottom says in words w
 
 **On a phone**, the tab bar has **Today**, **Upcoming**, a **+** in the middle, **Browse** (everything else, the Guide included) and **Points**.
 
+**It keeps up by itself.** What you do shows at once, before the server has answered; if the server says no, it goes back to how it was and a message says why. What you do on another device (or with `bounty`) shows within a second or so, with nothing to refresh. Opened again within a day, the app starts with your lists as you left them, even without a connection, and catches up from there. Logging out removes them from the device.
+
+When Bounty itself was updated, a message at the bottom says **A new version of Bounty is ready**: press **Reload** when it suits you, or just open the app again later. For a script that follows your tasks, `bounty sync` gives everything once, and with `--since` and the token it printed only what changed.
+
+> **Try it:** open Bounty on two devices and finish a task on one: it leaves [Today](#today) on the other.
+
 > **Try it:** press `?` for every keyboard shortcut. `g t`, `g u` and `g n` jump to [Today](#today), [Upcoming](#upcoming) and [Needs you](#needs).
 
 ## Your first task
@@ -60,7 +66,15 @@ Rather not learn the syntax? Use the buttons under the line: **Due**, **Plan**, 
 
 Enter adds the task and keeps quick add open for the next one. Shift+Enter starts a new line.
 
-**A line without points** (`call the dentist`) doesn't become a task yet: it waits in the [Inbox](#inbox) with a row of point values to tap. Nothing in the Inbox can cost you anything.
+**A line without points** (`call the dentist`) doesn't become a task yet: it waits in the [Inbox](#inbox) with a **Set points** button (or drag it onto a points value in the dock). Nothing in the Inbox can cost you anything.
+
+**Points like last time.** Once you've given a task like it points twice, quick add shows a dashed **"8 pts? like last time"** pill: tap it to use that value. The Inbox shows the same guess as **"8 pts?"**. It's only ever a suggestion, from your own tasks, and Bounty never suggests a penalty.
+
+**A time that has passed.** Type “call mom today 9am” at 3pm and quick add says **“That was 6 hours ago.”** with a button, **Make it tomorrow 9:00 AM**: tap it to move the task to the next time that clock time comes round. Press Enter instead to keep the time you typed. `bounty parse` prints the same warning.
+
+**Say it instead.** Where the browser, the Mac app or the Android app can turn speech into text, quick add shows a microphone (no AI needed). Say the line the way you'd type it, "call mom tomorrow at 6 pm 10 points", and the pills show what Bounty heard; press **Add**. On Android the phone's own speech sheet opens.
+
+**Quick add starts where you are.** Opened on a project, a new task goes to that project (the pill shows it; × removes it), and the next one goes there too. On a label, the line starts with that label.
 
 > **Try it:** [open quick add](#capture) and make a task with points. This part ticks itself off.
 
@@ -120,9 +134,11 @@ write report fri ~2h d4 > open the outline 50p @Work
 | Where | How |
 |---|---|
 | Web app | `q` or `c` |
+| A list from anywhere | paste it on the page (or into an empty quick add): **Add N tasks?** makes one task per line, bullets and checkboxes dropped |
+| Text or a link from another app | drag it onto Bounty: quick add opens with it |
 | Installed web app | its **Capture** shortcut, or Share › Bounty |
-| Android | share text to **Bounty**, or the **Capture** launcher shortcut |
-| Mac | **⌃⌥B** from any app, or the line in the menu bar |
+| Android | share text to **Bounty**, the **Capture** launcher shortcut, or the **Capture** tile in Quick Settings (pull the shade down, edit the tiles, drag it in) |
+| Mac | **⌃⌥B** from any app, the line in the menu bar, **Add to Bounty** in the Services menu (select text, right-click › Services), or text dropped on Bounty's Dock icon (one task per line) |
 | Terminal | `bounty inbox add ...` |
 
 Captures made offline wait on the device and go out once Bounty is reachable, once each. "Tomorrow" means the day after you typed it, not the day it synced.
@@ -151,16 +167,29 @@ CLI: `bounty projects`, `bounty sections`, `bounty labels`, `bounty move 12 --pr
 **Drag a task** (with a mouse; on a phone hold it a moment, or swipe it left) and it turns into a ball while a **dock** of targets opens:
 
 - finish, open, delete
+- **points**: 1, 2, 3, 5, 8 … 50. Drop on one to set them, or hover a moment until it sticks and carry on to a day or the clock
 - a priority, a project
 - the next eight days, and an analog **clock**: the angle is the time, the inner ring AM, the outer ring PM. Hover a day for a moment and it sticks, then carry on to the clock to set day and time in one drag.
 - the **Deadline / Plan for** switch picks which date you're setting
 - **Give to**: a person, or anyone
 
-You can also drop a task onto a project in the sidebar, a board column or a calendar day.
+You can also drop a task onto a project in the sidebar, a board column, a calendar day, or a day's heading on [Today](#today) and [Upcoming](#upcoming) (the week strip's days too). Dropped on today, a task whose time has passed moves to an hour from now.
+
+**Changed your mind?** Every drop (a date, the clock, points, a priority, a project, a sub-task) and the selection bar's **Reschedule**, **Move** and **Priority** show **Undo** in the message (or press `z`). It puts the tasks back as they were. A due date moved later and straight back within 15 minutes doesn't count as postponed.
+
+**Drag the +** (the sidebar's **Add task**, or the **+** in the phone's tab bar) instead of tapping it: the dock opens for a task that doesn't exist yet. Drop it on a day, the clock, a priority or a project and quick add opens with that already set.
+
+**Drag a captured line** (an Inbox row that still needs points) onto a points value and it becomes a task. Hold on a value until it sticks, then drop it on a day or a project to file it there in one move. Dropped somewhere else first, Bounty asks for the points. **Discard** in the dock throws the line away.
+
+**Right-click a task** (or press Shift+F10 on it) for its menu: **Finish**, **Open**, **Start 5 min**, a due date (Today, Tomorrow, Next week, **Pick…**), a priority, **More** or **Fewer** points, **Move to…**, **Give to…** and **Delete**. It's everything the dock does, without dragging. On the keyboard, `+` and `-` step the points of the focused task (or the selection), `>` and `<` move its due date a day.
 
 **On every row** the flag and the points are cyclers: click to raise the priority or step the points up (1, 2, 3, 5, 8, 13, 20, 30, 50); right-click (shift-click, or flick down on a phone) to lower.
 
-**In the task pane** dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for when you'd rather type.
+**On a phone**, Today shows a card the first time, **Tasks move under your finger**: swipe right to finish, swipe left or hold to pick a task up, tap or flick the points and the flag. **Got it** puts it away on that device.
+
+**In the task pane** dates, times, points, penalty, priority, repeat, duration, project, section, labels and reminders are chips and a clock, each with an exact input for when you'd rather type. **Pick a date…** opens your device's calendar. **Finish** and **Start** sit at the top; the first step, cue, effort and dread are folded into **Make it easier to start** (open by itself when the task is overdue or has them).
+
+> **Try it:** drag the **+** onto tomorrow in the dock, or drag an [Inbox](#inbox) line onto a points value.
 
 > **Try it:** on [Today](#today), drag a task and drop it on tomorrow in the dock.
 
@@ -192,16 +221,18 @@ Bounty is built to get you going again, not to punish you.
 2. **Re-plan it** within the **rescue window** (2 hours by default). **Re-plan** offers a fresh start (this evening, tomorrow morning, the weekend, Monday, the 1st), the smallest next step, and a cue ("Tuesday after lunch"). No penalty.
 3. **Past the window**, the penalty is charged once and the miss is recorded. Your accountability partner, if you have one, hears about it (not for `#private` tasks).
 
-[Today](#today) also has **Move all to today** for overdue tasks. Deleting an open, overdue task counts as a miss; deleting anything else is free.
+[Today](#today) also has **Move all to today** for overdue tasks. It doesn't ask "are you sure?": **Undo** in the message puts them back. Deleting an open, overdue task counts as a miss; deleting anything else is free.
 
-**Tasks you keep moving later** (twice in two weeks) are **postponed**; your partner sees them, with one note the third time.
+**Tasks you keep moving later** (twice in two weeks) are **postponed**; your partner sees them, with one note the third time. A move you take straight back with **Undo** doesn't count.
 
-CLI: `bounty replan 12 --to tomorrow --first-step "open the doc"`, `bounty failures`, `bounty postponed`.
+**How hard should a slip land?** At the top of [Settings › Pressure and recovery](#settings/recovery), one tap: **Gentle** (no penalty figure in the notice, 12 hours to re-plan, a nudge after 2 days away), **Standard** (the defaults) or **Firm** (plain notices, no rescue window, no nudges). The fields below still fine-tune it.
+
+CLI: `bounty replan 12 --to tomorrow --first-step "open the doc"`, `bounty failures`, `bounty postponed`, `bounty recovery preset gentle`.
 
 ## Getting started on hard things
 <!-- id=start check=work -->
 
-- **Five-minute start.** **Start** on a task runs a 5, 15 or 25 minute work session, with a timer bar under the header. Stopping early is fine.
+- **Five-minute start.** **Start** on a task runs a 5, 15 or 25 minute work session, with a timer bar under the header. Stopping early is fine. On Android the session also shows as a notification with a countdown and **Stop** / **Done** (on Android 16, a Live Update in the status bar), so you can leave the app and still see it.
 - **Effort, dread, first step, cue.** Tell Bounty how long it takes (`~2h`), how much you dread it (`d4`), the smallest first step (`> open the doc`) and when you'll do it. The first step shows on the row and in reminders.
 - **Slipping tasks.** A task snoozed or postponed three times, dreaded and untouched for a week, or a habit missed twice gets a card on Today: make it smaller, split it, start five minutes, or tell your partner.
 - **I'm stuck.** Tells your partner, with no penalty and no change to the task. It sits in [Needs you](#needs) until you mark it resolved.
@@ -337,7 +368,7 @@ CLI: `bounty share add House sam`, `bounty board post "Wash the car" -p 30 --slo
 Off until someone adds a Claude API key in [Settings › AI](#settings/ai). While it's off, Bounty never contacts Anthropic and no AI buttons appear.
 
 - **Assist:** type or say everything on your mind ("renew my passport before March, call mom on Sunday, gym three times a week") and press **Assist** in quick add. Claude proposes one quick-add line per task, with points on your own scale and planned dates spread over your lighter days. You tick the ones to keep.
-- **Voice:** where the browser (or the Mac app) can transcribe, quick add shows a microphone.
+- **Voice, with Assist:** say a long ramble and it goes to Assist by itself once you stop.
 - **Ask AI:** in search, type "overdue work tasks" and choose **Ask AI**.
 - **First step:** a suggested smallest next step for a task.
 
@@ -352,8 +383,8 @@ Set these up in [Settings › Notifications](#settings/notifications):
 
 - **This browser:** "Enable notifications on this device" (needs HTTPS or localhost).
 - **ntfy:** your own topic, then subscribe in the ntfy app.
-- **Android app:** checks every 15 minutes, with Complete / Snooze buttons, and fires place reminders.
-- **Mac app:** checks every minute while it runs. The menu bar shows your balance, the counts and the daily goal; ⌃⌥B captures from any app.
+- **Android app:** checks every 15 minutes, with Complete / Snooze buttons, and fires place reminders. Its **Today** home-screen widget (touch and hold the home screen › Widgets › Bounty) shows your balance and up to four tasks that are overdue or due today: tap a circle to finish one, a title to open it, **+** to capture.
+- **Mac app:** checks every minute while it runs. The menu bar shows your balance, the counts, the daily goal and a checklist of what's overdue or due today: click a circle to finish a task, click its title to open it. ⌃⌥B captures from any app.
 
 > **Try it:** turn on notifications for this device, then send a test.
 
@@ -380,7 +411,10 @@ In [Settings › Account](#settings/account):
 - Change your name and password; see where you're signed in and sign out anywhere. A sign-in unused for 90 days ends by itself.
 - **Add another account** to share one browser or app between people, then switch.
 - **Close** your account (the admin can reopen it) or, if it has no data, delete it.
+- Your **Timezone**: tap **Use this device's** rather than typing it.
 - [Appearance](#settings/appearance) picks light, dark or the system's choice.
+
+These settings, and the ones in Notifications and Pressure and recovery, save themselves as you change them (a box when you leave it or press Enter). There's no Save button to forget.
 
 Forgot your password? Ask the admin for a one-time reset link.
 
@@ -422,6 +456,8 @@ Every screen also has a command: add `--json` to any `bounty` command for one JS
 ## What's new
 <!-- id=whats-new -->
 
+- **2026-12-22: Faster.** Finishing, moving and editing tasks shows at once, other devices follow within a second or so, and the app opens with your lists as you left them, also offline. `bounty sync` for scripts. [See how](#guide/around).
+- **2026-12-21: Less typing.** A microphone in quick add without AI (Android too), a right-click menu on tasks, paste a list to add one task per line, Gentle / Standard / Firm for slips, points in the drag dock, and captured lines you drag onto them; drag the **+** to where a task goes; drop tasks on the days of Today and Upcoming; quick add starts in the project you're looking at, suggests points "like last time" and warns when a due time has already passed; settings that save themselves; a Capture tile in Android's Quick Settings, a Today widget and the work-session timer as a notification; **Add to Bounty** in the Mac's Services menu and a Today checklist in its menu bar; **Undo** after a drag, a move or a new date; a tidier task pane. [See how](#guide/drag).
 - **2026-12-20: The guide.** This walk-through, in the app: Guide in the sidebar (or Browse), a card on Today for new members, parts that tick themselves off, and this list. `bounty guide`. [Start here](#guide/idea).
 - **2026-12-20: Give tasks as you make them.** **For** in quick add and `+Sam` / `+anyone`, the dock's **Give to** row, **Give to…** / **Take back** in the task pane, a For menu in Assist. Board posts can take several claims. [See how](#guide/give).
 - **2026-12-19: Accounts.** Passwords, sign-ins, closing accounts, partner consent and blocks. [See how](#guide/account).

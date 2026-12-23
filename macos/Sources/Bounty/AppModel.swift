@@ -24,6 +24,18 @@ final class AppModel: ObservableObject {
         var goal: Int?
     }
 
+    /// A task on the menu bar's checklist: what's overdue or due today.
+    struct DueTask: Identifiable, Equatable {
+        let id: Int
+        let title: String
+        let points: Double
+        let overdue: Bool
+    }
+
+    /// Overdue and today's open tasks, soonest first (at most `checklistMax`).
+    @Published var dueTasks: [DueTask] = []
+    static let checklistMax = 8
+
     lazy var web: WKWebView = WebViewFactory.make(model: self)
 
     private init() {
@@ -88,10 +100,46 @@ final class AppModel: ObservableObject {
                 doneToday: counts["doneToday"] as? Int ?? 0,
                 goal: goal?["daily"] as? Int)
             signedOut = false
+            await refreshChecklist()
         } catch let f as API.Failure where f.signedOut {
             signedOut = true
             summary = nil
+            dueTasks = []
         } catch {}
+    }
+
+    func refreshChecklist() async {
+        guard let r = try? await API.call("GET", "/api/filter?query=overdue%20%7C%20today&limit=\(Self.checklistMax)") as? [String: Any],
+              let groups = r["groups"] as? [[String: Any]], let rows = groups.first?["tasks"] as? [[String: Any]] else { return }
+        dueTasks = Self.dueTasks(from: rows)
+    }
+
+    /// The checklist from /api/filter's rows: a task is overdue when its due time has passed.
+    nonisolated static func dueTasks(from rows: [[String: Any]], now: Date = Date()) -> [DueTask] {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        return rows.compactMap { t in
+            guard let id = t["id"] as? Int, let title = t["title"] as? String else { return nil }
+            let due = (t["due"] as? String).flatMap { iso.date(from: $0) ?? plain.date(from: $0) }
+            return DueTask(id: id, title: title, points: (t["points"] as? NSNumber)?.doubleValue ?? 0,
+                           overdue: due.map { $0 < now } ?? false)
+        }
+    }
+
+    /// Finish a task from the menu bar: off the list at once, back on it if the server says no.
+    func finish(_ task: DueTask) async {
+        let before = dueTasks
+        dueTasks.removeAll { $0.id == task.id }
+        do {
+            _ = try await API.call("POST", "/api/tasks/\(task.id)/done")
+            await refreshSummary()
+        } catch let f as API.Failure where f.status == 409 {
+            await refreshSummary()  // already finished somewhere else
+        } catch {
+            dueTasks = before
+            Notifier.shared.local(title: "Bounty", body: "Couldn't finish \(task.title): \(error.localizedDescription)")
+        }
     }
 }
 

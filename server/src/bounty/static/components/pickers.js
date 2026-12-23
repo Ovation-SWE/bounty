@@ -2,7 +2,7 @@
 // a stepper and an analog clock. The detail pane, the drag dock and the task row build on these, so setting a
 // field is a tap or a drag; each picker that takes a number or a date still has an "exact" input for typing.
 
-import { addDays, dayKey, fmtDuration, fmtPts, fmtTime, h, startOfDay } from "../lib/ui.js";
+import { addDays, dayKey, fmtDate, fmtDuration, fmtPts, fmtTime, h, startOfDay } from "../lib/ui.js";
 
 // --- cycles ---------------------------------------------------------------------------------------------------
 
@@ -128,7 +128,7 @@ export function atTime(iso, hh, mm, day = null) {
 /** Day chips + a date input for any other day. onPick("YYYY-MM-DD" | null). */
 export function dayPicker(label, iso, onPick, { none = "No date", other: withOther = true } = {}) {
   const cur = iso ? dayKey(new Date(iso)) : null;
-  const opts = quickDays().map(([l, d]) => [dayKey(d), l, { title: d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" }) }]);
+  const opts = quickDays().map(([l, d]) => [dayKey(d), l, { title: fmtDate(d, { weekday: "long", day: "numeric", month: "short" }) }]);
   opts.push([null, none]);
   const other = h("input", { type: "date", "aria-label": `${label}: another day`, class: "day-other", value: cur || "" });
   const row = chips(label, opts, cur, (k) => { other.value = k || ""; onPick(k); });

@@ -66,7 +66,14 @@ const PATHS = {
   board: "M4 4h4.5v16H4ZM10 4h4v11h-4ZM15.5 4H20v13h-4.5Z",
   people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c.5-3.5 3.2-6 6.5-6s6 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18.5 14.5c1.7.8 2.8 2.9 3 5.5",
 };
+const ICONS = new Map(); // built once per name and class, then copied
 export function icon(name, cls = "ico") {
+  const key = `${name} ${cls}`;
+  let svg = ICONS.get(key);
+  if (!svg) ICONS.set(key, svg = drawIcon(name, cls));
+  return svg.cloneNode(true);
+}
+function drawIcon(name, cls) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", cls);
@@ -107,6 +114,8 @@ export function toast(msg, action) {
   t.onpointerenter = t.onfocusin = () => clearTimeout(toastTimer);
   t.onpointerleave = t.onfocusout = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, wait / 2); };
 }
+/** What the toast says now ("" when none shows). */
+export const toastText = () => ($("#toast").hidden ? "" : $("#toast span")?.textContent || "");
 /** Run the showing toast's action, if it has one. True if it ran. */
 export function runToastAction() {
   if (!toastAct || $("#toast").hidden) return false;
@@ -120,6 +129,30 @@ export const run = (fn) => async (e) => {
     toast(err instanceof TypeError ? "Can't reach Bounty right now." : err.message);
   }
 };
+
+/** A form whose fields save themselves: a checkbox or a select as soon as it changes, a text field when you leave it
+ *  or press Enter. `save(input)` sends that one field; a failure says why and puts the field back. */
+export function autosave(form, save) {
+  const was = new Map();
+  form.addEventListener("focusin", (e) => { if (!was.has(e.target)) was.set(e.target, e.target.type === "checkbox" ? e.target.checked : e.target.value); });
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox") { e.preventDefault(); e.target.blur(); }
+  });
+  form.addEventListener("submit", (e) => e.preventDefault());
+  form.addEventListener("change", async (e) => {
+    const el = e.target;
+    if (!el.name) return;
+    try {
+      await save(el);
+      was.set(el, el.type === "checkbox" ? el.checked : el.value);
+      toast("Saved");
+    } catch (err) {
+      toast(err instanceof TypeError ? "Can't reach Bounty right now." : err.message);
+      if (was.has(el)) { if (el.type === "checkbox") el.checked = was.get(el); else el.value = was.get(el); }
+    }
+  });
+  return form;
+}
 
 // --- dialogs: in-page replacements for confirm() and prompt() ----------------------------------------
 
@@ -179,7 +212,18 @@ export function showOnce({ title, body, text }) {
 
 // --- formatting -------------------------------------------------------------------------------------
 
-export const fmtPts = (n) => (Math.round(n * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+export const fmtPts = (n) => NUMBER.format(Math.round(n * 100) / 100);
+
+// Making an Intl formatter costs far more than using one, and toLocaleString makes one per call: keep them.
+const FORMATS = new Map();
+/** A Date in the device's language: `options` as for Date.toLocaleString. */
+export function fmtDate(d, options) {
+  const key = JSON.stringify(options);
+  let f = FORMATS.get(key);
+  if (!f) FORMATS.set(key, f = new Intl.DateTimeFormat(undefined, options));
+  return f.format(d);
+}
 
 const DAY = 86400000;
 export const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -187,15 +231,15 @@ export const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDa
 export const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const dayDiff = (d, from = new Date()) => Math.round((startOfDay(d) - startOfDay(from)) / DAY);
 
-export const fmtTime = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+export const fmtTime = (d) => fmtDate(d, { hour: "numeric", minute: "2-digit" });
 
 export function fmtDay(d, { long = false } = {}) {
   const diff = dayDiff(d);
   if (diff === 0) return "Today";
   if (diff === 1) return "Tomorrow";
   if (diff === -1) return "Yesterday";
-  if (diff > 1 && diff < 7) return d.toLocaleDateString(undefined, { weekday: long ? "long" : "short" });
-  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short",
+  if (diff > 1 && diff < 7) return fmtDate(d, { weekday: long ? "long" : "short" });
+  return fmtDate(d, { weekday: "short", day: "numeric", month: "short",
     ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 }
 

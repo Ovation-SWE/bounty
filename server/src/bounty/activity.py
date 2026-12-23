@@ -19,17 +19,26 @@ Kinds:
     stopped      a work session ended (`data.minutes` worked, `data.outcome`: done, stopped or expired)
     snoozed      a reminder of the task was snoozed (`data.minutes`)
     postponed    its due time moved later (`data.from`, `data.to`)
+    postpone_undone  a postponement taken straight back: the due time moved back to where it was within UNDO_MINUTES
+                 (`data.postponed`: that row's id). Queries that count postponements leave those out (NOT_UNDONE).
     stuck        the member said they're stuck on it (`data.note`)
 
 Hooks are one line each, at the lifecycle choke points: tasks.insert / complete / undo and
 edits.edit / delete, plus comments.add and attachments.add, recovery.replan, work.start / _end,
-reminders.snooze, tasks.update (postponed) and avoidance.stuck.
+reminders.snooze, tasks.update (postponed, postpone_undone) and avoidance.stuck.
 """
 
 import json
+from datetime import timedelta
 
 from . import members
-from .db import Store, iso
+from .db import Store, iso, now, parse_time
+
+UNDO_MINUTES = 15  # how long moving a due time back still takes a postponement back (an Undo, a slip of the finger)
+
+# For a query over `activity a`: leave out postponements that were taken straight back.
+NOT_UNDONE = ("NOT EXISTS (SELECT 1 FROM activity u WHERE u.kind = 'postpone_undone' AND u.task_id = a.task_id"
+              " AND json_extract(u.data, '$.postponed') = a.id)")
 
 EDIT_FIELDS = ("title", "notes", "points", "penalty", "project", "tags", "due", "repeat", "effort", "dread", "cue",
                "firstStep")
@@ -54,6 +63,19 @@ def record(store: Store, user_id: int, actor_id: int | None, kind: str, task_id:
     cur = store.run("INSERT INTO activity (user_id, actor_id, task_id, kind, data, at) VALUES (?, ?, ?, ?, ?, ?)",
                     user_id, actor_id, task_id, kind, json.dumps(data, ensure_ascii=False), iso())
     return cur.lastrowid
+
+
+def unpostpone(store: Store, user_id: int, task_id: int, before: str, after: str) -> int | None:
+    """A due time moved earlier, from `before` to `after`: if that undoes the task's last postponement (made in the
+    last UNDO_MINUTES, from `after` to `before`), record so, and it no longer counts. Returns the new row's id."""
+    r = store.one("SELECT a.id, a.data FROM activity a WHERE a.task_id = ? AND a.kind = 'postponed' AND a.at >= ?"
+                  f" AND {NOT_UNDONE} ORDER BY a.id DESC LIMIT 1", task_id, iso(now() - timedelta(minutes=UNDO_MINUTES)))
+    if not r:
+        return None
+    d = json.loads(r["data"])
+    if parse_time(d["to"]) != parse_time(before) or parse_time(d["from"]) != parse_time(after):
+        return None
+    return record(store, user_id, None, "postpone_undone", task_id, postponed=r["id"])
 
 
 def edited(store: Store, actor: dict, before, after: dict) -> dict:

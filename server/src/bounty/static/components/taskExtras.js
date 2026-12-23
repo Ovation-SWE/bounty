@@ -35,6 +35,7 @@ const KIND = {
   reopened: "undid the check-off", approved: "approved it", rejected: "rejected it",
   deleted: (d) => (d.archived ? "archived it" : "deleted it"), commented: "commented",
   attached: (d) => `attached ${d.name || "a file"}`, change_requested: (d) => `asked to change: ${d.summary || ""}`,
+  postponed: "moved it later", postpone_undone: "moved it back (doesn't count as postponed)",
 };
 export const activityText = (e) => {
   const k = KIND[e.kind];

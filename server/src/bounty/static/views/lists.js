@@ -3,29 +3,35 @@
 import { del, get, patch, post } from "../lib/api.js";
 import { queued } from "../lib/capture.js";
 import { go, link } from "../lib/router.js";
-import { byDue, byPosition, changed, openTasks, projectArg, projectByName, projectTree, sectionsOf, state } from "../lib/store.js";
-import { ask, fill, h, icon, repeatText, run, toast } from "../lib/ui.js";
+import { byDue, byPosition, captures, changed, openTasks, projectArg, projectByName, projectCounts, projectTree, sectionsOf, state } from "../lib/store.js";
+import { ask, fill, fmtDate, fmtPts, h, icon, repeatText, run, showModal, toast } from "../lib/ui.js";
 import { empty, linkRow, section } from "./common.js";
 import { templateBar } from "../components/templates.js";
 import { shareProject, teamPanel } from "../components/team.js";
-import { goalCard } from "./insights.js";
+import { goalCard } from "../components/goal.js";
 import { board, calendar, layoutSwitch } from "../components/layouts.js";
 import { filterLinks } from "./filter.js";
-import { POINT_STEPS } from "../components/pickers.js";
+import { DIFFICULTY, POINT_STEPS } from "../components/pickers.js";
 
 const colorDot = (c) => h("span", { class: `dot-color${c ? ` c-${c}` : ""}`, "aria-hidden": "true" });
 
+// `local`: a view drawn from the state alone (lib/store.js), so it can be redrawn at once for a change of this
+// device's. inbox and all also need the captured lines, which captures() keeps.
+
 export const browse = {
+  local: true,
   title: () => "Browse",
   render(main) {
     const c = state.summary?.counts || {};
     const open = openTasks();
-    const count = (fn) => open.filter(fn).length || null;
+    const per = projectCounts();
+    const tagged = new Map();
+    for (const t of open) for (const x of t.tags) tagged.set(x, (tagged.get(x) || 0) + 1);
     const tree = projectTree();
     const labels = [...state.structure.labels].sort((a, b) => (b.favorite - a.favorite) || a.position - b.position);
     fill(main,
       h("nav", { class: "browse", "aria-label": "Lists" },
-        linkRow("#inbox", "Inbox", { ico: "inbox", count: ((c.inbox || 0) + count((t) => !t.projectId)) || null }),
+        linkRow("#inbox", "Inbox", { ico: "inbox", count: ((c.inbox || 0) + (per.get(null) || 0)) || null }),
         linkRow("#all", "All tasks", { ico: "list", count: (open.length + (c.inbox || 0)) || null }),
         linkRow("#needs", "Needs you", { ico: "bell", count: c.needsYou || null }),
         linkRow("#anytime", "No date", { ico: "browse", count: c.undated || null }),
@@ -39,11 +45,11 @@ export const browse = {
       h("nav", { class: "browse", "aria-label": "Projects" }, tree.map(({ project: p, depth }) =>
         h("div", { class: depth ? "tree" : "", style: depth ? `padding-left: ${depth * 1.25}rem` : null },
           linkRow(link("project", projectArg(p)), (p.favorite ? `${p.name} *` : p.name) + (p.mine === false ? ` · ${p.people[0]?.name}'s` : ""),
-            { lead: p.shared ? icon("people") : colorDot(p.color), count: count((t) => t.projectId === p.id) })))),
+            { lead: p.shared ? icon("people") : colorDot(p.color), count: per.get(p.id) || null })))),
       labels.length ? h("h2", { class: "label" }, "Labels") : null,
       h("nav", { class: "browse", "aria-label": "Labels" }, labels.map((l) =>
         linkRow(link("tag", l.name), `#${l.name}`, { lead: l.color ? colorDot(l.color) : icon("hash"),
-          count: count((x) => x.tags.includes(l.name)) }))),
+          count: tagged.get(l.name) || null }))),
       ...filterLinks(),
       h("h2", { class: "label" }, "More"),
       h("nav", { class: "browse", "aria-label": "More" },
@@ -65,6 +71,7 @@ async function newProject(parentId = null) {
 
 const filtered = (title, keep, emptyText) => ({
   title,
+  local: true,
   render(main, arg) {
     const ts = openTasks().filter((t) => keep(t, arg)).sort(byDue);
     fill(main, section(null, ts, { empty: emptyText }) || empty(emptyText));
@@ -76,6 +83,7 @@ export const anytime = filtered(() => "No date", (t) => !t.due, "Every open task
 // --- a project: its sections in order, tasks by hand-set order, sub-tasks folded under their parent --------
 
 export const project = {
+  local: true,
   title: (name) => (name ? projectByName(name)?.name || name : "No project"),
   render(main, name) {
     const p = name ? projectByName(name) : null;
@@ -127,7 +135,7 @@ export const project = {
       project: false, order: byPosition, empty: "Nothing here yet.", drop: `section:${p.id}:${s.id}`, actions: sectionMenu(s) });
     fill(main, bar,
       subs.length ? h("nav", { class: "browse", "aria-label": "Sub-projects" }, subs.map((x) => linkRow(link("project", x.name), x.name, { lead: colorDot(x.color),
-        count: openTasks().filter((t) => t.projectId === x.id).length || null }))) : null,
+        count: projectCounts().get(x.id) || null }))) : null,
       section(null, loose, { project: false, order: byPosition, drop: `section:${p.id}:0`, empty: secs.length ? "Drop tasks here to take them out of a section." : null }),
       ...secs.map(sectionBlock),
       !ts.length && !secs.length ? empty(team ? "Nothing of yours open in this project." : "Nothing open in this project.") : null,
@@ -161,36 +169,60 @@ export const tag = filtered((t) => `#${t || ""}`, (t, tg) => t.tags.includes(tg)
 // points (each with a row of points chips: one tap makes it a task). Drop a task on "Inbox" in the drag dock to
 // bring it back here.
 
-/** A captured line that still needs points: tap a points chip to make it a task, or type them, or discard it. */
+/** A captured line that still needs points: one "Set points" chip (docs/ux-review-fixes.md 5.2), or drag the row
+ *  onto a points value in the dock (lib/dnd.js). `p` on the focused chip opens it too. */
 export function captureRow(i) {
-  const fileWith = run(async (points) => {
-    await post(`/api/capture/${i.id}/file`, { points });
-    toast(`Filed: ${i.text} · ${points} pts`);
-    await changed();
-  });
-  const pts = h("input", { type: "number", min: "0.01", step: "any", placeholder: "pts", class: "pts", inputmode: "decimal",
-    "aria-label": `Exact points for ${i.text}` });
-  pts.addEventListener("keydown", (e) => { if (e.key === "Enter" && Number(pts.value) > 0) fileWith(Number(pts.value)); });
-  return h("li", { class: "task inbox capture" },
+  const sug = i.suggested?.points;
+  return h("li", { class: "task inbox capture", dataset: { capture: String(i.id), text: i.text, ...(sug ? { suggested: String(sug), basis: i.suggested.basis } : {}) } },
     h("div", { class: "body static" }, h("span", { class: "title" }, i.text),
-      h("div", { class: "meta" }, h("span", { class: "status" }, "needs points"))),
+      h("div", { class: "meta" }, h("span", { class: "status" }, "needs points"),
+        sug ? h("span", { class: "muted" }, `usually ${fmtPts(sug)}`) : null)),
+    h("button", { type: "button", class: "chip set-points", "aria-haspopup": "dialog", onclick: () => setPoints(i) },
+      icon("points", "ico sm"), sug ? ` ${fmtPts(sug)} pts?` : " Set points"),
     h("button", { type: "button", class: "icon-btn", "aria-label": `Discard ${i.text}`, onclick: run(async () => {
       await del(`/api/capture/${i.id}`); toast("Discarded"); await changed();
-    }) }, icon("trash")),
-    h("div", { class: "capture-points" },
-      h("div", { class: "chips pick-chips", role: "group", "aria-label": `Points for ${i.text}` },
-        POINT_STEPS.map((v) => h("button", { type: "button", class: "chip", onclick: () => fileWith(v) }, String(v)))),
-      pts));
+    }) }, icon("trash")));
+}
+
+/** File a captured line as a task with `points` (and any other fields, e.g. a day or a project from a drop). */
+export async function fileCapture(i, points, extra = {}) {
+  await post(`/api/capture/${i.id}/file`, { points, ...extra });
+  toast(`Filed: ${i.text} · ${fmtPts(points)} pts`);
+  await changed();
+}
+
+/** The points sheet for a captured line: one tap on the scale files it. The member's usual value is marked. */
+export function setPoints(i, extra = {}) {
+  const sug = i.suggested?.points ?? null;
+  const steps = sug && !POINT_STEPS.includes(sug) ? [...POINT_STEPS, sug].sort((a, b) => a - b) : POINT_STEPS;
+  let dlg = null;
+  const pickIt = run(async (v) => { dlg.close(); await fileCapture(i, v, extra); });
+  const exact = h("input", { type: "number", min: "0.01", step: "any", inputmode: "decimal", class: "num-exact", placeholder: "exact",
+    "aria-label": `Exact points for ${i.text}` });
+  exact.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (Number(exact.value) > 0) pickIt(Number(exact.value)); } });
+  dlg = h("dialog", { class: "sheet points-sheet", "aria-label": `Points for ${i.text}` }, h("form", { method: "dialog" },
+    h("h3", {}, "Points for “", i.text, "”"),
+    h("p", { class: "muted small" }, sug ? `What finishing it earns. Marked: what you usually give it (${i.suggested.basis}).`
+      : "What finishing it earns. Tap one to make it a task."),
+    h("div", { class: "chips pick-chips", role: "group", "aria-label": `Points for ${i.text}` },
+      steps.map((v) => h("button", { type: "button", class: `chip${v === sug ? " suggested" : ""}`, title: v === sug ? "Like last time" : null,
+        onclick: () => pickIt(v) }, fmtPts(v), " ", h("span", { class: "muted small" }, DIFFICULTY(v))))),
+    h("div", { class: "row end" }, exact, h("button", { value: "cancel", class: "ghost" }, "Cancel"))));
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  showModal(dlg);
+  (dlg.querySelector(".chip.suggested") || dlg.querySelector(".chip"))?.focus();
 }
 
 export const inbox = {
+  local: true,
   title: () => "Inbox",
   async render(main) {
     const loose = openTasks().filter((t) => !t.projectId).sort(byPosition);
-    const items = await get("/api/capture");
+    const items = await captures();
     const n = queued();
     fill(main,
-      h("p", { class: "muted subtitle" }, "Everything you add that isn't in a project. Drag a task to move it into one."),
+      h("p", { class: "muted subtitle" }, "Everything you add that isn't in a project. Give a captured line points to make it a task: tap Set points, or drag it onto a points value."),
       n ? h("p", { class: "muted", role: "status" }, `${n} waiting to sync`) : null,
       items.length ? h("section", { class: "group" }, h("div", { class: "group-head" }, h("h2", {}, "Needs points"),
         h("span", { class: "count" }, items.length)), h("ul", { class: "tasks" }, items.map(captureRow))) : null,
@@ -205,10 +237,11 @@ const ALL_KEY = "bountyAllGroup";
 const allGroup = () => { try { return localStorage.getItem(ALL_KEY) || "project"; } catch { return "project"; } };
 
 export const all = {
+  local: true,
   title: () => "All tasks",
   async render(main) {
     const ts = openTasks();
-    const items = await get("/api/capture");
+    const items = await captures();
     const by = allGroup();
     const seg = h("div", { class: "seg", role: "group", "aria-label": "Group by" },
       [["project", "Project"], ["date", "Date"], ["points", "Points"]].map(([v, l]) => h("button", { type: "button",
@@ -248,10 +281,11 @@ export const all = {
 
 // --- finished -----------------------------------------------------------------------------------------
 
+let limit = 50; // how far back it goes; a redraw keeps it
 export const finished = {
   title: () => "Finished",
-  async render(main) {
-    let limit = 50;
+  async render(main, arg, { again = false } = {}) {
+    if (!again) limit = 50;
     const draw = async () => {
       const [review, approved, rejected] = await Promise.all([
         get("/api/tasks", { status: "done", limit }), get("/api/tasks", { status: "approved", limit }),
@@ -259,7 +293,7 @@ export const finished = {
       const all = [...review, ...approved, ...rejected].sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || ""));
       const days = new Map();
       for (const t of all.slice(0, limit)) {
-        const k = t.doneAt ? new Date(t.doneAt).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" }) : "Earlier";
+        const k = t.doneAt ? fmtDate(new Date(t.doneAt), { weekday: "long", day: "numeric", month: "short" }) : "Earlier";
         if (!days.has(k)) days.set(k, []);
         days.get(k).push(t);
       }

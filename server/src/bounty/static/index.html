@@ -11,7 +11,52 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<!-- every module app.js imports, so they load together and not one after another (tests/test_static.py) -->
 <link rel="modulepreload" href="/app.js">
+<link rel="modulepreload" href="/components/detail.js">
+<link rel="modulepreload" href="/lib/api.js">
+<link rel="modulepreload" href="/lib/actions.js">
+<link rel="modulepreload" href="/lib/store.js">
+<link rel="modulepreload" href="/lib/ui.js">
+<link rel="modulepreload" href="/components/pickers.js">
+<link rel="modulepreload" href="/components/reminders.js">
+<link rel="modulepreload" href="/components/replan.js">
+<link rel="modulepreload" href="/lib/ai.js">
+<link rel="modulepreload" href="/components/work.js">
+<link rel="modulepreload" href="/components/avoidance.js">
+<link rel="modulepreload" href="/components/assist.js">
+<link rel="modulepreload" href="/lib/capture.js">
+<link rel="modulepreload" href="/capture-queue.js">
+<link rel="modulepreload" href="/lib/router.js">
+<link rel="modulepreload" href="/lib/people.js">
+<link rel="modulepreload" href="/components/bundles.js">
+<link rel="modulepreload" href="/components/repeat.js">
+<link rel="modulepreload" href="/components/taskExtras.js">
+<link rel="modulepreload" href="/components/palette.js">
+<link rel="modulepreload" href="/components/quickAdd.js">
+<link rel="modulepreload" href="/lib/intake.js">
+<link rel="modulepreload" href="/components/quickLine.js">
+<link rel="modulepreload" href="/components/taskRow.js">
+<link rel="modulepreload" href="/lib/dnd.js">
+<link rel="modulepreload" href="/components/dock.js">
+<link rel="modulepreload" href="/views/lists.js">
+<link rel="modulepreload" href="/views/common.js">
+<link rel="modulepreload" href="/components/templates.js">
+<link rel="modulepreload" href="/components/team.js">
+<link rel="modulepreload" href="/components/goal.js">
+<link rel="modulepreload" href="/components/layouts.js">
+<link rel="modulepreload" href="/views/filter.js">
+<link rel="modulepreload" href="/lib/select.js">
+<link rel="modulepreload" href="/components/taskMenu.js">
+<link rel="modulepreload" href="/lib/prefs.js">
+<link rel="modulepreload" href="/lib/theme.js">
+<link rel="modulepreload" href="/lib/hooks.js">
+<link rel="modulepreload" href="/lib/update.js">
+<link rel="modulepreload" href="/views/today.js">
+<link rel="modulepreload" href="/components/guideCard.js">
+<link rel="modulepreload" href="/components/gestures.js">
+<link rel="modulepreload" href="/views/upcoming.js">
+<link rel="modulepreload" href="/components/comeback.js">
 <script>
   // Apply the saved theme before first paint, so a dark-mode user never sees a white flash.
   // Any theme but Bounty's own comes as the variables lib/prefs.js cached the last time it painted.
@@ -46,7 +91,7 @@
       <a href="#today" class="brand" aria-label="Bounty: Today"><span class="pane-key" aria-hidden="true">[1]-</span><span class="logo" aria-hidden="true">◆</span><span class="label"> Bounty</span></a>
       <button type="button" id="collapse" class="icon-btn" aria-label="Collapse sidebar" title="Collapse sidebar ([)"></button>
     </div>
-    <button type="button" id="sideAdd" class="primary side-add" aria-label="Add task" title="Add task (q)"></button>
+    <button type="button" id="sideAdd" class="primary side-add" aria-label="Add task" title="Add task (q), or drag it onto a day or a project" data-add-ball></button>
     <nav id="sideNav" class="side-nav" aria-label="Main"></nav>
   </aside>
 

@@ -66,6 +66,8 @@ class Notifier(context: Context, params: WorkerParameters) : Worker(context, par
         } catch (e: Exception) {
             // unreachable or no Play Services: the next poll tries again
         }
+        WorkSession.sync(c)       // a session started or stopped on another device
+        TodayWidget.refresh(c)    // the home-screen widget, if there is one
         return Result.success()
     }
 

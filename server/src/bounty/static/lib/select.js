@@ -3,7 +3,8 @@
 // Every bulk action is one POST /api/tasks/bulk: the server applies each task through its normal path.
 
 import { post } from "./api.js";
-import { changed, projectTree, sectionsOf, state } from "./store.js";
+import { movedDue, onceKey, undoable } from "./actions.js";
+import { act, byPosition, changed, projectTree, sectionsOf, shown, state } from "./store.js";
 import { addDays, announce, ask, dayKey, fill, h, icon, run, showModal, toast } from "./ui.js";
 
 const sel = new Set();
@@ -53,12 +54,37 @@ function range(to) {
   sync();
 }
 
-/** A one-use key, so a retried request counts once. */
-const key = (what) => `${what}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+/** What a bulk action will do to task `t`, as patches to show before the server answers. None when only it knows. */
+function preview(action, t, { index, ...extra }) {
+  switch (action) {
+    case "complete": case "delete": return [[t.id, null]];
+    case "priority": return shown(t, { priority: extra.priority });
+    case "edit": return extra.fields ? shown(t, extra.fields) : [];
+    case "reschedule": {
+      if (!extra.date) return shown(t, { due: extra.due ?? null });
+      const field = extra.field || "due";
+      return shown(t, { [field]: movedDue({ due: t[field] }, new Date(`${extra.date}T00:00`)).toISOString() });
+    }
+    case "move": {
+      const out = shown(t, extra);
+      if (index == null) return out;
+      // dropped at a place in the list: a position between its new neighbours, until the server numbers them
+      const to = { ...t, ...out[0][1] };
+      const sibs = state.tasks.filter((x) => x.id !== t.id && x.status === "open" && x.projectId === to.projectId
+        && x.sectionId === to.sectionId && x.parentId === to.parentId).sort(byPosition);
+      const before = sibs[index - 1]?.position, after = sibs[index]?.position;
+      out[0][1].position = before == null ? (after ?? 0) - 1 : after == null ? before + 1 : (before + after) / 2;
+      return out;
+    }
+    default: return [];
+  }
+}
 
 /** Run one bulk action and say what happened. Returns the server's answer. */
 export async function bulk(action, ids, extra = {}) {
-  const r = await post("/api/tasks/bulk", { action, ids, idem_key: key(action), ...extra });
+  const patches = ids.map((id) => state.tasks.find((t) => t.id === id)).filter(Boolean)
+    .flatMap((t) => preview(action, t, extra));
+  const r = await act(patches, () => post("/api/tasks/bulk", { action, ids, idem_key: onceKey(action), ...extra }));
   const failed = r.results.filter((x) => !x.ok);
   const bits = [`${r.ok} of ${r.results.length} ${verb[action] || "changed"}`];
   if (failed.length) bits.push(`${failed.length} failed: ${failed[0].error}`);
@@ -106,31 +132,42 @@ export function pickDay() {
     ["In two weeks", addDays(d, 14)]].map(([label, x]) => ({ label, value: dayKey(x) }));
   items.push({ label: "Pick a date…", value: "pick" });
   items.push({ label: "No date", value: null });
-  return pick("Reschedule to", items).then(async (v) => {
-    if (v !== "pick") return v;
-    const typed = await ask({ title: "Reschedule to", body: "A date, as YYYY-MM-DD.", input: "YYYY-MM-DD", value: dayKey(d), ok: "Move" });
-    if (!typed) return undefined;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(typed.trim())) { toast("Use YYYY-MM-DD"); return undefined; }
-    return typed.trim();
+  return pick("Reschedule to", items).then((v) => (v === "pick" ? pickDate("Reschedule to", dayKey(d)) : v));
+}
+
+/** A calendar for any other day (the browser's own date picker): resolves to "YYYY-MM-DD", or undefined. */
+export function pickDate(title, value = "") {
+  return new Promise((resolve) => {
+    let out;
+    const input = h("input", { type: "date", value, "aria-label": title, required: true });
+    const dlg = h("dialog", { class: "ask", "aria-label": title }, h("form", { method: "dialog" }, h("h3", {}, title), input,
+      h("div", { class: "row end" }, h("button", { value: "cancel", class: "ghost", formnovalidate: true }, "Cancel"),
+        h("button", { value: "ok", class: "primary" }, "Move"))));
+    dlg.addEventListener("close", () => { if (dlg.returnValue === "ok" && input.value) out = input.value; dlg.remove(); resolve(out); });
+    showModal(dlg);
+    input.focus();
+    try { input.showPicker?.(); } catch { /* needs a user gesture in some browsers: the field is there */ }
   });
 }
 
 // --- the actions, for the bar and the keyboard -------------------------------------------------------------
+
+const tasksOf = (ids) => ids.map((id) => state.tasks.find((t) => t.id === id)).filter(Boolean);
 
 export const actions = {
   complete: (ids) => bulk("complete", ids),
   async reschedule(ids) {
     const day = await pickDay();
     if (day === undefined) return;
-    await bulk("reschedule", ids, day === null ? { due: null } : { date: day });
+    await undoable(tasksOf(ids), () => bulk("reschedule", ids, day === null ? { due: null } : { date: day }));
   },
   async move(ids) {
     const to = await pickPlace();
-    if (to) await bulk("move", ids, to);
+    if (to) await undoable(tasksOf(ids), () => bulk("move", ids, to));
   },
   async priority(ids) {
     const p = await pick("Priority", PRIORITIES.map(([n, label]) => ({ label, value: n })));
-    if (p) await bulk("priority", ids, { priority: p });
+    if (p) await undoable(tasksOf(ids), () => bulk("priority", ids, { priority: p }));
   },
   async label(ids) {
     const names = state.structure.labels.map((l) => l.name);

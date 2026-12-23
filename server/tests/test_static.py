@@ -13,11 +13,43 @@ def test_the_service_worker_precaches_every_module():
     assert not missing, f"add to SHELL in sw.js: {sorted(missing)}"
 
 
+def _imports(p: Path, pattern: str) -> list[Path]:
+    return [STATIC / spec.lstrip("/") if spec.startswith("/") else (p.parent / spec).resolve()
+            for spec in re.findall(pattern, p.read_text(), re.M)]
+
+
+ALWAYS = r'^(?:import|export) (?:[^;]*? from )?"([^"]+)";'  # loaded along with the module
+LATER = r'\bimport\("([^"]+)"\)'  # loaded when asked for
+
+
 def test_every_import_resolves():
     for p in MODULES:
-        for spec in re.findall(r'^import .*? from "([^"]+)";', p.read_text(), re.M):
-            target = STATIC / spec.lstrip("/") if spec.startswith("/") else (p.parent / spec).resolve()
-            assert target.is_file(), f"{p.relative_to(STATIC)} imports missing {spec}"
+        for target in _imports(p, ALWAYS) + _imports(p, LATER):
+            assert target.is_file(), f"{p.relative_to(STATIC)} imports missing {target}"
+
+
+def test_the_page_preloads_exactly_what_the_app_starts_with():
+    """Without these the browser finds the modules one import at a time, a round trip per level."""
+    todo, need = [STATIC / "app.js"], set()
+    while todo:
+        p = todo.pop()
+        if p not in need:
+            need.add(p)
+            todo += _imports(p, ALWAYS)
+    have = re.findall(r'rel="modulepreload" href="([^"]+)"', (STATIC / "index.html").read_text())
+    assert sorted(have) == sorted("/" + p.relative_to(STATIC).as_posix() for p in need)
+
+
+def test_screens_that_load_later_stay_out_of_the_start():
+    """A static import of one of these from anywhere in the start pulls the whole screen back in."""
+    first = set(re.findall(r'rel="modulepreload" href="([^"]+)"', (STATIC / "index.html").read_text()))
+    later = {"/" + p.relative_to(STATIC).as_posix() for p in _imports(STATIC / "app.js", LATER)}
+    assert len(later) > 5 and not later & first
+
+
+def test_the_service_worker_is_named_after_the_files(client):
+    text = client.get("/sw.js").text
+    assert "__VERSION__" not in text and re.search(r'CACHE = "bounty-[0-9a-f]{8,}"', text)
 
 
 def test_no_html_from_strings():

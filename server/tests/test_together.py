@@ -261,3 +261,24 @@ def test_the_partner_hears_when_a_task_keeps_being_postponed(app, owner, sam, nt
     # moving it earlier isn't a postponement
     sam.patch(f"/api/tasks/{t['id']}", json={"due": soon(2)})
     assert pal.get("/api/partner/failures").json()["members"][0]["postponed"][0]["count"] == 3
+
+
+def test_a_postponement_taken_straight_back_does_not_count(app, owner, sam, ntfy_log):
+    pal = member(app, owner, "pal")
+    sam.put("/api/partner", json={"partner": "pal"})
+    pal.post("/api/partner/requests/sam/accept")
+    topic(pal, "pal-topic")
+    t = task(sam, "Dentist", 5, due=soon(1))
+    sam.patch(f"/api/tasks/{t['id']}", json={"due": soon(48)})  # postponed once
+    before = sam.get(f"/api/tasks/{t['id']}").json()["due"]
+    sam.patch(f"/api/tasks/{t['id']}", json={"due": soon(72)})  # a second time, by mistake...
+    sam.patch(f"/api/tasks/{t['id']}", json={"due": before})    # ...and Undo
+    kinds = [e["kind"] for e in sam.get(f"/api/tasks/{t['id']}/activity").json()]
+    assert kinds.count("postponed") == 2 and kinds.count("postpone_undone") == 1  # the log keeps both
+    sam.patch(f"/api/tasks/{t['id']}", json={"due": soon(96)})  # really the second
+    assert not any("postponed" in x for x in titles(ntfy_log, "pal-topic"))
+    # moving it back somewhere else isn't an undo: this one counts, the third
+    sam.patch(f"/api/tasks/{t['id']}", json={"due": soon(120)})
+    sam.patch(f"/api/tasks/{t['id']}", json={"due": soon(30)})
+    assert titles(ntfy_log, "pal-topic").count("sam postponed Dentist 3 times") == 1
+    assert [x["count"] for x in sam.get("/api/postponed").json()] == [3]
